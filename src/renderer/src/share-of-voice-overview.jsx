@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChartNoAxesCombined } from 'lucide-react';
-import { ShareOfVoice } from './share-of-voice.jsx';
+import { ArrowLeft, ArrowRight, ChartNoAxesCombined, Settings2 } from 'lucide-react';
+import { ShareOfVoice, VoiceMetricInfo } from './share-of-voice.jsx';
 
 const count = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -28,7 +28,7 @@ function useOverview(api, programs, scopeKey) {
   return { ...result, retry: () => setAttempt((value) => value + 1) };
 }
 
-function OverviewStatus({ data, error, retry, onSetup }) {
+function OverviewStatus({ data, error, retry, onSetup, showCoverage }) {
   if (error) return <p className="voice-roll-note" role="alert">Share of Voice couldn’t load. <button type="button" className="studio-link" onClick={retry}>Try again</button></p>;
   if (!data) return <p className="voice-roll-note" role="status">Reading Share of Voice…</p>;
   if (!data.total) return <p className="voice-roll-note">No research programs are available.</p>;
@@ -37,52 +37,77 @@ function OverviewStatus({ data, error, retry, onSetup }) {
   for (const row of data.rows) {
     if (statusLabel[row.status]) counts.set(row.status, (counts.get(row.status) || 0) + 1);
   }
+  if (!counts.size && !showCoverage) return null;
   return <p className="voice-roll-note">
-    {data.measured} of {data.total} programs measured.
-    {counts.size > 0 && <> {Array.from(counts, ([status, total]) => `${statusLabel[status]} (${total})`).join(' · ')}.</>}
+    {showCoverage && `${data.measured} of ${data.total} ${data.total === 1 ? 'program' : 'programs'} measured.`}
+    {counts.size > 0 && <> {Array.from(counts, ([status, total]) => data.total === 1 ? statusLabel[status] : `${statusLabel[status]} (${total})`).join(' · ')}.</>}
     {setup && onSetup && <> <button type="button" className="studio-link" onClick={() => onSetup(setup.id)}>{setup.status === 'conversation' ? 'Review competitors' : 'Set up tracking'}</button></>}
   </p>;
 }
 
-function IndexNumbers({ score, label, detail }) {
+const indexHelp = 'Each program scores from 0 to 100 based on its brand’s mentions versus its most-mentioned tracked competitor. A tie scores 50. A program needs a competitor and at least 10 combined mentions. Across programs, each measured program counts equally.';
+const competitiveHelp = 'Your brand’s mentions divided by all tracked brand mentions in the collected posts. A post counts once for each tracked brand it names.';
+
+function SummaryNumbers({ data, single }) {
+  const share = single?.brandCount > 1 && single.mentions > 0;
   return <dl className="voice-roll-metrics">
-    <div><dt>Share of Voice Index</dt><dd><strong>{score ?? '—'}</strong>{score !== null && <small> / 100</small>}</dd></div>
-    <div><dt>{label}</dt><dd>{detail}</dd></div>
+    <div className="voice-roll-metric voice-roll-feature">
+      <dt>Share of Voice Index <VoiceMetricInfo label="Share of Voice Index">{indexHelp}</VoiceMetricInfo></dt>
+      <dd><strong>{data.score}</strong><small> / 100</small></dd>
+      <dd className="voice-roll-context">{single ? `vs. ${single.rival}` : 'Across measured programs'}</dd>
+    </div>
+    {share ? <div className="voice-roll-metric">
+      <dt>Competitive share <VoiceMetricInfo label="competitive share">{competitiveHelp}</VoiceMetricInfo></dt>
+      <dd><strong>{percent(single.own, single.mentions)}</strong></dd>
+      <dd className="voice-roll-context">Rank {single.rank} of {single.brandCount} tracked brands</dd>
+    </div> : <div className="voice-roll-metric">
+      <dt>Programs leading <VoiceMetricInfo label="programs leading">Counts measured programs where your brand has more mentions than every tracked competitor. Ties count toward coverage.</VoiceMetricInfo></dt>
+      <dd><strong>{data.leading}</strong><small> / {data.measured}</small></dd>
+      <dd className="voice-roll-context">Ahead of their top competitor</dd>
+    </div>}
   </dl>;
 }
 
 export function ShareOfVoiceHome({ api, programs = [], scopeKey, onOpen, onSetup }) {
   const status = useOverview(api, programs, scopeKey);
   const { data } = status;
+  const single = data?.rows.length === 1 ? data.rows[0] : null;
   return <section className="voice-roll-card wb-card" aria-label="Share of Voice summary">
-    <header className="voice-roll-header"><div><h2><ChartNoAxesCombined size={20} aria-hidden="true" />Share of Voice</h2><p>All programs · Last 30 days</p></div>
-      <button type="button" className="simple-quiet" onClick={onOpen}>View dashboard <ArrowRight size={16} aria-hidden="true" /></button></header>
-    {data?.score != null && <IndexNumbers score={data.score} label="Programs leading" detail={`${data.leading} of ${data.measured} measured`} />}
-    <OverviewStatus {...status} onSetup={onSetup} />
+    <header className="voice-roll-header">
+      <div><h2><ChartNoAxesCombined size={20} aria-hidden="true" />Share of Voice</h2><p>{single?.name || 'All programs'} · Last 30 days</p></div>
+      <div className="voice-roll-actions">
+        {single && onSetup && !['setup', 'conversation'].includes(single.status) && <button type="button" className="simple-quiet voice-roll-settings" onClick={() => onSetup(single.id)}><Settings2 size={16} aria-hidden="true" />Tracking settings</button>}
+        <button type="button" className="simple-quiet voice-roll-open" onClick={onOpen}>View dashboard <ArrowRight size={16} aria-hidden="true" /></button>
+      </div>
+    </header>
+    {data?.score != null && <SummaryNumbers data={data} single={single} />}
+    <OverviewStatus {...status} onSetup={onSetup} showCoverage={data?.total > 1 && data.measured !== data.total} />
   </section>;
 }
 
-export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, onBack, editable, brand, onSetup }) {
+export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, onBack, editable, brand, settingsProgramId }) {
   const status = useOverview(api, programs, scopeKey);
   const { data } = status;
-  const [selected, setSelected] = useState('');
+  const canEdit = editable && typeof api.saveShareOfVoice === 'function' && !viewer?.preview;
+  const [selection, setSelection] = useState(() => ({ id: canEdit && settingsProgramId ? settingsProgramId : undefined, settings: Boolean(canEdit && settingsProgramId) }));
+  const selected = selection.id ?? (programs.length === 1 ? programs[0].id : '');
   const program = programs.find((row) => row.id === selected);
-  const row = data?.rows.find((row) => row.id === program?.id);
+  const score = data?.rows.find((row) => row.id === program?.id)?.score;
+  const showProgram = (id, settings = false) => setSelection({ id, settings });
   return <div className="simple-page voice-roll-page">
     <header className="simple-page-head"><div><button type="button" className="simple-back" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> Home</button><h1>Share of Voice</h1>
-      {data && <p>{displayDate(data.start)} – {displayDate(data.end)} · UTC</p>}</div>
-      {programs.length > 0 && <label className="voice-select"><span>Research program</span><select value={program?.id || ''} onChange={(event) => setSelected(event.target.value)}><option value="">All programs</option>{programs.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>}
+      {data && !program && <p>{displayDate(data.start)} – {displayDate(data.end)} · UTC</p>}</div>
+      {programs.length > 0 && <label className="voice-select"><span>Research program</span><select value={program?.id || ''} onChange={(event) => showProgram(event.target.value)}><option value="">All programs</option>{programs.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>}
     </header>
-    {data && (program ? row?.score != null && <section className="voice-roll-card wb-card" aria-label="30-day program summary"><p className="voice-roll-note">Last 30 days</p><IndexNumbers score={Math.round(row.score)} label="Competitive rank" detail={`${row.rank} of ${row.brandCount} tracked brands`} /></section>
-      : data.score != null && <section className="voice-roll-card wb-card" aria-label="All programs summary"><IndexNumbers score={data.score} label="Programs leading" detail={`${data.leading} of ${data.measured} measured`} /></section>)}
-    {(!program || !data) && <OverviewStatus {...status} onSetup={onSetup} />}
-    {program && data && <ShareOfVoice key={`${program.id}:${data.end}`} api={api} program={program} viewer={viewer} editable={editable} brand={brand} initialRange={{ start: data.start, end: data.end }} />}
+    {!program && data?.score != null && <section className="voice-roll-card wb-card" aria-label="All programs summary"><SummaryNumbers data={data} /></section>}
+    {(!program || !data) && <OverviewStatus {...status} onSetup={canEdit ? (id) => showProgram(id, true) : undefined} showCoverage={Boolean(data?.total)} />}
+    {program && data && <ShareOfVoice key={program.id} api={api} program={program} viewer={viewer} editable={canEdit} brand={brand} programHeading programIndex={score == null ? null : Math.round(score)} startInSettings={selection.settings} initialRange={{ start: data.start, end: data.end }} />}
     {!program && data?.rows.length > 0 && <section className="voice-roll-card wb-card" aria-labelledby="voice-compare-title">
       <h2 id="voice-compare-title">Research program comparison</h2>
       <div className="voice-roll-table-wrap" role="region" aria-label="Research program comparison table" tabIndex={0}><table className="voice-roll-table">
         <thead><tr><th scope="col">Program</th><th scope="col">Index</th><th scope="col">Competitive share</th><th scope="col">Share of conversation</th><th scope="col">Strongest competitor</th></tr></thead>
         <tbody>{data.rows.map((entry) => <tr key={entry.id}>
-          <th scope="row"><button type="button" className="studio-link" onClick={() => setSelected(entry.id)}>{entry.name}</button>{entry.partial && <small>Partial coverage</small>}</th>
+          <th scope="row"><button type="button" className="studio-link voice-roll-drill" onClick={() => showProgram(entry.id)} aria-label={`View details for ${entry.name}`}>{entry.name} <ArrowRight size={14} aria-hidden="true" /></button>{entry.partial && <small>Partial coverage</small>}</th>
           <td>{entry.status === 'measured' ? `${Math.round(entry.score)} / 100` : statusLabel[entry.status]}</td>
           <td>{entry.brandCount > 1 ? percent(entry.own, entry.mentions) : '—'}</td>
           <td>{percent(entry.own, entry.posts)}{entry.posts > 0 && <small>{count.format(entry.posts)} posts</small>}</td>
@@ -90,6 +115,6 @@ export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, on
         </tr>)}</tbody>
       </table></div>
     </section>}
-    <details className="voice-roll-note"><summary>How the index works</summary><p>Each program’s index is its own brand’s mentions divided by the combined mentions of that brand and its most-mentioned tracked competitor, multiplied by 100. A tie scores 50. A program needs a competitor and at least 10 combined mentions to count. Each eligible program contributes equally. Percentages and ranks describe the posts collected for that program.</p></details>
+
   </div>;
 }

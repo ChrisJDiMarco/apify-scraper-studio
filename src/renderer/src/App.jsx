@@ -293,6 +293,7 @@ function StudioApp({ api }) {
   // (a stage's tool, the Workbench, the palette) open in their place until a Simple page is opened again.
   const [peek, setPeek] = useState(false);
   const [simpleTab, setSimpleTab] = useState('home');
+  const [voiceSettingsRequest, setVoiceSettingsRequest] = useState(null);
   const [simpleReopen, setSimpleReopen] = useState(0); // bumps when the open Simple page is pressed again
   // What a Simple page has open, for its address: { report, folder, program } (SimpleMode reports it).
   const [simpleDetail, setSimpleDetail] = useState({ report: '', folder: '', program: '', trend: '', trendTab: '', trendRun: '' });
@@ -631,10 +632,13 @@ function StudioApp({ api }) {
   // Simple's pages, the sidebar and ⌘1–9 all come here, so unsaved report edits are asked about once. From an Advanced
   // page it closes that page too.
   const simpleTabRef = useRef(simpleTab); simpleTabRef.current = simpleTab;
-  function goSimple(next, { confirmed = false } = {}) {
+  function goSimple(next, { confirmed = false, voiceSettings = '' } = {}) {
     if (!simpleAllowed(next)) return;
     if (!confirmed && (peek || next !== simpleTabRef.current) && !guard.confirmLeave()) return;
-    withViewTransition(() => { setPeek(false); setSimpleTab(next); });
+    withViewTransition(() => {
+      setVoiceSettingsRequest(voiceSettings ? { id: voiceSettings, workspaceKey, roleKey } : null);
+      setPeek(false); setSimpleTab(next);
+    });
   }
   // `focus` is a trend to jump to in My assets, once: any other way there (the nav, ⌘2) starts at the top.
   // 'ask' is the channel owner's Ask AI page (the sidebar's Ask AI, ⌘J), which remembers the page it was opened from.
@@ -1667,9 +1671,9 @@ function StudioApp({ api }) {
   // From a Simple "Show me" step: below 860px the sidebar is a drawer, so open it for nav.* spots and close it after.
   const revealNav = (open, spotId) => { if (narrow && mode !== 'channel') setDrawerOpen(Boolean(open)); if (open && spotId) revealNavSpot(spotId); };
 
-  const voiceProps = { api, programs: list(studioState.programs), viewer, scopeKey: `${workspaceKey}:${roleKey}`, onSetup: navCan('saveShareOfVoice') ? (id) => openProgramPage(id, 'share-of-voice') : undefined };
-  const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={voiceProps.scopeKey} {...voiceProps} editable={navCan('saveShareOfVoice')} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
-  const voiceHome = voiceAllowed && <ShareOfVoiceHome {...voiceProps} onOpen={() => (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} />;
+  const voiceProps = { api, programs: list(studioState.programs), viewer, scopeKey: `${workspaceKey}:${roleKey}` };
+  const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={voiceProps.scopeKey} {...voiceProps} editable={navCan('saveShareOfVoice')} settingsProgramId={voiceSettingsRequest?.workspaceKey === workspaceKey && voiceSettingsRequest.roleKey === roleKey ? voiceSettingsRequest.id : undefined} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
+  const voiceHome = voiceAllowed && <ShareOfVoiceHome {...voiceProps} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} />;
   const channelNext = channelTab === 'home' && mode === 'channel' ? channelNeeds(state, can).filter(({ request }) => channelAllowed(request.kind === 'finish-assets' ? 'assets' : request.target)) : [];
   const main = mode === 'channel'
     ? <main className="channel-main" key={`channel-${roleEpoch}-${workspaceKey}`} data-tab={channelTab}>

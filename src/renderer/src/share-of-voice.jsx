@@ -1,13 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpRight, ChartNoAxesCombined, ChevronLeft, ChevronRight, Database, RefreshCw, Settings2, Upload } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ArrowDownToLine, ArrowUpRight, ChartNoAxesCombined, ChevronLeft, ChevronRight, Database, Info, RefreshCw, Settings2, Upload } from 'lucide-react';
 import { friendlyMessage, number } from './ui.jsx';
 import { plural, writeProps } from './viewer.js';
+import { Dialog, DialogClose } from './role-screens.jsx';
 import './share-of-voice.css';
 
 const NETWORKS = [['linkedin', 'LinkedIn'], ['x', 'X'], ['reddit', 'Reddit']];
 const PERIODS = [[1, 'Latest day'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [90, '90 days']];
 const networkName = (id) => NETWORKS.find(([key]) => key === id)?.[1] || id;
-const COLORS = ['var(--voice-ink)', '#067b71', '#ad4a24', '#345eb3', '#957029', '#83638e'];
+const COLORS = ['var(--voice-ink)', 'var(--voice-network-x)', 'var(--voice-network-reddit)'];
+const SHARE_TICKS = [1, .75, .5, .25, 0];
 const ratio = (part, total) => total ? part / total : null;
 const percent = (value, digits = 1) => value === null ? '—' : new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value);
 const dateLabel = (date, options = { month: 'short', day: 'numeric' }) => new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(new Date(date));
@@ -25,29 +27,61 @@ const formatSettings = (settings, program, brand) => settings.revision ? {
   brands: settings.brands.map((row) => [row.name, row.aliases.filter((alias) => alias !== row.name).join(', ')].filter(Boolean).join(' | ')).join('\n'),
 } : emptyConfig(program, brand);
 
-function DailyChart({ data, brands }) {
-  const traces = brands.slice(0, COLORS.length);
-  const width = 820;
-  const height = 198;
-  const x = (index) => 39 + (width - 53) * (data.length === 1 ? 0.5 : index / (data.length - 1));
-  const y = (value) => 13 + (height - 25) * (1 - value);
-  const points = (index) => data.map((row) => ratio(row.brands[index], sum(row.brands)));
+export function VoiceMetricInfo({ label, children }) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return <span className="voice-info">
+    <button type="button" aria-label={`About ${label}`} aria-haspopup="dialog" onClick={() => setOpen(true)}><Info size={17} aria-hidden="true" /></button>
+    {open && <Dialog labelledBy={titleId} describedBy={descriptionId} onClose={close} className="voice-info-dialog">
+      <header className="studio-dialog-head"><h2 id={titleId}>{label[0].toUpperCase() + label.slice(1)}</h2><DialogClose onClose={close} /></header>
+      <p id={descriptionId}>{children}</p>
+    </Dialog>}
+  </span>;
+}
+
+function DailyChart({ data, brands, rank }) {
+  const traces = [0, ...rank.filter(({ index, count }) => index !== 0 && count > 0).slice(0, 2).map(({ index }) => index)];
+  const totals = data.map((row) => sum(row.brands));
+  const measuredDays = totals.filter(Boolean).length;
+  const width = 800;
+  const height = 190;
+  const x = (index) => 8 + (width - 16) * (data.length === 1 ? 0.5 : index / (data.length - 1));
+  const y = (value) => 5 + (height - 10) * (1 - value);
   return <figure className="voice-chart">
-    <div className="voice-chart-head"><div><h3>Daily share of voice</h3><p>Share of tracked brand mentions within the selected posts</p></div><ChartNoAxesCombined size={20} aria-hidden="true" /></div>
-    <svg role="img" aria-label="Daily competitive share of voice by brand, from zero to one hundred percent" viewBox={`0 0 ${width} ${height}`} className="voice-plot">
-      {[1, 0.75, 0.5, 0.25, 0].map((level) => <g key={level}><line x1="39" x2={width - 14} y1={y(level)} y2={y(level)} stroke="var(--voice-rule)" strokeDasharray={level ? '3 4' : undefined} /><text x="33" y={y(level) + 4} textAnchor="end">{Math.round(level * 100)}%</text></g>)}
-      {traces.map((brand, index) => {
-        const values = points(index);
-        const d = values.map((value, tick) => value === null ? '' : `${tick && values[tick - 1] !== null ? 'L' : 'M'}${x(tick)},${y(value)}`).join(' ');
-        return <g key={brand.name} color={COLORS[index]}>
-          <path d={d} fill="none" stroke="currentColor" strokeWidth={index === 0 ? 3.4 : 1.8} vectorEffect="non-scaling-stroke" />
-          {values.map((value, tick) => value !== null && (data.length <= 14 || values[tick - 1] == null && values[tick + 1] == null) ? <circle key={data[tick].date} cx={x(tick)} cy={y(value)} r={index === 0 ? 3.6 : 2.7} fill="currentColor"><title>{dateLabel(data[tick].date)} · {brand.name} · {percent(value)}</title></circle> : null)}
-        </g>;
-      })}
-    </svg>
-    <div className="voice-chart-dates"><span>{dateLabel(data[0].date)}</span>{data.length > 1 && <span>{dateLabel(data.at(-1).date)}</span>}</div>
-    <figcaption>{traces.map((brand, index) => <span key={brand.name}><i style={{ background: COLORS[index] }} />{brand.name}</span>)}{brands.length > traces.length && <span>All brands listed below</span>}</figcaption>
+    <div className="voice-chart-head"><div><h3>Daily competitive share</h3><p>{measuredDays === 1 ? 'Tracked brands were mentioned on 1 day in this view.' : `Tracked brands were mentioned on ${measuredDays} of ${data.length} days.`} Gaps indicate days without tracked mentions.</p></div></div>
+    <div className="voice-chart-grid">
+      <div className="voice-chart-scale" aria-hidden="true">{SHARE_TICKS.map((level) => <span key={level}>{Math.round(level * 100)}%</span>)}</div>
+      <svg role="img" aria-label="Daily competitive share of voice for your brand and the most-mentioned competitors" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="voice-plot">
+        {SHARE_TICKS.map((level) => <line key={level} x1="0" x2={width} y1={y(level)} y2={y(level)} stroke="var(--voice-rule)" strokeDasharray={level ? '3 4' : undefined} vectorEffect="non-scaling-stroke" />)}
+        {traces.map((index, trace) => {
+          const values = data.map((row, tick) => ratio(row.brands[index], totals[tick]));
+          const d = values.map((value, tick) => value === null ? '' : `${tick && values[tick - 1] !== null ? 'L' : 'M'}${x(tick)},${y(value)}`).join(' ');
+          return <g key={index} color={COLORS[trace]}>
+            <path d={d} fill="none" stroke="currentColor" strokeWidth={trace === 0 ? 2.8 : 1.8} vectorEffect="non-scaling-stroke" />
+            {values.map((value, tick) => value !== null && (measuredDays <= 14 || values[tick - 1] == null && values[tick + 1] == null) ? <path key={data[tick].date} d={`M${x(tick)},${y(value)}h.01`} stroke="currentColor" strokeWidth={trace === 0 ? 7 : 5} strokeLinecap="round" vectorEffect="non-scaling-stroke"><title>{dateLabel(data[tick].date)} · {brands[index].name} · {percent(value)}</title></path> : null)}
+          </g>;
+        })}
+      </svg>
+      <div className="voice-chart-dates"><span>{dateLabel(data[0].date)}</span>{data.length > 1 && <span>{dateLabel(data.at(-1).date)}</span>}</div>
+    </div>
+    <figcaption>{traces.map((index, trace) => <span key={index}><i style={{ background: COLORS[trace] }} />{brands[index].name}</span>)}</figcaption>
   </figure>;
+}
+
+function BrandShareChart({ brands, rank, total }) {
+  const mentioned = rank.filter(({ count }) => count > 0);
+  const top = mentioned.slice(0, 5);
+  const visible = top.some(({ index }) => index === 0) ? top : [...top, rank.find(({ index }) => index === 0)];
+  return <section className="voice-chart voice-brand-chart">
+    <h3>Competitive share by brand</h3>
+    <p>{number(total)} tracked brand mentions{mentioned.length > 5 && <> · Top 5{visible.length > 5 && ' and your brand'}</>}</p>
+    <ul>{visible.map(({ index, count }) => <li key={index} className={index === 0 ? 'voice-chart-own' : undefined}>
+      <span>{brands[index].name}{index === 0 && <small>Your brand</small>}</span><strong>{percent(ratio(count, total))}</strong>
+      <span className="voice-share-track" aria-hidden="true"><i style={{ width: `${100 * count / total}%` }} /></span>
+    </li>)}</ul>
+  </section>;
 }
 
 function exportCsv(rows, filename) {
@@ -147,18 +181,22 @@ function TopicSignals({ result, pending, onDrill, sectionRef }) {
   </section>;
 }
 
-export function ShareOfVoice({ api, program, viewer, editable = false, brand = '', initialRange }) {
-  const [query, setQuery] = useState(() => ({ days: initialRange ? 30 : 7, platform: '', brand: -1, topic: -1, postPlatform: '', offset: 0, start: initialRange?.start || '', end: initialRange?.end || '' }));
+export function ShareOfVoice({ api, program, viewer, editable = false, brand = '', initialRange, startInSettings = false, programHeading = false, programIndex = null }) {
+  const [query, setQuery] = useState(() => ({ days: 30, platform: '', brand: -1, topic: -1, postPlatform: '', offset: 0, start: initialRange?.start || '', end: initialRange?.end || '' }));
   const [settledQuery, setSettledQuery] = useState(null);
-  const [custom, setCustom] = useState(Boolean(initialRange));
+  const [custom, setCustom] = useState(false);
   const [dates, setDates] = useState(initialRange || { start: '', end: '' });
   const [suggestion, setSuggestion] = useState(null);
   const [chosen, setChosen] = useState([]);
   const [newRival, setNewRival] = useState('');
   const [reviewTerms, setReviewTerms] = useState('');
   const [result, setResult] = useState(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [draft, setDraft] = useState(null);
+  const canEdit = editable && typeof api.saveShareOfVoice === 'function' && !viewer?.preview;
+  const [settingsOpen, setSettingsOpen] = useState(startInSettings && canEdit);
+  const [editedDraft, setDraft] = useState(null);
+  const settingsId = useId();
+  const settingsRef = useRef(null);
+  const settingsShortcut = useRef(startInSettings && canEdit);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
@@ -170,7 +208,6 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const signalsRef = useRef(null);
   const postsRef = useRef(null);
   const loading = Boolean(result) && settledQuery !== query;
-  const canEdit = editable && typeof api.saveShareOfVoice === 'function' && !viewer?.preview;
   useEffect(() => {
     let live = true;
     api.readShareOfVoice({ programId: program.id, ...query }).then((data) => {
@@ -181,6 +218,13 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   }, [api, program.id, program.shareOfVoiceEnabled, program.shareOfVoiceRevision, query, revision, program.shareOfVoiceDataAt]);
   const settings = result?.settings;
   const enabled = Boolean(settings?.enabled);
+  const draft = editedDraft || (settingsOpen && settings ? { ...formatSettings(settings, program, brand), revision: settings.revision || '' } : null);
+  const formVisible = Boolean(canEdit && settingsOpen && draft && !error);
+  useEffect(() => {
+    if (!formVisible || !settingsShortcut.current) return;
+    settingsShortcut.current = false;
+    settingsRef.current?.focus();
+  }, [formVisible]);
   function changeQuery(patch) { setError(''); setQuery((current) => ({ ...current, offset: 0, ...patch })); }
   function goTo(reference) {
     reference.current?.focus({ preventScroll: true });
@@ -274,9 +318,12 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const evidenceTitle = postsBrand ? `Posts mentioning ${postsBrand}` : postsTopic ? `Posts about ${postsTopic}` : 'Posts behind the numbers';
   const exportDaily = () => exportCsv([['Date (UTC)', 'On-topic posts', ...brands.map((row) => row.name)], ...result.series.map((row) => [row.date, row.posts, ...row.brands])], `share-of-voice-daily-${result.start}-${result.end}.csv`);
   return <section className="voice">
-    <header className="voice-intro">
-      <div><h2>Share of voice</h2><p>{enabled ? `${own} in the conversation about ${program.name}` : 'Measure how often your brand comes up alongside competitors in this program’s topic.'}</p></div>
-      {canEdit && <button type="button" className={enabled ? 'simple-quiet' : 'simple-primary'} onClick={() => settingsOpen ? setSettingsOpen(false) : openSettings()} aria-expanded={settingsOpen}><Settings2 size={16} aria-hidden="true" />{settingsOpen ? 'Close settings' : enabled ? 'Tracking settings' : 'Set up tracking'}</button>}
+    <header className={programHeading ? 'voice-intro voice-intro-embedded' : 'voice-intro'}>
+      <div className={programHeading ? 'sr-only' : undefined}><h2>{programHeading ? program.name : 'Share of voice'}</h2>{!programHeading && <p>{enabled ? `${own} in the conversation about ${program.name}` : 'Measure how often your brand comes up alongside competitors in this program’s topic.'}</p>}</div>
+      <div className="voice-roll-actions">
+        {programIndex != null && <span className="voice-index-chip">30-day index <strong>{programIndex} / 100</strong></span>}
+        {canEdit && <button type="button" className={enabled ? 'simple-quiet' : 'simple-primary'} onClick={() => settingsOpen ? setSettingsOpen(false) : openSettings()} aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined}><Settings2 size={16} aria-hidden="true" />{settingsOpen ? 'Close settings' : enabled ? 'Tracking settings' : 'Set up tracking'}</button>}
+      </div>
     </header>
     {message && <p className="voice-notice" role="status">{message}</p>}
     {actionError && <p className="voice-warning" role="alert">{actionError}</p>}
@@ -290,17 +337,25 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       <div className="voice-review-actions"><button type="button" className="simple-primary" {...writeProps(viewer, pending || !reviewTerms.trim())} onClick={saveSuggestion}>{chosen.length || newRival.trim() ? 'Confirm tracking' : 'Track share of conversation'}</button><button type="button" className="simple-quiet" disabled={pending} onClick={() => setSuggestion(null)}>Close review</button></div>
     </section>}
     {enabled && !competitive && canEdit && !suggestion && typeof api.configureShareOfVoice === 'function' && <div className="voice-notice voice-review-actions"><p>Tracking share of conversation for {own}. Add competitors to measure competitive share.</p><button type="button" className="simple-quiet" {...writeProps(viewer, pending)} onClick={autoSetup}>{pending ? 'Checking the program…' : 'Review competitors'}</button></div>}
-    {settingsOpen && draft && <form className="voice-config" onSubmit={save}>
+    {formVisible && <form id={settingsId} ref={settingsRef} tabIndex={-1} aria-label="Share of Voice tracking settings" className="voice-config" onSubmit={save}>
       <label className="voice-checkbox"><input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} /> Track share of voice</label>
       <label>Post source<select value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })}><option value="program">Saved program collections</option><option value="import">Tracker CSV export</option></select></label>
-      <label>Topic keywords<textarea rows="4" value={draft.terms} onChange={(event) => setDraft({ ...draft, terms: event.target.value })} placeholder={'AI search\nAI overviews\nanswer engine optimization'} aria-describedby="voice-terms-hint" /><small id="voice-terms-hint">One phrase per line. A post matches if it contains any phrase.</small></label>
-      <label>Tracked brands<textarea rows="4" value={draft.brands} onChange={(event) => setDraft({ ...draft, brands: event.target.value })} placeholder={'Your brand | Product name, @brand\nCompetitor | Alternate name'} aria-describedby="voice-brands-hint" /><small id="voice-brands-hint">Your brand first, then competitors, one per line. Add aliases after a | and separate them with commas.</small></label>
+      <div className="voice-config-field">
+        <label htmlFor={`${settingsId}-terms`}>Topic keywords</label>
+        <textarea id={`${settingsId}-terms`} rows="4" value={draft.terms} onChange={(event) => setDraft({ ...draft, terms: event.target.value })} placeholder={'AI search\nAI overviews\nanswer engine optimization'} aria-describedby={`${settingsId}-terms-hint`} />
+        <small id={`${settingsId}-terms-hint`}>One phrase per line. A post matches if it contains any phrase.</small>
+      </div>
+      <div className="voice-config-field">
+        <label htmlFor={`${settingsId}-brands`}>Tracked brands</label>
+        <textarea id={`${settingsId}-brands`} rows="4" value={draft.brands} onChange={(event) => setDraft({ ...draft, brands: event.target.value })} placeholder={'Your brand | Product name, @brand\nCompetitor | Alternate name'} aria-describedby={`${settingsId}-brands-hint`} />
+        <small id={`${settingsId}-brands-hint`}>Your brand first, then competitors, one per line. Add aliases after a | and separate them with commas.</small>
+      </div>
       <button type="submit" className="simple-primary" {...writeProps(viewer, pending)}>{pending ? 'Saving…' : 'Save tracking settings'}</button>
     </form>}
     {!enabled ? <div className="voice-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><h3>Build a view of your market conversation</h3><p>{canEdit ? 'Use the research program’s focus and brand to set up tracking.' : 'Tracking is currently paused.'}</p>{canEdit && !settings.revision && !suggestion && typeof api.configureShareOfVoice === 'function' && <button type="button" className="simple-primary" {...writeProps(viewer, pending)} onClick={autoSetup}>{pending ? 'Checking the program…' : 'Set up automatically'}</button>}</div> : <>
       <div className="voice-toolbar">
         <div className="voice-period" aria-label="Reporting period">
-          {PERIODS.map(([days, label]) => <button key={days} type="button" aria-pressed={!custom && query.days === days} onClick={() => { setCustom(false); changeQuery({ days, start: '', end: '' }); }}>{label}</button>)}
+          {PERIODS.map(([days, label]) => <button key={days} type="button" aria-pressed={!custom && query.days === days} onClick={() => { setCustom(false); changeQuery({ days, start: '', end: days === 1 ? '' : initialRange?.end || '' }); }}>{label}</button>)}
           <button type="button" aria-pressed={custom} onClick={() => { if (!custom) setDates({ start: result.firstDate > result.start ? result.firstDate : result.start, end: result.lastDate && result.lastDate < result.end ? result.lastDate : result.end }); setCustom(!custom); if (custom) changeQuery({ start: '', end: '' }); }}>Custom</button>
         </div>
         <label className="voice-select"><span className="sr-only">Platform</span><select value={query.platform} onChange={(event) => changeQuery({ platform: event.target.value, postPlatform: '' })}><option value="">All platforms</option>{NETWORKS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
@@ -320,16 +375,19 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       {settings.source === 'import' && canEdit && <details className="voice-import-help"><summary>CSV format</summary><p>Include every on-topic post, including posts that name no tracked brand. CSV columns are platform, published_at, text, and optionally post_id, url, author, and type.</p></details>}
       {Boolean(coverage) && <p className="voice-warning">{interrupted ? `${number(interrupted)} source collections were incomplete or unavailable. ` : ''}{missing.length ? `No saved coverage for ${missing.map(networkName).join(', ')}. ` : ''}Shares use the posts available in this sample.</p>}
       {!result.postsCount ? <div className="voice-empty"><ChartNoAxesCombined size={26} aria-hidden="true" /><h3>{result.lastDate ? 'No on-topic posts in this view' : 'Waiting for the first posts'}</h3><p>{result.lastDate ? 'Try a wider date range, a different platform, or review your topic keywords.' : settings.source === 'import' ? 'Import the tracker’s on-topic posts to populate this dashboard.' : 'Saved collections from this program will populate the dashboard as they arrive.'}</p></div> : <>
-        <nav className="voice-jump" aria-label="Share of voice sections">
+        <nav className="voice-jump" aria-label="Jump to Share of Voice sections">
           {[['Overview', overviewRef], ['Brands', brandsRef], ['Topics', topicsRef], ['Signals', signalsRef], ...(canReadPosts ? [['Posts', postsRef]] : [])].map(([label, reference]) => <button type="button" key={label} onClick={() => goTo(reference)}>{label}</button>)}
         </nav>
         <div ref={overviewRef} className="voice-metrics" tabIndex={-1}>
-          <article className="voice-metric"><span>On-topic posts</span><strong>{number(result.postsCount)}</strong><small>{NETWORKS.filter(([id]) => result.platformCounts[id]).map(([id, name]) => `${name} ${number(result.platformCounts[id])}`).join(' · ')}</small></article>
-          <article className="voice-metric"><span>Share of conversation</span><strong>{percent(ratio(brandCount, result.postsCount), 2)}</strong><small>{number(brandCount)} posts mentioning {own} / {number(result.postsCount)} on-topic posts</small></article>
-          {competitive && <article className="voice-metric voice-metric-feature"><span>Competitive share of voice</span><strong>{percent(ratio(brandCount, totalMentions))}</strong><small>{number(brandCount)} of {number(totalMentions)} tracked brand mentions{brandCount ? ` · Rank ${1 + rank.filter((row) => row.count > brandCount).length} of ${brands.length}` : ''}</small></article>}
+          <article className="voice-metric"><span className="voice-metric-label">On-topic posts <VoiceMetricInfo label="on-topic posts">Unique collected posts matching at least one tracking keyword in this view.</VoiceMetricInfo></span><strong>{number(result.postsCount)}</strong><small>{NETWORKS.filter(([id]) => result.platformCounts[id]).map(([id, name]) => `${name} ${number(result.platformCounts[id])}`).join(' · ')}</small></article>
+          <article className="voice-metric"><span className="voice-metric-label">Share of conversation <VoiceMetricInfo label="share of conversation">The percentage of on-topic posts that mention your brand, including posts that name no tracked brand in the total.</VoiceMetricInfo></span><strong>{percent(ratio(brandCount, result.postsCount), 2)}</strong><small>{number(brandCount)} posts mentioning {own} / {number(result.postsCount)} on-topic posts</small></article>
+          {competitive && <article className="voice-metric voice-metric-feature"><span className="voice-metric-label">Competitive share <VoiceMetricInfo label="competitive share">Your brand’s mentions divided by all tracked brand mentions. A post can count once for each brand it names.</VoiceMetricInfo></span><strong>{percent(ratio(brandCount, totalMentions))}</strong><small>{number(brandCount)} of {number(totalMentions)} tracked brand mentions{brandCount ? ` · Rank ${1 + rank.filter((row) => row.count > brandCount).length} of ${brands.length}` : ''}</small></article>}
         </div>
+        {competitive && totalMentions > 0 && <div className="voice-chart-grid-pair">
+          <DailyChart data={result.series} brands={brands} rank={rank} />
+          <BrandShareChart brands={brands} rank={rank} total={totalMentions} />
+        </div>}
         <BrandBreakdown result={result} brands={brands} rank={rank} networks={networks} pending={loading} onDrill={canReadPosts ? drillBrand : undefined} sectionRef={brandsRef} />
-        {competitive && <DailyChart data={result.series} brands={brands} />}
         <TopicBreakdown result={result} networks={networks} pending={loading} onDrill={canReadPosts ? drillTopic : undefined} sectionRef={topicsRef} />
         <TopicSignals result={result} pending={loading} onDrill={canReadPosts ? drillTopic : undefined} sectionRef={signalsRef} />
         {canReadPosts ? <section ref={postsRef} className="voice-posts" aria-label="Evidence posts" tabIndex={-1} aria-busy={loading}>
