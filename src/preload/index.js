@@ -71,6 +71,8 @@ contextBridge.exposeInMainWorld('apifyStudio', {
   deletePlaybook: (payload) => invoke('studio:deletePlaybook', payload),
   readTrendHistory: (payload) => invoke('studio:readTrendHistory', payload),
   readTrendPosts: (payload) => invoke('studio:readTrendPosts', payload),
+  readShareOfVoiceOverview: (payload) => invoke('studio:readShareOfVoiceOverview', payload),
+  configureShareOfVoice: (payload) => invoke('studio:configureShareOfVoice', payload),
   readShareOfVoice: (payload) => invoke('studio:readShareOfVoice', payload),
   saveShareOfVoice: (payload) => invoke('studio:saveShareOfVoice', payload),
   importShareOfVoice: (payload) => invoke('studio:importShareOfVoice', payload),

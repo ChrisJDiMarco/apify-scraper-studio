@@ -21,7 +21,7 @@ const emptyConfig = (program, brand) => ({
   brands: workspaceBrand(program, brand) || '',
 });
 const formatSettings = (settings, program, brand) => settings.revision ? {
-  enabled: settings.enabled, source: settings.source, terms: settings.terms.join('\n'),
+  enabled: settings.enabled, source: settings.source, conversationOnly: settings.conversationOnly, terms: settings.terms.join('\n'),
   brands: settings.brands.map((row) => [row.name, row.aliases.filter((alias) => alias !== row.name).join(', ')].filter(Boolean).join(' | ')).join('\n'),
 } : emptyConfig(program, brand);
 
@@ -147,11 +147,15 @@ function TopicSignals({ result, pending, onDrill, sectionRef }) {
   </section>;
 }
 
-export function ShareOfVoice({ api, program, viewer, editable = false, brand = '' }) {
-  const [query, setQuery] = useState({ days: 7, platform: '', brand: -1, topic: -1, postPlatform: '', offset: 0, start: '', end: '' });
+export function ShareOfVoice({ api, program, viewer, editable = false, brand = '', initialRange }) {
+  const [query, setQuery] = useState(() => ({ days: initialRange ? 30 : 7, platform: '', brand: -1, topic: -1, postPlatform: '', offset: 0, start: initialRange?.start || '', end: initialRange?.end || '' }));
   const [settledQuery, setSettledQuery] = useState(null);
-  const [custom, setCustom] = useState(false);
-  const [dates, setDates] = useState({ start: '', end: '' });
+  const [custom, setCustom] = useState(Boolean(initialRange));
+  const [dates, setDates] = useState(initialRange || { start: '', end: '' });
+  const [suggestion, setSuggestion] = useState(null);
+  const [chosen, setChosen] = useState([]);
+  const [newRival, setNewRival] = useState('');
+  const [reviewTerms, setReviewTerms] = useState('');
   const [result, setResult] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [draft, setDraft] = useState(null);
@@ -193,13 +197,43 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   function openSettings() {
     setDraft({ ...formatSettings(settings, program, brand), revision: settings?.revision || '' }); setSettingsOpen(true); setActionError(''); setMessage('');
   }
+  async function autoSetup() {
+    setPending(true); setActionError(''); setMessage('');
+    try {
+      const proposal = await api.configureShareOfVoice({ programId: program.id, review: Boolean(settings?.enabled && settings.brands.length === 1) });
+      if (proposal.status === 'review') {
+        setSuggestion(proposal); setChosen(proposal.competitors.map((row) => row.name));
+        setReviewTerms(proposal.terms.join('\n')); setNewRival('');
+      } else if (proposal.status === 'needs-focus') {
+        setActionError('Give this research program a specific topic in Name & focus, then try again.');
+      } else if (proposal.status === 'unavailable') {
+        setActionError('Automatic setup is unavailable. Check the studio’s AI connection or open Tracking settings.');
+      } else if (proposal.status === 'changed') {
+        setActionError('The program changed during setup. Try again with the latest focus.');
+      } else setMessage('Share of Voice is configured.');
+      refresh((value) => value + 1);
+    } catch (failure) { setActionError(friendlyMessage(failure?.message || failure)); }
+    finally { setPending(false); }
+  }
+  async function saveSuggestion() {
+    if (!suggestion || !canEdit) return;
+    const brands = [suggestion.own, ...suggestion.competitors.filter((row) => chosen.includes(row.name))];
+    const rival = newRival.trim();
+    if (rival && !brands.some((row) => row.name.toLowerCase() === rival.toLowerCase())) brands.push({ name: rival });
+    setPending(true); setActionError('');
+    try {
+      await api.saveShareOfVoice({ programId: program.id, revision: suggestion.revision, programUpdatedAt: suggestion.programUpdatedAt, config: { enabled: true, source: 'program', terms: lines(reviewTerms), brands, conversationOnly: brands.length === 1 } });
+      setSuggestion(null); setMessage('Tracking settings saved.'); refresh((value) => value + 1);
+    } catch (failure) { setActionError(friendlyMessage(failure?.message || failure)); }
+    finally { setPending(false); }
+  }
   async function save(event) {
     event.preventDefault();
     if (!draft || !canEdit) return;
     const brands = lines(draft.brands).map((line) => { const [name, ...aliases] = line.split('|'); return { name, aliases: aliases.join('|').split(',').map((entry) => entry.trim()).filter(Boolean) }; });
     setPending(true); setActionError(''); setMessage('');
     try {
-      await api.saveShareOfVoice({ programId: program.id, revision: draft.revision, config: { enabled: draft.enabled, source: draft.source, terms: lines(draft.terms), brands } });
+      await api.saveShareOfVoice({ programId: program.id, revision: draft.revision, config: { enabled: draft.enabled, source: draft.source, terms: lines(draft.terms), brands, conversationOnly: draft.conversationOnly } });
       setSettingsOpen(false); setMessage(draft.enabled ? 'Tracking settings saved.' : 'Tracking paused. Your settings and imported posts are saved.'); changeQuery({ brand: -1, topic: -1, postPlatform: '' }); refresh((value) => value + 1);
     } catch (failure) { setActionError(friendlyMessage(failure?.message || failure)); refresh((value) => value + 1); }
     finally { setPending(false); }
@@ -223,6 +257,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const rank = (result.brandCounts || []).map((count, index) => ({ count, index })).sort((a, b) => b.count - a.count || a.index - b.index);
   const totalMentions = sum(result.brandCounts || []);
   const own = brands[0]?.name || 'Your brand';
+  const competitive = brands.length > 1;
   const brandCount = result.brandCounts?.[0] ?? 0;
   const observed = result.coverage?.platforms || [];
   const activePlatform = settledQuery?.platform || '';
@@ -244,6 +279,16 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
     </header>
     {message && <p className="voice-notice" role="status">{message}</p>}
     {actionError && <p className="voice-warning" role="alert">{actionError}</p>}
+    {suggestion && canEdit && <section className="voice-config voice-review" aria-labelledby="voice-review-title">
+      <div><h3 id="voice-review-title">Review tracking</h3>{suggestion.reviewFocus ? <label>Topic phrases<textarea rows="3" value={reviewTerms} onChange={(event) => setReviewTerms(event.target.value)} /></label> : <p><strong>Topic phrases</strong> {suggestion.terms.join(', ')}</p>}<p>{number(suggestion.sample.posts)} posts matched the suggested phrases in the recent collection</p></div>
+      {suggestion.competitors.length > 0 && <fieldset><legend>Competitors to track alongside {suggestion.own.name}</legend>
+        {suggestion.competitors.map((row) => <label className="voice-checkbox" key={row.name}><input type="checkbox" disabled={pending} checked={chosen.includes(row.name)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, row.name] : current.filter((name) => name !== row.name))} />{row.name}</label>)}
+      </fieldset>}
+      {chosen.length < 14 && <label>Another competitor (optional)<input type="text" maxLength={120} value={newRival} onChange={(event) => setNewRival(event.target.value)} /></label>}
+      {suggestion.sample.examples.length > 0 && <details><summary>Sample matches</summary><ul>{suggestion.sample.examples.map((post) => <li key={post.id}>{post.text}</li>)}</ul></details>}
+      <div className="voice-review-actions"><button type="button" className="simple-primary" {...writeProps(viewer, pending || !reviewTerms.trim())} onClick={saveSuggestion}>{chosen.length || newRival.trim() ? 'Confirm tracking' : 'Track share of conversation'}</button><button type="button" className="simple-quiet" disabled={pending} onClick={() => setSuggestion(null)}>Close review</button></div>
+    </section>}
+    {enabled && !competitive && canEdit && !suggestion && typeof api.configureShareOfVoice === 'function' && <div className="voice-notice voice-review-actions"><p>Tracking share of conversation for {own}. Add competitors to measure competitive share.</p><button type="button" className="simple-quiet" {...writeProps(viewer, pending)} onClick={autoSetup}>{pending ? 'Checking the program…' : 'Review competitors'}</button></div>}
     {settingsOpen && draft && <form className="voice-config" onSubmit={save}>
       <label className="voice-checkbox"><input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} /> Track share of voice</label>
       <label>Post source<select value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })}><option value="program">Saved program collections</option><option value="import">Tracker CSV export</option></select></label>
@@ -251,7 +296,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       <label>Tracked brands<textarea rows="4" value={draft.brands} onChange={(event) => setDraft({ ...draft, brands: event.target.value })} placeholder={'Your brand | Product name, @brand\nCompetitor | Alternate name'} aria-describedby="voice-brands-hint" /><small id="voice-brands-hint">Your brand first, then competitors, one per line. Add aliases after a | and separate them with commas.</small></label>
       <button type="submit" className="simple-primary" {...writeProps(viewer, pending)}>{pending ? 'Saving…' : 'Save tracking settings'}</button>
     </form>}
-    {!enabled ? <div className="voice-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><h3>Build a view of your market conversation</h3><p>{canEdit ? 'Choose a topic and the brands you want to follow to start measuring the collected posts.' : 'Tracking is currently paused.'}</p></div> : <>
+    {!enabled ? <div className="voice-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><h3>Build a view of your market conversation</h3><p>{canEdit ? 'Use the research program’s focus and brand to set up tracking.' : 'Tracking is currently paused.'}</p>{canEdit && !settings.revision && !suggestion && typeof api.configureShareOfVoice === 'function' && <button type="button" className="simple-primary" {...writeProps(viewer, pending)} onClick={autoSetup}>{pending ? 'Checking the program…' : 'Set up automatically'}</button>}</div> : <>
       <div className="voice-toolbar">
         <div className="voice-period" aria-label="Reporting period">
           {PERIODS.map(([days, label]) => <button key={days} type="button" aria-pressed={!custom && query.days === days} onClick={() => { setCustom(false); changeQuery({ days, start: '', end: '' }); }}>{label}</button>)}
@@ -280,10 +325,10 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
         <div ref={overviewRef} className="voice-metrics" tabIndex={-1}>
           <article className="voice-metric"><span>On-topic posts</span><strong>{number(result.postsCount)}</strong><small>{NETWORKS.filter(([id]) => result.platformCounts[id]).map(([id, name]) => `${name} ${number(result.platformCounts[id])}`).join(' · ')}</small></article>
           <article className="voice-metric"><span>Share of conversation</span><strong>{percent(ratio(brandCount, result.postsCount), 2)}</strong><small>{number(brandCount)} posts mentioning {own} / {number(result.postsCount)} on-topic posts</small></article>
-          <article className="voice-metric voice-metric-feature"><span>Competitive share of voice</span><strong>{percent(ratio(brandCount, totalMentions))}</strong><small>{number(brandCount)} of {number(totalMentions)} tracked brand mentions{brandCount ? ` · Rank ${1 + rank.filter((row) => row.count > brandCount).length} of ${brands.length}` : ''}</small></article>
+          {competitive && <article className="voice-metric voice-metric-feature"><span>Competitive share of voice</span><strong>{percent(ratio(brandCount, totalMentions))}</strong><small>{number(brandCount)} of {number(totalMentions)} tracked brand mentions{brandCount ? ` · Rank ${1 + rank.filter((row) => row.count > brandCount).length} of ${brands.length}` : ''}</small></article>}
         </div>
         <BrandBreakdown result={result} brands={brands} rank={rank} networks={networks} pending={loading} onDrill={drillBrand} sectionRef={brandsRef} />
-        <DailyChart data={result.series} brands={brands} />
+        {competitive && <DailyChart data={result.series} brands={brands} />}
         <TopicBreakdown result={result} networks={networks} pending={loading} onDrill={drillTopic} sectionRef={topicsRef} />
         <TopicSignals result={result} pending={loading} onDrill={drillTopic} sectionRef={signalsRef} />
         <section ref={postsRef} className="voice-posts" aria-label="Evidence posts" tabIndex={-1} aria-busy={loading}>
@@ -300,6 +345,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
           {result.matches > 20 && <footer><button type="button" className="simple-quiet" disabled={loading || !result.offset} onClick={() => changeQuery({ offset: Math.max(0, result.offset - 20) })}><ChevronLeft size={16} />Previous</button><span>{number(result.offset + 1)}–{number(Math.min(result.offset + 20, result.matches))} of {number(result.matches)}</span><button type="button" className="simple-quiet" disabled={loading || result.offset + 20 >= result.matches} onClick={() => changeQuery({ offset: result.offset + 20 })}>Next<ChevronRight size={16} /></button></footer>}
         </section>
       </>}
+      <p className="voice-method">Shares describe this program’s saved sample. Accounts and search terms influence which posts are represented.{settings.changedAt && <> Tracking last updated {dateLabel(settings.changedAt.slice(0, 10))}.</>}</p>
       <details className="voice-method"><summary>How these numbers are counted</summary><p>We count distinct published posts matching any configured keyword, using UTC dates. Each post contributes one mention per tracked brand it names. Competitive share divides a brand’s mentions by all tracked brand mentions in the sample. A keyword breakdown counts a post once for each keyword it matches.</p><p>The prior period has the same number of days and ends the day before the selected period begins. Comparisons require observed posts for each sampled platform each day. Signals show changes of at least three posts and 50% of the prior count. When the prior count is zero, a three-post gain is enough.</p><p><strong>Topic keywords</strong> {settings.terms.join(', ')}</p></details>
     </>}
   </section>;

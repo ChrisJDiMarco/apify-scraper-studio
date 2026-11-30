@@ -120,14 +120,14 @@ export const hasProgramSources = (draft = {}) => (Array.isArray(draft.sourceGrou
 // numbers on screen, dimmed), and ready. Each request is tied to the draft it priced, so a slow answer for an older
 // draft never replaces a newer one.
 // `onEstimate(result | null)` hears each answer (the drawer lists it when a schedule is turned on).
-export function ProgramEstimate({ draft, api, onEstimate }) {
+export function useProgramEstimate({ draft, api, onEstimate, enabled = true }) {
   const [estimate, setEstimate] = useState(null); const [error, setError] = useState(''); const [status, setStatus] = useState('idle');
-  const timer = useRef(); const version = JSON.stringify({ sourceGroups: draft.sourceGroups, ai: draft.ai, targetPerPlatform: draft.targetPerPlatform, perAuthorCap: draft.perAuthorCap, maxThemes: draft.maxThemes, collection: draft.collection, taggingBatchSizes: draft.taggingBatchSizes, discoveryBatchSize: draft.discoveryBatchSize, budgets: draft.budgets, window: draft.window, lookbackDays: draft.lookbackDays, query: draft.query, topicFiltersTargets: draft.topicFiltersTargets });
+  const timer = useRef(); const version = JSON.stringify({ sourceGroups: draft.sourceGroups, ai: draft.ai, targetPerPlatform: draft.targetPerPlatform, perAuthorCap: draft.perAuthorCap, maxThemes: draft.maxThemes, collection: draft.collection, taggingBatchSizes: draft.taggingBatchSizes, discoveryBatchSize: draft.discoveryBatchSize, budgets: draft.budgets, window: draft.window, schedule: draft.schedule, lookbackDays: draft.lookbackDays, lookbackHours: draft.lookbackHours, maxEvidenceItems: draft.maxEvidenceItems, thresholds: draft.thresholds, query: draft.query, topicFiltersTargets: draft.topicFiltersTargets });
   const hasSources = hasProgramSources(draft);
   const heard = useRef(onEstimate); heard.current = onEstimate;
   useEffect(() => { heard.current?.(status === 'ready' ? estimate : null); }, [estimate, status]);
   useEffect(() => {
-    if (!api.estimateResearchProgram) return undefined;
+    if (!enabled || !api.estimateResearchProgram) return undefined;
     clearTimeout(timer.current);
     if (!hasSources) { setEstimate(null); setError(''); setStatus('idle'); return undefined; }
     let stale = false;
@@ -137,20 +137,39 @@ export function ProgramEstimate({ draft, api, onEstimate }) {
       Promise.resolve().then(() => api.estimateResearchProgram(payload)).then((result) => { if (stale) return; setEstimate(result || null); setError(result ? '' : 'No estimate came back. Change a field to try again.'); setStatus('ready'); }).catch((failure) => { if (stale) return; setEstimate(null); setError(String(failure?.message || failure).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); setStatus('ready'); });
     }, 450);
     return () => { stale = true; clearTimeout(timer.current); };
-  }, [version, hasSources]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!api.estimateResearchProgram) return null;
+  }, [version, hasSources, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { estimate, error, status, hasSources };
+}
+export function ProgramEstimate({ draft, api, onEstimate, projection = false }) {
+  const preview = useProgramEstimate({ draft, api, onEstimate });
+  return api.estimateResearchProgram ? <ProgramEstimateView draft={draft} preview={preview} projection={projection} /> : null;
+}
+
+export function ProgramEstimateView({ draft, preview, projection = false }) {
+  const { estimate, error, status, hasSources } = preview;
   const loading = status === 'loading';
   const ai = estimate?.ai; const collection = estimate?.collection;
   const aiShort = ai && Number(draft.budgets?.aiUsd) < ai.totalUsd; const collectionShort = collection?.worstCaseUsd && Number(draft.budgets?.collectionUsd) < collection.worstCaseUsd;
   // Mirrors the start check in content-workspace.js: a collecting run is refused below half of what it needs before review (or of the whole run when themes are auto-approved).
   const required = ai ? (draft.autoApproveThemes ? ai.totalUsd : Number(ai.stages?.discovery || 0) + Number(ai.stages?.synthesis || 0) + Number(ai.stages?.matching || 0)) : 0;
   const aiBlocked = required > 0 && Number(draft.budgets?.aiUsd) < required * 0.5;
+  const forecast = estimate?.forecast;
+  const projectedApify = !collection?.error && Number.isFinite(collection?.worstCaseUsd) ? Math.min(collection.worstCaseUsd, Number(draft.budgets?.collectionUsd)) : null;
   return <div className={`cs-estimate${loading && estimate ? ' is-updating' : ''}`} aria-live="polite" aria-busy={(loading && Boolean(estimate)) || undefined}><div className="cs-estimate-head"><Gauge size={16} aria-hidden="true" /><strong>Estimated cost per run</strong>{loading && estimate && <span className="cs-estimate-updating"><LoaderCircle className="spin" size={13} aria-hidden="true" />Updating…</span>}</div>
     {!hasSources ? <p className="cs-estimate-note">Add sources to see an estimate.</p> : error && !loading ? <p className="cs-estimate-note">{error}</p> : !estimate ? <p className="cs-estimate-note cs-estimate-loading"><LoaderCircle className="spin" size={14} aria-hidden="true" />Estimating…</p> : <>
       <dl className="cs-estimate-grid">
         <div><dt>Apify collection</dt><dd>up to {money(collection?.worstCaseUsd)}</dd><small>{collection?.jobCount ? `${number(collection.jobCount)} Actor jobs, all platforms at once` : collection?.error || ''}</small></div>
         <div><dt>AI (all stages)</dt><dd>about {money(ai?.totalUsd)}</dd><small>{number(ai?.posts?.total || 0)} posts · {number(ai?.batches?.discovery || 0)} discovery and {number(ai?.batches?.tagging || 0)} tagging batches</small></div>
       </dl>
+      {projection && forecast && !loading && <>
+        <dl className="cs-estimate-grid" aria-label="Projected cost for the next 30 days">
+          <div><dt>Scheduled runs in the next 30 days</dt><dd>{number(forecast.runs)}</dd><small>{draft.schedule.enabled ? 'On this schedule' : 'If you enable this schedule'}</small></div>
+          <div><dt>Projected spend in the next 30 days</dt><dd>{projectedApify == null ? '—' : `Up to ${money(projectedApify * forecast.runs)} collection`}</dd>
+            {ai && <small>About {money(ai.totalUsd * forecast.runs)} AI including reports</small>}
+            {ai && !draft.autoApproveThemes && <small>About {money(required * forecast.runs)} AI before review</small>}</div>
+        </dl>
+        {ai && !draft.autoApproveThemes && <p className="cs-estimate-note">The AI estimate including reports assumes each run continues after review.</p>}
+      </>}
       {ai && <p className="cs-estimate-stages">{Object.entries(ai.stages).map(([stage, value]) => `${stage} ${money(value)}`).join(' · ')}</p>}
       {aiBlocked && <p className="cs-estimate-warning cs-estimate-blocked"><CircleAlert size={14} aria-hidden="true" />{`A run that collects new posts will not start with this AI budget (${money(draft.budgets?.aiUsd)}). It needs at least ${money(Math.ceil(required * 50) / 100)}, half of the ${money(required)} ${draft.autoApproveThemes ? 'for a full unattended run' : 'to discover themes'}; about ${money(ai.totalUsd)} covers every stage.`}</p>}
       {((aiShort && !aiBlocked) || collectionShort) && <p className="cs-estimate-warning"><CircleAlert size={14} aria-hidden="true" />{aiShort && !aiBlocked ? `The AI budget (${money(draft.budgets.aiUsd)}) is below the estimate; a run stops when it runs out and resumes with a higher budget.` : ''}{aiShort && !aiBlocked && collectionShort ? ' ' : ''}{collectionShort ? `The collection budget (${money(draft.budgets.collectionUsd)}) is below the worst case; busy sources may stop early.` : ''}</p>}

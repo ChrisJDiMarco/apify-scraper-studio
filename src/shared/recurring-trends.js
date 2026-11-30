@@ -1,0 +1,70 @@
+'use strict';
+
+const { createHash } = require('node:crypto');
+
+const list = (value) => Array.isArray(value) ? value : [];
+const text = (value) => String(value || '').trim();
+const kinds = new Set(['watch', 'resurfacing', 'development']);
+const words = (value) => text(value).toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+
+function fingerprint(post) {
+  const identity = text(post?.externalId) || text(post?.url).split('?')[0] || [text(post?.author).toLowerCase(), words(post?.text)].join(':');
+  return [post?.platform, post?.type || 'post', identity].join(':');
+}
+
+function freshEvidence(theme, posts, previous) {
+  const ids = new Set(list(theme.evidenceIds));
+  return posts.filter((post) => ids.has(post.id) && post.publishedAt && !previous.has(fingerprint(post)));
+}
+
+function resolveEditorial({ theme, proposal, exactId, history = [], posts = [], previous = new Set() }) {
+  const related = new Set([...list(proposal?.relatedThemeIds), exactId].filter(Boolean));
+  const prior = history.filter((item) => related.has(item.themeId));
+  if (!prior.length) return null;
+  const fresh = freshEvidence(theme, posts, previous);
+  const cited = new Set(list(proposal?.evidenceIds));
+  const evidence = fresh.filter((post) => cited.has(post.id));
+  const authors = new Set(evidence.map((post) => words(post.author)).filter(Boolean));
+  const distinct = new Set(evidence.map((post) => words(post.text)).filter(Boolean));
+  const freshAuthors = authors.size;
+  const freshPosts = distinct.size;
+  const reason = text(proposal?.reason).slice(0, 400);
+  const newInformation = text(proposal?.newInformation).slice(0, 500);
+  const references = [...new Map(prior.map((item) => [item.themeId, item])).values()].slice(0, 3);
+  const result = { reason, freshPosts, freshAuthors, evidenceIds: evidence.map((post) => post.id).slice(0, 12), prior: references };
+  if (!kinds.has(proposal?.kind)) return { ...result, kind: 'review', reason: 'Prior coverage exists. Review what is new before writing another report.' };
+  if (proposal.kind === 'development') return evidence.length && newInformation
+    ? { ...result, kind: 'development', newInformation }
+    : { ...result, kind: 'review', reason: 'A possible development needs a fresh source that supports the specific change.' };
+  if (proposal.kind === 'resurfacing' && freshPosts >= 4 && freshAuthors >= 3) return { ...result, kind: 'resurfacing' };
+  return { ...result, kind: 'watch', reason: proposal.kind === 'resurfacing' ? 'The sample did not contain enough fresh posts from different authors to report renewed discussion.' : reason };
+}
+
+function breakingAlert({ candidate, theme, posts = [], now, previous = new Set() }) {
+  if (!candidate || (theme.editorial && theme.editorial.kind !== 'development') || (theme.match?.matched && !theme.editorial)) return null;
+  const end = Date.parse(now);
+  const event = Date.parse(candidate.eventAt);
+  if (!Number.isFinite(event) || event > end || end - event > 48 * 3600000) return null;
+  const headline = text(candidate.headline).slice(0, 120);
+  const development = text(candidate.development).slice(0, 320);
+  if (!headline || !development) return null;
+  const ids = new Set(list(candidate.evidenceIds));
+  const distinct = new Set();
+  const accepted = [];
+  for (const post of freshEvidence(theme, posts, previous)) {
+    const published = Date.parse(post.publishedAt);
+    const author = words(post.author);
+    const body = words(post.text);
+    const identity = fingerprint(post);
+    if (!ids.has(post.id) || !author || !body || !/^https:\/\//i.test(post.url || '') || !['post', 'tweet', 'submission', 'article'].includes(post.type || 'post')
+      || !Number.isFinite(published) || published < event || published > end || distinct.has('author:' + author) || distinct.has('text:' + body)) continue;
+    distinct.add('author:' + author); distinct.add('text:' + body);
+    accepted.push({ id: post.id, url: post.url, platform: post.platform, hash: createHash('sha256').update(identity).digest('hex').slice(0, 20) });
+  }
+  if (accepted.length < 2) return null;
+  const eventAt = new Date(event).toISOString();
+  const key = createHash('sha256').update(`${eventAt.slice(0, 10)}:${words(headline)}`).digest('hex').slice(0, 20);
+  return { key, headline, development, eventAt, evidenceIds: accepted.map((row) => row.id).slice(0, 5), sourceKeys: accepted.map((row) => row.hash).slice(0, 5), sources: accepted.slice(0, 5).map(({ url, platform }) => ({ url, platform })) };
+}
+
+module.exports = { fingerprint, freshEvidence, resolveEditorial, breakingAlert };

@@ -143,3 +143,32 @@
   .program-page[data-view=share-of-voice] .trend-page-actions { display: none; }
   .program-page[data-view=share-of-voice] .trend-page-tabs { display: none; }
 }
+
+.voice-roll-page { display: grid; align-content: start; gap: 16px; }
+.voice-roll-card { min-width: 0; display: grid; gap: 14px; padding: 18px 20px; }
+.voice-roll-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.voice-roll-header h2, .voice-roll-card > h2 { margin: 0; font-size: 19px; color: var(--s-ink); }
+.voice-roll-header h2, .voice-roll-header button, .voice-review-actions { display: flex; align-items: center; gap: 8px; }
+.voice-roll-header h2 svg { color: var(--s-soft-ink); flex: none; }
+.voice-roll-header p, .voice-roll-note { margin: 4px 0 0; color: var(--s-muted); font-size: 13px; }
+.voice-roll-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 12px; }
+.voice-roll-metrics div { min-width: 0; background: var(--s-bg); border-radius: var(--s-radius-row, 16px); padding: 12px 14px; }
+.voice-roll-metrics dt { color: var(--s-muted); font-size: 13px; }
+.voice-roll-metrics dd { margin: 3px 0 0; color: var(--s-ink); font-size: clamp(15px, 2vw, 22px); font-weight: 700; }
+.voice-roll-metrics dd strong { font-size: clamp(25px, 4vw, 40px); line-height: 1; }
+.voice-roll-metrics dd small { color: var(--s-muted); font-size: 0.7em; }
+.voice-roll-table-wrap { overflow: auto; }
+.voice-roll-table { border-collapse: collapse; width: 100%; text-align: left; font-size: 13px; }
+.voice-roll-table :is(th, td) { border-top: 1px solid var(--s-line); padding: 10px 8px; min-width: 100px; vertical-align: top; }
+.voice-roll-table th:first-child { min-width: 140px; }
+.voice-roll-table small { display: block; margin-top: 2px; color: var(--s-muted); }
+.voice-roll-table button { text-align: left; overflow-wrap: anywhere; }
+.voice-review { grid-template-columns: 1fr; }
+.voice-review :is(h3, p), .voice-review-actions p { margin: 0; }
+.voice-review fieldset { border: 0; padding: 0; margin: 0; }
+.voice-review-actions { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .voice-roll-card { padding: 14px; }
+  .voice-roll-header button { min-height: 44px; }
+}
+.voice-review input[type="text"] { border: 1px solid var(--s-line-strong); border-radius: 8px; color: var(--s-ink); background: var(--s-card); padding: 8px 10px; font: inherit; }

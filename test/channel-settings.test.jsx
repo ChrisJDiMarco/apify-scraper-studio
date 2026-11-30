@@ -22,6 +22,16 @@ const api = () => ({
 const show = (ui) => render(<ViewerContext.Provider value={{ id: 'm-alex', role: 'channel', base: 'channel', preview: false, allowed: null }}>{ui}</ViewerContext.Provider>);
 
 describe('a channel’s settings', () => {
+  it('opens the requested tour tab for an owner and after an editor chooses a channel', async () => {
+    const calls = api(); const request = { section: 'instructions' };
+    const owner = show(<ChannelSettings api={calls} channelId="blog" tabRequest={request} />);
+    expect(await screen.findByRole('textbox', { name: 'Blog short: Instruction' })).toBeInTheDocument();
+    owner.unmount();
+    render(<ChannelSettings api={calls} channels={[{ id: 'blog', name: 'Semrush Blog' }]} tabRequest={request} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Semrush Blog' }));
+    expect(await screen.findByRole('textbox', { name: 'Blog short: Instruction' })).toBeInTheDocument();
+  });
+
   it('shows the media inventory and lets a manager create a reusable written asset type', async () => {
     const saved = [];
     const calls = {

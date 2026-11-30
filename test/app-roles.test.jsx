@@ -60,7 +60,7 @@ describe('One frame for every role', () => {
   it('gives an editor the Simple pages and Ask AI, but no Settings, Studio pages, View as or ⌘,', async () => {
     openStudio('editor');
     await screen.findByRole('heading', GREETING);
-    expect(labels(mainNav())).toEqual(['Home', 'Trends', 'Assets', 'Calendar']);
+    expect(labels(mainNav())).toEqual(['Home', 'Trends', 'Assets', 'Calendar', 'Workbench']);
     expect(within(mainNav()).queryByRole('group', { name: 'Studio' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Account:/ }));
@@ -80,7 +80,7 @@ describe('One frame for every role', () => {
     openStudio('editor', { uiMode: 'classic' });
     const primary = await screen.findByRole('navigation', { name: 'Main' });
     await within(primary).findByRole('group', { name: 'Pipeline' });
-    expect(labels(primary)).toEqual(['Home', 'Trends', 'Assets', 'Calendar']);
+    expect(labels(primary)).toEqual(['Home', 'Trends', 'Assets', 'Calendar', 'Workbench']);
     expect(within(primary).queryByRole('button', { name: /^Settings/ })).not.toBeInTheDocument();
     // Research programs and Edit research program are for admins; an editor finds new trends from Trends.
     expect(within(primary).queryByRole('button', { name: /^Research programs/ })).not.toBeInTheDocument();
@@ -191,7 +191,7 @@ describe('One frame for every role', () => {
     expect(newTrends).toBeGreaterThan(0);
     expect(await screen.findByRole('heading', { level: 1, name: 'Trends for Semrush Blog' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(labels(nav)).toEqual(['Inbox', 'Research programs', 'Trends', 'Assets', 'Calendar', 'My channel']);
+    expect(labels(nav)).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Calendar', 'My channel']);
     expect(within(nav).getByRole('button', { name: `Trends, ${newTrends} new` }).querySelector('.sb-badge')).toHaveTextContent(String(newTrends));
     expect(document.querySelector('.studio-frame')).toHaveAttribute('data-mode', 'channel');
     expect(screen.queryByRole('radiogroup', { name: 'Layout' })).not.toBeInTheDocument();

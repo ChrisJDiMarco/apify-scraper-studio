@@ -136,12 +136,19 @@ function computeThemeStats({ run = {}, evidence = [], assignments = [] } = {}) {
 function linkAppearances(nodes, repository = []) {
   const parent = nodes.map((_, index) => index);
   const runs = nodes.map((node) => new Set([node.runId]));
+  const ids = nodes.map((node) => new Set([node.theme.id]));
+  const separated = nodes.map((node) => new Set(node.theme.relatedDistinctIds || []));
   const find = (index) => { while (parent[index] !== index) { parent[index] = parent[parent[index]]; index = parent[index]; } return index; };
   const union = (a, b) => {
     let left = find(a); let right = find(b); if (left === right) return;
     for (const runId of runs[right]) if (runs[left].has(runId)) return;
+    if (sharesToken(ids[left], separated[right]) || sharesToken(ids[right], separated[left])) return;
     if (left > right) [left, right] = [right, left];
-    parent[right] = left; for (const runId of runs[right]) runs[left].add(runId); runs[right] = null;
+    parent[right] = left;
+    for (const runId of runs[right]) runs[left].add(runId);
+    for (const id of ids[right]) ids[left].add(id);
+    for (const id of separated[right]) separated[left].add(id);
+    runs[right] = null; ids[right] = null; separated[right] = null;
   };
   const byId = new Map(); const byName = new Map();
   nodes.forEach((node, index) => { push(byId, node.theme.id, index); if (node.nameKey) push(byName, node.nameKey, index); });
@@ -187,7 +194,7 @@ function appearanceOf(node, stats, snapshots) {
   }
   const week = isoWeek(date);
   return { runId: run.id, runTitle: run.title || '', runDate: date, weekKey: week.key, weekStart: week.start, origin, runStatus: run.status || '', programId: run.programId || '', themeId: theme.id, name: theme.name, decision, basis, posts, cohortCount, share: ratio === null ? null : round(ratio, 6), prevalence,
-    platforms: (theme.platforms || []).filter((platform) => PLATFORMS.includes(platform)), priorityTier: theme.scoring?.priorityTier || '', priorityScore: share(theme.scoring?.priorityScore), gapSignal: theme.scoring?.gapSignal || '', novelty: theme.novelty || '' };
+    platforms: (theme.platforms || []).filter((platform) => PLATFORMS.includes(platform)), ...(theme.editorial ? { editorialKind: theme.editorial.kind } : {}), priorityTier: theme.scoring?.priorityTier || '', priorityScore: share(theme.scoring?.priorityScore), gapSignal: theme.scoring?.gapSignal || '', novelty: theme.novelty || '' };
 }
 
 // Share-based direction between two appearances of the same basis; null when they can't be compared.

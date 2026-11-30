@@ -7,8 +7,8 @@ import { WorkspaceTour, tourKey, tourSteps } from '../src/renderer/src/workspace
 
 afterEach(cleanup);
 const workspace = { id: 'adobe', name: 'Adobe' };
-const viewer = (over = {}) => ({ id: 'member-sam', workspaceId: 'adobe', role: 'channel', roleId: 'channel', channelName: 'Social', prefs: {}, ...over });
-const pages = ['programs', 'trends', 'assets', 'mychannel', 'ask'];
+const viewer = (over = {}) => ({ id: 'member-sam', workspaceId: 'adobe', role: 'channel', roleId: 'channel', channelName: 'Social', prefs: {}, allowed: ['readShareOfVoiceOverview', 'setTrendAdoption', 'saveChannelInstructions', 'saveChannelKnowledge', 'addChannelReference', 'createAssetKit'], ...over });
+const pages = ['home', 'programs', 'trends', 'assets', 'mychannel', 'plan', 'ask'];
 
 describe('workspace and role walkthrough', () => {
   it('navigates through the channel workflow without offering workspace administration', () => {
@@ -16,10 +16,11 @@ describe('workspace and role walkthrough', () => {
     render(<WorkspaceTour viewer={viewer()} workspace={workspace} pages={pages} onOpenPage={open} />);
     expect(screen.getByRole('dialog', { name: 'Welcome to Adobe' })).toHaveTextContent('Channel owner');
     fireEvent.click(screen.getByRole('button', { name: 'Start walkthrough' }));
-    expect(screen.getByRole('region', { name: 'Workspace walkthrough' })).toHaveTextContent('Adobe');
+    expect(open).toHaveBeenLastCalledWith('home', '');
+    expect(screen.getByRole('region', { name: 'Workspace walkthrough' })).toHaveTextContent('Share of voice');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(open).toHaveBeenLastCalledWith('programs');
-    expect(screen.getByRole('region')).toHaveTextContent('Read the research programs');
+    expect(open).toHaveBeenLastCalledWith('programs', '');
+    expect(screen.getByRole('region')).toHaveTextContent('See what research tracks');
     expect(tourSteps(viewer(), pages).map((step) => step.page)).not.toContain('people');
   });
 
@@ -60,13 +61,26 @@ describe('workspace and role walkthrough', () => {
     const save = vi.fn(async () => ({})); const open = vi.fn();
     render(<WorkspaceTour viewer={viewer()} workspace={workspace} pages={pages} onOpenPage={open} onSave={save} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start walkthrough' }));
-    for (let index = 0; index < 5; index++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(open.mock.calls.map(([page]) => page)).toEqual(['programs', 'trends', 'assets', 'mychannel', 'ask']);
+    for (let index = 0; index < 7; index++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(open.mock.calls).toEqual([['home', ''], ['programs', ''], ['trends', ''], ['mychannel', 'instructions'], ['mychannel', 'knowledge'], ['assets', ''], ['plan', ''], ['ask', '']]);
     fireEvent.click(screen.getByRole('button', { name: 'Finish walkthrough' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ workspaceTours: { 'adobe:channel': expect.any(String) } }));
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
     const restricted = tourSteps(viewer({ allowed: ['state'] }), ['trends', 'assets']);
-    expect(restricted.find((step) => step.page === 'trends').text).toContain('can view this board');
+    expect(restricted.find((step) => step.page === 'trends').text).toContain('can view approved trends');
     expect(restricted.find((step) => step.page === 'assets').title).toBe('Review your assets');
+  });
+
+  it('shows current research, alert, and custom format controls only to appropriate roles', () => {
+    const staffPages = ['home', 'programs', 'trends', 'channels', 'assets', 'calendar', 'people', 'ask'];
+    const full = tourSteps(viewer({ role: 'admin', allowed: null }), staffPages);
+    expect(full.find((step) => step.page === 'home').text).toContain('breaking news');
+    expect(full.find((step) => step.page === 'programs').text).toContain('next 30 days');
+    expect(full.find((step) => step.section === 'instructions').text).toContain('Add asset type');
+    const editor = tourSteps(viewer({ role: 'editor', allowed: ['readTrendHistory', 'readChannelSettings'] }), staffPages.filter((page) => page !== 'people'));
+    expect(editor.find((step) => step.section === 'instructions').text).toContain('Ask an admin');
+    expect(editor.find((step) => step.section === 'instructions').text).not.toContain('Add asset type');
+    expect(editor.find((step) => step.page === 'programs').text).not.toContain('estimated spend');
+    expect(editor.map((step) => step.page)).not.toContain('people');
   });
 });

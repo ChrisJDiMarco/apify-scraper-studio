@@ -51,4 +51,14 @@ function researchScheduleWindow(input, scheduledFor) {
   // Completed UTC days align exactly with the collector's inclusive date filters.
   return { startDate: new Date(midnight - schedule.lookbackDays * 86400000).toISOString().slice(0, 10), endDate: new Date(midnight - 86400000).toISOString().slice(0, 10) };
 }
-module.exports = { DEFAULT_RESEARCH_SCHEDULE, validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow };
+function researchScheduleForecast(input, from = new Date()) {
+  const schedule = validateResearchSchedule(input);
+  if (schedule.frequency === 'manual') return null;
+  const enabled = { ...schedule, enabled: true };
+  const first = nextResearchScheduleAt(enabled, { from });
+  const until = new Date(from).getTime() + 30 * 86400000;
+  let runs = 0;
+  for (let occurrence = first; Date.parse(occurrence) <= until; occurrence = nextResearchScheduleAt(enabled, { from: occurrence })) runs++;
+  return { runs, nextRunAt: first, window: researchScheduleWindow(enabled, first) };
+}
+module.exports = { DEFAULT_RESEARCH_SCHEDULE, validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast };

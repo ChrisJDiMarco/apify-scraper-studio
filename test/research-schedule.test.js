@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import scheduling from '../src/shared/research-schedule.js';
 import research from '../src/shared/research-program.js';
-const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow } = scheduling;
+const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast } = scheduling;
 const schedule = extra => ({ frequency: 'daily', enabled: true, time: '09:00', timeZone: 'America/New_York', weekday: 1, dayOfMonth: 1, lookbackDays: 7, ...extra });
 describe('research calendar recurrence', () => {
   it('defaults to manual, requires explicit activation, and strips client execution metadata', () => {
@@ -45,5 +45,11 @@ describe('research calendar recurrence', () => {
   it('anchors the lookback to complete UTC dates, including year boundaries', () => {
     expect(researchScheduleWindow(schedule({ lookbackDays: 1 }), '2027-01-01T14:00:00Z')).toEqual({ startDate: '2026-12-31', endDate: '2026-12-31' });
     expect(researchScheduleWindow(schedule(), '2026-09-28T13:00:00Z')).toEqual({ startDate: '2026-09-21', endDate: '2026-09-27' });
+  });
+  it('prices the actual 30-day cadence and the next collection window, including a paused draft', () => {
+    const from = '2026-11-30T14:01:00Z';
+    expect(researchScheduleForecast(schedule({ enabled: false, lookbackDays: 1 }), from)).toEqual({ runs: 30, nextRunAt: '2026-12-01T14:00:00.000Z', window: { startDate: '2026-11-30', endDate: '2026-11-30' } });
+    expect(researchScheduleForecast(schedule({ frequency: 'weekly' }), from)).toEqual({ runs: 4, nextRunAt: '2026-12-07T14:00:00.000Z', window: { startDate: '2026-11-30', endDate: '2026-12-06' } });
+    expect(researchScheduleForecast(undefined, from)).toBeNull();
   });
 });

@@ -7,4 +7,12 @@
 .workspace-tour-card > p { font-size: 14px; line-height: 1.6; }
 .workspace-tour-card .workspace-tour-progress { color: var(--s-muted); font-size: 12px; margin-bottom: 0; }
 .workspace-tour-card .workspace-tour-actions { padding: 12px 0 0; }
-@media (max-width: 860px) { .workspace-tour-card { right: 16px; bottom: 86px; max-height: calc(100dvh - 110px); } }
+.workspace-tour-controls { display: flex; align-items: center; gap: 6px; }
+.workspace-tour-card .workspace-tour-toggle { display: none; }
+@media (max-width: 860px) {
+  .workspace-tour-card { right: 16px; bottom: 86px; max-height: calc(100dvh - 110px); }
+  .workspace-tour-card .workspace-tour-toggle { display: inline-flex; }
+  .workspace-tour-card[data-minimized="true"] { width: auto; padding: 6px; }
+  .workspace-tour-card[data-minimized="true"] > :not(header),
+  .workspace-tour-card[data-minimized="true"] > header > span { display: none; }
+}

@@ -91,6 +91,7 @@ export const STUDIO_PAGES = Object.freeze([
 // A channel owner's sidebar, the same shape as everyone's: Inbox, a pipeline of their channel's Trends, Assets and
 // Calendar (My plan), and Studio › My channel (their channel's knowledge and asset instructions).
 export const CHANNEL_PAGES = Object.freeze([
+  { id: 'home', label: 'Home', icon: 'House', group: 'top' },
   { id: 'programs', label: 'Research programs', icon: 'Radar', group: 'pipeline' },
   { id: 'trends', label: 'Trends', icon: 'TrendingUp', group: 'pipeline' },
   { id: 'assets', label: 'Assets', icon: 'FolderOpen', group: 'pipeline' },
@@ -239,6 +240,12 @@ export function buildNav({ viewer: given, layout = 'simple', state = {}, counts 
       kind: 'channel', ...(group === 'pipeline' ? { stage: true, children: [] } : {}), ...(page.id === 'trends' && channelNew ? { badge: channelNew, badgeLabel: `${channelNew} new` } : {}), ...(page.id === 'inbox' ? inboxBadge : {}),
     }));
     const top = rows('top'); const stages = rows('pipeline'); const own = rows('studio');
+    const home = top.find((row) => row.id === 'home');
+    if (home) {
+      const inbox = top.findIndex((row) => row.id === 'inbox');
+      if (inbox !== -1) home.children = top.splice(inbox, 1);
+      Object.assign(home, inboxBadge);
+    }
     if (top.length) groups.push({ id: 'top', label: '', collapsible: false, open: true, items: top });
     if (stages.length) groups.push({ id: 'pipeline', label: 'Pipeline', collapsible: false, open: true, pipeline: true, items: stages });
     if (own.length) groups.push({ id: 'studio', label: 'Studio', collapsible: false, open: true, items: own });
@@ -271,6 +278,14 @@ export function buildNav({ viewer: given, layout = 'simple', state = {}, counts 
       return [item(stage, { kind: 'simple', stage: true, children, ...marks(stage.id) })];
     });
     if (stages.length) groups.push({ id: 'pipeline', label: 'Pipeline', collapsible: false, open: true, pipeline: true, items: stages });
+    const tools = [
+      { id: 'datasets', label: 'Research data', icon: 'Database', data: true, method: 'readDataset' },
+      { id: 'sheets', label: 'Sheets', icon: 'Sheet', method: 'readWorkbook' },
+      { id: 'workflows', label: 'Automations', icon: 'Workflow', method: 'estimateWorkflow' },
+      { id: 'runs', label: 'Run history', icon: 'Activity', data: true, method: 'readDataset' },
+    ].filter(toolAllowed).map((row) => item(row, { kind: 'app' }));
+    if (tools.length) groups.push({ id: 'data', label: 'Workbench', collapsible: true, open: Boolean(dataToolsOpen), spot: 'nav.data-tools', items: tools });
+
 
   } else if (layout === 'simple') {
     groups.push({ id: 'work', label: '', collapsible: false, open: true, items: SIMPLE_PAGES.filter((page) => simpleAllowed(page.id)).map((page) => item(page, {

@@ -376,7 +376,8 @@ function createWorkflowEngine({
     }
     run.spentUsd = cents(run.spentEstimated ? Math.max(spent, estimated) : spent);
   }
-  const discoveredOf = (child) => list(child?.discoveredThemes).length ? child.discoveredThemes : list(child?.themes);
+  const discoveredOf = (child) => (list(child?.discoveredThemes).length ? child.discoveredThemes : list(child?.themes))
+    .filter((theme) => theme.editorial?.kind !== 'watch' || child.decisions?.[theme.id] !== 'passed');
   const decidedByPeople = (child) => Object.keys(child?.decisions || {}).filter((themeId) => !String(child.decisionsBy?.[themeId]?.id || '').startsWith('workflow:'));
 
   // One pass over a run: each step either finishes, waits for its child, or stops the run. Never re-runs a finished step.
@@ -485,10 +486,11 @@ function createWorkflowEngine({
         if (step.status === 'pending') {
           begin(step);
           const people = decidedByPeople(child);
-          if (config.mode === 'all') return finishApproval({ run, step, config, child, as, people, all: true });
+          const needsReview = discovered.some((theme) => theme.editorial?.kind === 'review' && !child.decisions?.[theme.id]);
+          if (config.mode === 'all' && !needsReview) return finishApproval({ run, step, config, child, as, people, all: true });
           if (config.mode === 'rules') {
             const signals = workspace.reviewSignals({ runId: child.id });
-            const { approved } = core.selectByRules(discovered, signals, config, people);
+            const { approved } = core.selectByRules(discovered.filter((theme) => theme.editorial?.kind !== 'review'), signals, config, people);
             for (const pick of approved) {
               try {
                 as(() => workspace.decideResearchTheme({ runId: child.id, themeId: pick.themeId, decision: 'approved', channels: config.channels, note: config.note || `Approved by rule: ${pick.reason}` }));
@@ -497,7 +499,7 @@ function createWorkflowEngine({
             }
             step.refs.approved = approved;
             logStep(step, approved.length ? `Approved ${plural(approved.length, 'trend')} by rule: ${approved.map((row) => `${row.name} (${row.reason})`).join('; ')}.` : 'No trend met the rules.');
-            if (config.otherwise === 'skip') return finishApproval({ run, step, config, child: workspace.findRun(child.id) || child, as, people });
+            if (config.otherwise === 'skip' && !needsReview) return finishApproval({ run, step, config, child: workspace.findRun(child.id) || child, as, people });
           }
           step.status = 'waiting'; step.message = 'Waiting for someone’s OK.';
           run.waiting = { kind: 'review', since: stamp(), count: 0, untilAt: new Date(nowMs() + config.waitHours * 3600000).toISOString() };
@@ -512,7 +514,7 @@ function createWorkflowEngine({
         if (undecided.length && !timedOut) return 'wait';
         if (undecided.length && config.afterWait === 'stop') { done(step, 'Stopped waiting for review.', 'partial'); for (const rest of run.steps) if (rest.status === 'pending') rest.status = 'skipped'; stopRun(run, 'partial', 'Stopped waiting for review.'); return 'wait'; }
         run.status = 'running'; delete run.waiting;
-        return finishApproval({ run, step, config, child: latest, as, people: decidedByPeople(latest) });
+        return finishApproval({ run, step, config, child: latest, as, all: config.mode === 'all', people: decidedByPeople(latest) });
       }
       if (child.approvedAt) {
         step.refs.decidedByPeople = decidedByPeople(child);
@@ -583,7 +585,7 @@ function createWorkflowEngine({
   function finishApproval({ run, step, child, as, all = false, people = [] }) {
     const discovered = discoveredOf(child);
     const passedByPeople = new Set(people.filter((themeId) => child.decisions?.[themeId] === 'passed'));
-    const ids = all ? discovered.map((theme) => theme.id).filter((themeId) => !passedByPeople.has(themeId)) : Object.entries(child.decisions || {}).filter(([, decision]) => decision === 'approved').map(([themeId]) => themeId);
+    const ids = all ? discovered.filter((theme) => !passedByPeople.has(theme.id) && (theme.editorial?.kind !== 'review' || child.decisions?.[theme.id] === 'approved')).map((theme) => theme.id) : Object.entries(child.decisions || {}).filter(([, decision]) => decision === 'approved').map(([themeId]) => themeId);
     step.refs.decidedByPeople = people;
     if (!ids.length) {
       try { as(() => workspace.closeReviewFor({ runId: child.id, message: 'Nothing met the workflow’s rules, so these trends were skipped.' })); } catch (error) { return failed(step, String(error.message || error)); }

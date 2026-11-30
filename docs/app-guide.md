@@ -59,7 +59,7 @@ One left sidebar serves everyone. There is no Simple or Advanced layout any more
 - **New** (⌥⌘N), **Search…** (⌘K) and **Ask AI** (⌘J). **New** lists what you can start: **Find new trends** (with a list of programs when there are several), **Quick scan**, **Channel assets**, **Create content** and **Picture**; admins also get **Research program** (the guided setup), **Person** and **Workspace** below a line. Paid work still shows its estimate before it starts. **Quick scan** and **Picture** open Ask AI with the first words typed; **Channel assets** opens its dialog over the page you're on; **Create content** opens Create content; **Person** opens the invite dialog. **Ask AI** opens the Ask AI page; while a specialist tool is open it opens the Ask AI drawer beside that page instead (press it again to close the drawer).
 - **Home**, which carries the Inbox's unread count; the Inbox opens from **Recent** on Home or from Search. A role without Home has **Inbox** here instead.
 - **Pipeline**, in the order work happens: **Research programs** (admins, or a role with **Manage research programs**), **Trends**, **Assets** and **Calendar**.
-- **Research data** opens from Home for people with data-tool access. Use **Collect data** to run a platform search or open saved scrapers, **Import** for existing files, and the dataset’s **Reports** and **Compare** tabs to analyze what came back. **Ask AI about data** opens Dataset mode in Ask AI with the selected dataset attached. **Run history** on Home opens job status and logs. **Automations** on Home manages workflows and their templates.
+- **Workbench** opens **Research data**, **Sheets**, **Automations**, and **Run history** when your role has access.
 - **Studio setup**: one row for everything that configures the studio, opening the section you used last: **Brand knowledge** (roles that can edit it; admins by default), **Prompts** and **Channels** (admins and editors by default), **Analytics**, **People & access** and **Settings** (admins, ⌘,). You see only your role's sections; with one section the sidebar shows that page's name instead. An amber dot means Apify isn't connected.
 - **The footer**: **N running** while research, quick scans, channel assets or other jobs run (it opens **Working now**, each with **Open** and **Stop**); and your account (your name and role, and the app version). The account menu has **View as** (admins), **My channels…**, **Keyboard shortcuts** and, in the browser studio, **Sign out**.
 
@@ -408,7 +408,11 @@ Research programs are the starting point for the pipeline. A workspace can have 
 
 ### Share of voice
 
-Open a program and select **Share of voice → Set up tracking**. Enter one topic keyword or phrase per line. Put your brand first, then one competitor per line. Add aliases after a pipe and separate aliases with commas. Save to enable the dashboard for people who can view that program.
+**Home → Share of Voice** summarizes the last 30 days across the programs you can access. **View dashboard** compares programs. Select a program for its report and posts.
+
+The index compares own-brand mentions with the largest competitor count. A tie scores 50. Programs with at least 10 combined mentions count equally.
+
+New programs use their focus and brand to set up tracking. For an existing program, choose **Set up automatically** on its **Share of voice** tab. Confirm competitors when asked. Use **Tracking settings** to edit topics, brands, aliases or sources.
 
 Choose **Saved program collections** to measure the posts already collected by that program or **Tracker CSV export** to load the social team’s keyword-search sample. For the import, include all on-topic posts, including those with no tracked brand. CSV columns are `platform`, `published_at`, and `text`. Optional columns are `post_id`, `url`, `author`, and `type`. Re-importing overlapping posts merges duplicates.
 
@@ -1024,4 +1028,4 @@ Ask AI first. Then send the team: what you did and expected; a screenshot of the
 
 ## Workspace and role walkthrough
 
-A first-use tour explains your current workspace and role. **Take the guided tour** in the account menu replays it. Completion is saved per person, workspace and role; previews do not change it. Channel image examples must be PNG, JPEG or WebP, under 10 MB and 16–8,192 pixels per side. Saved pixels and descriptions guide channel generation and Ask AI pictures; runs keep their starting examples for retries.
+The first-use tour opens Home and the pages available to your role, including **Asset types** for writing instructions. **Take the guided tour** in the account menu replays it. Completion is saved per person, workspace and role. Channel image examples must be PNG, JPEG or WebP, under 10 MB and 16–8,192 pixels per side. Saved examples guide new images and remain with the run for retries.

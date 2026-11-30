@@ -70,6 +70,7 @@ export function parseRoute(hash) {
   if (head === 'studio') return parts.length === 1 && STUDIO_ROUTES.has(parts[0]) ? { kind: 'page', page: parts[0] } : null;
   if (head === 'data' && parts.length <= 1 && (!parts.length || ['signals', 'conversations', 'topics', 'coverage', 'reports', 'compare', 'search', 'automation', 'imports', 'templates', 'overview'].includes(parts[0]))) return { kind: 'page', page: 'data', id: parts[0] || '' };
   if (head === 'automations' && (!parts.length || parts.length === 1 && parts[0] === 'templates')) return { kind: 'page', page: 'automations', id: parts[0] || '' };
+  if (head === 'home' && parts.length === 1 && ['share-of-voice', 'briefing'].includes(parts[0])) return { kind: 'page', page: parts[0] };
   if (head === 'home' && parts.length === 1 && parts[0] === 'activity') return { kind: 'page', page: 'home', section: 'activity' };
   if (head === 'ask' && parts.length === 1 && parts[0] === 'datasets') return { kind: 'page', page: 'ask', section: 'datasets' };
   if (head === 'workbench') return parts.length === 1 && PAGE_ID.test(parts[0]) ? { kind: 'page', page: 'workbench', id: parts[0] } : null;
@@ -88,6 +89,7 @@ export function hashForRoute(route) {
   if (route.page === 'program') return ID.test(id) ? (route.section && PAGE_ID.test(route.section) ? `#/programs/${encodeURIComponent(id)}/edit/${route.section}` : `#/programs/${encodeURIComponent(id)}`) : '#/programs';
   if (STUDIO_ROUTES.has(route.page)) return `#/studio/${route.page}`;
   if (route.page === 'data' || route.page === 'automations') return `#/${route.page}${id && PAGE_ID.test(id) ? `/${id}` : ''}`;
+  if (['share-of-voice', 'briefing'].includes(route.page)) return `#/home/${route.page}`;
   if (route.page === 'home' && route.section === 'activity') return '#/home/activity';
   if (route.page === 'ask' && route.section === 'datasets') return '#/ask/datasets';
   if (route.page === 'workbench') return PAGE_ID.test(id) ? `#/workbench/${id}` : '';

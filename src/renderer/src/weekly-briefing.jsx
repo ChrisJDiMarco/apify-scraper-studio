@@ -119,7 +119,7 @@ export function briefingMarkdown(data, { changes = null, origin = '' } = {}) {
   return parts.length > 1 ? [...parts, studio].filter(Boolean).join('\n\n') : [`${title}\n\nQuiet week so far. New trends show up here after the next research run.`, studio].filter(Boolean).join('\n\n');
 }
 
-export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout = 'simple', busy = false, board = null, now = null, onInboxRead, onOpenTarget, onDecide, onDecideWithNote, onAsk, onOpenTracker, onStartResearch, linkOrigin = '', postsApi = null, onWriteReports, onRetryRun, onMakeAssets, onCreate, web: webIn, onNotice, onOpenProgramPage, onOpenResearchData, onOpenActivity }) {
+export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout = 'simple', busy = false, board = null, now = null, onInboxRead, onOpenTarget, onDecide, onDecideWithNote, onAsk, onOpenTracker, onStartResearch, linkOrigin = '', postsApi = null, onWriteReports, onRetryRun, onMakeAssets, onCreate, web: webIn, onNotice, onOpenProgramPage, onOpenResearchData, onOpenActivity, voiceSummary, onOpenBriefing, onBackToHome }) {
   const contextViewer = useViewer(); const viewer = viewerIn || contextViewer;
   const can = (method) => canCall(viewer, method); const canRun = (method) => canRunCall(viewer, method);
   const data = useMemo(() => briefingData({ state, viewer, now: now || new Date(), board }), [state.contentStudio, viewer, board, now]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -150,7 +150,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
 
   const canDecide = can('decideResearchTheme');
   // Next up: what this person should do now that the cards below don't already show (Needs your OK has its own card).
-  const steps = useMemo(() => nextSteps({ state, viewer, can, board: data.board, now: (now || new Date()).getTime(), askAdmin, origin: linkOrigin, exclude: canDecide ? ['decide'] : [] }), [state.contentStudio, state.keys, viewer, data.board, now, linkOrigin, canDecide]); // eslint-disable-line react-hooks/exhaustive-deps
+  const steps = useMemo(() => nextSteps({ state, viewer, can, board: data.board, now: (now || new Date()).getTime(), askAdmin, origin: linkOrigin, exclude: canDecide && !voiceSummary ? ['decide'] : [] }), [state.contentStudio, state.keys, viewer, data.board, now, linkOrigin, canDecide, Boolean(voiceSummary)]); // eslint-disable-line react-hooks/exhaustive-deps
   const handlers = { 'write-reports': onWriteReports, retry: onRetryRun, 'make-assets': onMakeAssets, create: onCreate, open: onOpenTarget, copy: true };
   // A stopped run stays visible even where Try again isn't wired: it opens the run instead.
   const shownSteps = steps.map((step) => (step.action?.kind === 'retry' && !onRetryRun ? { ...step, action: { kind: 'open', target: { kind: 'run', id: step.action.runId, page: 'research' }, label: 'See why' } } : step)).filter((step) => handlers[step.action?.kind]).slice(0, 3);
@@ -214,9 +214,28 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
     { id: 'research', label: 'Research', value: researching ? 'Running' : lastResearch ? (Number.isFinite(time(lastResearch.createdAt)) ? dayLabel(new Date(time(lastResearch.createdAt))) : 'Earlier') : 'None yet', hint: researching ? (researching.message || (researching.stage ? `${readable(researching.stage)}…` : 'Working…')) : lastResearch ? `Last run · ${readable(lastResearch.status)}` : 'No research runs yet', icon: Radar, tone: 'ink', target: can('saveResearchProgram') ? page('programs') : page('trends') },
   ].filter(Boolean);
 
+  const nextSection = nextShown.length > 0 && <section className="wb-next" aria-labelledby="wb-next-title" data-spot="home.next">
+      <h2 id="wb-next-title" className="wb-next-title">Next up</h2>
+      <ul className={`wb-next-list${nextShown.length === 1 ? ' is-single' : ''}`}>{nextShown.map((step) => <li key={step.id} className={`wb-next-card tone-${step.tone}`}>
+        <span className="wb-next-icon" aria-hidden="true">{step.tone === 'attention' ? <TriangleAlert size={16} /> : <ArrowRight size={16} />}</span>
+        <span className="wb-next-copy"><strong>{step.title}</strong>{step.detail && <small>{step.detail}</small>}</span>
+        <button type="button" className={step.tone === 'attention' ? 'wb-quiet' : 'wb-primary'} {...(['write-reports', 'retry', 'make-assets'].includes(step.action.kind) ? writeProps(viewer, busy) : {})} onClick={() => runStep(step)}>{step.action.label}</button>
+      </li>)}</ul>
+    </section>;
+  if (voiceSummary) return <div className="wb-page simple-page" data-layout={layout}>
+    <header className="wb-head"><div><h1>Home</h1><p>{workspace?.name || 'Your studio'}</p></div></header>
+    {voiceSummary}
+    <section className="wb-card voice-roll-card" aria-labelledby="home-briefing-preview">
+      <header className="voice-roll-header"><div><h2 id="home-briefing-preview">Your briefing</h2><p>{subtitle}</p></div><button type="button" className="simple-quiet" onClick={onOpenBriefing}>View full briefing <ArrowRight size={16} aria-hidden="true" /></button></header>
+      {problem && <p className="wb-problem" role="alert">{problem}</p>}
+      {nextSection || <p className="wb-muted">You’re caught up on the next steps.</p>}
+      {onOpenTarget && <InboxRecent state={state} viewer={viewer} api={api} limit={3} onOpenTarget={onOpenTarget} onOpenInbox={() => open({ kind: 'page', page: 'inbox' })} onMarkRead={onInboxRead} />}
+    </section>
+  </div>;
+
   return <div className={`wb-page ${layout === 'simple' ? 'simple-page' : ''}`} data-layout={layout}>
     <header className="wb-head">
-      <div><h1 id={layout === 'classic' ? 'content-studio-title' : undefined}>This week in {workspace?.name || 'your studio'}</h1><p>{subtitle}</p></div>
+      <div>{onBackToHome && <button type="button" className="simple-back" onClick={onBackToHome}>Back to Home</button>}<h1 id={layout === 'classic' ? 'content-studio-title' : undefined}>This week in {workspace?.name || 'your studio'}</h1><p>{subtitle}</p></div>
       <div className="wb-head-actions">
         <button type="button" className="wb-quiet" onClick={copyBriefing}>{copied && copied.startsWith('Copied') ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}Copy briefing for Slack</button>
         {can('startResearchRun') && onStartResearch && <span className="wb-research" data-spot="home.research">
@@ -252,14 +271,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
       </li>; })}</ul>
     </section>}
 
-    {nextShown.length > 0 && <section className="wb-next" aria-labelledby="wb-next-title" data-spot="home.next">
-      <h2 id="wb-next-title" className="wb-next-title">Next up</h2>
-      <ul className={`wb-next-list${nextShown.length === 1 ? ' is-single' : ''}`}>{nextShown.map((step) => <li key={step.id} className={`wb-next-card tone-${step.tone}`}>
-        <span className="wb-next-icon" aria-hidden="true">{step.tone === 'attention' ? <TriangleAlert size={16} /> : <ArrowRight size={16} />}</span>
-        <span className="wb-next-copy"><strong>{step.title}</strong>{step.detail && <small>{step.detail}</small>}</span>
-        <button type="button" className={step.tone === 'attention' ? 'wb-quiet' : 'wb-primary'} {...(['write-reports', 'retry', 'make-assets'].includes(step.action.kind) ? writeProps(viewer, busy) : {})} onClick={() => runStep(step)}>{step.action.label}</button>
-      </li>)}</ul>
-    </section>}
+    {nextSection}
 
     {quiet && <section className="wb-quiet-week" aria-labelledby="wb-quiet-title">
       <CircleCheck size={26} aria-hidden="true" />

@@ -50,7 +50,7 @@ to `node` as before. After verifying deployment, remove the obsolete `GT_BACKUP_
 other `GT_BACKUP_*` settings. To roll back to an image built before this change, restore its original process command
 and encoded launcher from the previous release first.
 
-`STUDIO_AI_CONCURRENCY=1` limits concurrent AI requests on the small instance. This does not cap total spending.
+Leave `STUDIO_AI_CONCURRENCY` unset for concurrent team use. AI providers apply their own rate limits. The separate `STUDIO_DAILY_AI_BUDGET_USD` setting controls daily spend when configured.
 Personal links are bearer credentials: the admin should provision only `semrush.com` addresses. Password/link
 mode does not verify company email ownership or enforce the SSO-only domain allowlist.
 

@@ -117,10 +117,10 @@ describe('buildNav: Advanced', () => {
 describe('buildNav: channel owners', () => {
   it('shows research programs before Trends, Assets and Calendar, with new trends counted, and nothing to create, search or ask', () => {
     const nav = buildNav({ viewer: owner, layout: 'channel', state: { contentStudio: { channelView: { counts: { newTrends: 4 } } } }, edition: 'semrush' });
-    expect(labels(nav)).toEqual([['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']]]);
-    expect(nav.groups[0]).toMatchObject({ label: 'Pipeline', pipeline: true });
+    expect(labels(nav)).toEqual([['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']]]);
+    expect(nav.groups.find((group) => group.id === 'pipeline')).toMatchObject({ label: 'Pipeline', pipeline: true });
     expect(itemName(findNavItem(nav, 'trends'))).toBe('Trends, 4 new');
-    expect(nav.order.map((row) => row.shortcut)).toEqual(['⌘1', '⌘2', '⌘3', '⌘4']);
+    expect(nav.order.map((row) => row.shortcut)).toEqual(['⌘1', '⌘2', '⌘3', '⌘4', '⌘5']);
     expect(nav.actions).toEqual({ create: [], search: null, ask: null });
     expect(nav.footer).toMatchObject({ layouts: [], viewAs: [], channels: [] });
     // A role whose nav lists only the two built-in tabs doesn't get My plan; one that lists Inbox gets it.
@@ -253,7 +253,7 @@ describe('buildNav: unified', () => {
     const nav = unified(admin(), { dataToolsOpen: true });
     expect(labels(nav)).toEqual([
       ['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']],
-      ['studio', ['Studio setup']],
+      ['data', ['Research data', 'Sheets', 'Automations', 'Run history']], ['studio', ['Studio setup']],
     ]);
     // Studio setup's sections are pages of their own: its section menu lists them, and the palette and addresses find them.
     expect(nav.setup.map((row) => row.label)).toEqual(['Brand knowledge', 'Prompts', 'Channels', 'Analytics', 'People & access', 'Settings']);
@@ -263,7 +263,7 @@ describe('buildNav: unified', () => {
     expect(findNavItem(nav, 'inbox')).toMatchObject({ kind: 'simple', target: 'inbox' });
     expect(findNavItem(unified(admin(), { inboxUnread: 3 }), 'home')).toMatchObject({ badge: 3, badgeLabel: '3 new in Recent' });
     expect(nav.groups.find((group) => group.id === 'pipeline')).toMatchObject({ label: 'Pipeline', pipeline: true });
-    expect(nav.groups.some((group) => group.id === 'data')).toBe(false);
+    expect(nav.groups.find((group) => group.id === 'data')).toMatchObject({ label: 'Workbench', collapsible: true, open: true });
     // No stage carries tools: Trends has its own List | Board, and Assets holds every file.
     expect(PIPELINE.every((row) => stage(nav, row.id).children.length === 0)).toBe(true);
     expect(stage(nav, 'programs')).toMatchObject({ kind: 'simple', stage: true, target: 'programs', icon: 'Radar' });

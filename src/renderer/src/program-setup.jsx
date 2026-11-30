@@ -1,3 +1,4 @@
+import { ProgramEstimate } from './research-program-fields.jsx';
 import React, { useId, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, LoaderCircle, Sparkles } from 'lucide-react';
 import { Dialog, DialogClose } from './role-screens.jsx';
@@ -87,7 +88,7 @@ export function ProgramSetup({ api, workspace, firstRun = false, onClose, onSave
     const targets = Object.fromEntries(PLATFORMS.map(([platform]) => [platform, [...list(suggested?.sources?.[platform]).filter((row) => picked.has(`${platform}:${row.target}`)).map((row) => row.target), ...lines(own[platform])]]));
     draft.name = name; draft.query = about.focus.trim();
     draft.sourceGroups = draft.sourceGroups.map((group) => { const platform = PLATFORMS.find(([, , sourceId]) => sourceId === group.sourceId)?.[0]; const rows = platform ? [...new Set(targets[platform])] : []; return platform ? { ...group, targets: rows, enabled: rows.length > 0 } : group; });
-    draft.schedule = { ...draft.schedule, frequency: schedule.frequency, enabled: schedule.frequency !== 'manual' };
+    draft.schedule = { ...draft.schedule, frequency: schedule.frequency, enabled: schedule.frequency !== 'manual', lookbackDays: ({ daily: 1, weekly: 7, monthly: 30 })[schedule.frequency] || draft.schedule.lookbackDays };
     draft.budgets = { ...draft.budgets, collectionUsd: Number(schedule.collectionUsd) || 0, aiUsd: Number(schedule.aiUsd) || 0 };
     if (brandMode === 'own') draft.brand = { mode: 'own', ...Object.fromEntries(BRAND_FIELDS.map(([key]) => [key, String(brand[key] || '').trim()])) };
     return programPayload(draft, workspace?.id);
@@ -165,6 +166,7 @@ export function ProgramSetup({ api, workspace, firstRun = false, onClose, onSave
           <label className="studio-field"><span>Collection cap per run (USD)</span><input type="number" min={1} max={1000} value={schedule.collectionUsd} onChange={set(setSchedule)('collectionUsd')} /></label>
           <label className="studio-field"><span>AI cap per run (USD)</span><input type="number" min={1} max={1000} value={schedule.aiUsd} onChange={set(setSchedule)('aiUsd')} /></label>
         </div>
+        <ProgramEstimate draft={program()} api={api} projection />
         <p className="studio-hint">A run never spends past these caps, and Run now shows its estimate first. Change anything later in Research programs → Edit.</p>
       </>}
       {STEPS[step][0] === 'review' && <dl className="program-setup-review">

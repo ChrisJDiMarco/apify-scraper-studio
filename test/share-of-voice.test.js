@@ -160,3 +160,69 @@ describe('program share of voice', () => {
     await expect(service.withWorkspace('general', () => service.readShareOfVoice({ programId: 'ai-search' }))).rejects.toThrow('selected workspace');
   });
 });
+
+describe('Share of Voice Index', () => {
+  it('weights eligible program scores equally and counts only outright leads', () => {
+    const report = (own, rivals, postsCount = 100) => ({
+      settings: { enabled: true, brands: ['Own', ...rivals.map((_, index) => `Rival ${index + 1}`)].map((name) => ({ name })) },
+      brandCounts: [own, ...rivals], postsCount,
+    });
+    const rows = [
+      voice.indexRow({ id: 'a', name: 'A' }, report(20, [10, 8])),
+      voice.indexRow({ id: 'b', name: 'B' }, report(0, [2000], 2500)),
+      voice.indexRow({ id: 'c', name: 'C' }, report(6, [6])),
+      voice.indexRow({ id: 'd', name: 'D' }, report(2, [0], 7)),
+      voice.indexRow({ id: 'e', name: 'E' }, report(10, [])),
+    ];
+    expect(rows.map((row) => row.status)).toEqual(['measured', 'measured', 'measured', 'insufficient', 'conversation']);
+    expect(rows[0]).toMatchObject({ rank: 1, own: 20, strongest: 10, mentions: 38 });
+    expect(rows[0].score).toBeCloseTo(66.6667);
+    expect(voice.indexSummary(rows)).toEqual({ score: 39, leading: 1, measured: 3, total: 5 });
+  });
+});
+
+describe('derived tracking and program access', () => {
+  it('uses saved post language and workspace brand profiles, and preserves manual tracking on retry', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-setup-')); roots.push(root);
+    const base = { root, runAI: async () => {}, defaultWorkspaceId: 'semrush' };
+    const setup = workspace.createContentWorkspace(base);
+    setup.saveResearchProgram({ id: 'focus', name: 'Semrush market', query: 'How practitioners discuss AI search', workspaceId: 'semrush' });
+    const filename = path.join(root, 'state.json');
+    const saved = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    saved.researchRuns = [{ id: 'first-run', programId: 'focus', workspaceId: 'semrush' }];
+    fs.writeFileSync(filename, JSON.stringify(saved));
+    const calls = [];
+    const service = workspace.createContentWorkspace({
+      ...base,
+      getDatasets: () => [{ id: 'posts', researchRunId: 'first-run', workspaceId: 'semrush', platform: 'x' }],
+      readDataset: () => ({ items: [post('a', 'AI search with Semrush'), post('b', 'AI search with Moz')] }),
+      voiceProfiles: () => [{ name: 'Semrush market', competitors: [{ name: 'Moz', domain: 'moz.com' }] }],
+      suggestVoiceTracking: async (context) => { calls.push(context); return { clearFocus: true, terms: ['Semrush', 'AI search'], aliases: [], competitors: [] }; },
+    });
+    const results = await Promise.all([service.configureShareOfVoice({ programId: 'focus' }), service.configureShareOfVoice({ programId: 'focus' })]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ brand: 'Semrush', competitors: [{ name: 'Moz' }], sample: expect.arrayContaining([{ platform: 'x', text: 'AI search with Moz' }]) });
+    expect(results[0]).toMatchObject({ status: 'configured', sample: { posts: 2 } });
+    const report = await service.readShareOfVoice({ programId: 'focus' });
+    expect(report.settings).toMatchObject({ terms: ['AI search'], brands: [{ name: 'Semrush' }, { name: 'Moz' }] });
+    service.saveShareOfVoice({ programId: 'focus', revision: report.settings.revision, config: { ...track, enabled: false } });
+    expect(await service.configureShareOfVoice({ programId: 'focus' })).toEqual({ status: 'configured' });
+    expect((await service.readShareOfVoice({ programId: 'focus' })).settings.enabled).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('uses a common UTC window and excludes forbidden programs before scoring', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-overview-')); roots.push(root);
+    let allowed = null;
+    const service = workspace.createContentWorkspace({ root, runAI: async () => {}, defaultWorkspaceId: 'semrush', clock: () => new Date('2026-11-30'), getCallerPrograms: () => allowed });
+    for (const [id, day, brand] of [['mine', '2026-11-02', 'Semrush'], ['other', '2026-11-29', 'Moz'], ['old', '2026-10-31', 'Semrush']]) {
+      service.saveResearchProgram({ id, name: id, workspaceId: 'semrush' });
+      service.saveShareOfVoice({ programId: id, config: { ...track, source: 'import' } });
+      const csv = ['Post ID,Platform,Published At,Text', ...Array.from({ length: 10 }, (_, i) => `${i},X,${day},AI search with ${brand}`)].join('\n');
+      service.importShareOfVoice({ programId: id, csv });
+    }
+    expect(await service.readShareOfVoiceOverview()).toMatchObject({ start: '2026-11-01', end: '2026-11-30', score: 50, leading: 1, measured: 2 });
+    allowed = new Set(['mine']);
+    expect(await service.readShareOfVoiceOverview()).toMatchObject({ score: 100, total: 1, rows: [{ id: 'mine', status: 'measured' }] });
+  });
+});

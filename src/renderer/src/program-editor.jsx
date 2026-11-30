@@ -1,6 +1,6 @@
 import React from 'react';
 import { Settings2 } from 'lucide-react';
-import { ProgramWindowFields, ProgramAiFields, ProgramAutomationFields, ProgramEstimate, ProgramCollectionFields, ProgramMatchFields, DEFAULT_PROGRAM_AI, DEFAULT_COLLECTION } from './research-program-fields.jsx';
+import { ProgramWindowFields, ProgramAiFields, ProgramAutomationFields, ProgramEstimateView, useProgramEstimate, ProgramCollectionFields, ProgramMatchFields, DEFAULT_PROGRAM_AI, DEFAULT_COLLECTION } from './research-program-fields.jsx';
 import { WEEKDAYS, emptySchedule, scheduleSummary, timeZones } from './program-summary.js';
 
 // The research program form, shared by the Research programs page (idPrefix 'cs', the fields in one column, ids exactly
@@ -65,7 +65,7 @@ export function ProgramSourceOptions({ sourceId, options = {}, keywordSearch = f
 // `onEdit()` hears typed changes to the plain fields (the page clears its error); `canEstimate` false shows a note in place
 // of the estimate (estimates belong to Start research); `onEstimate` hears each estimate; `nameRef` is the name input.
 // `errorGroup` marks the group holding the current error (grouped only).
-export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '' }) {
+export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '', activeGroup = '' }) {
   const p = idPrefix;
   function change(key, value) { setDraft((current) => ({ ...current, [key]: value })); onEdit?.(); }
   function nested(key, field, value) { setDraft((current) => ({ ...current, [key]: { ...current[key], [field]: value } })); }
@@ -89,7 +89,10 @@ export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = 
   const datesHeading = <div className="cs-field-heading"><h4>What dates to search</h4><p>{recurring ? 'Each run searches a fresh rolling window, including runs you start yourself. Provider coverage can be narrower.' : 'Dates filter normalized evidence across every platform. Provider coverage can be narrower.'}</p></div>;
   const dates = recurring ? <div className="cs-lookback-field"><Field id={`${p}-schedule-lookback`} label="Look back (days)" hint="Searches the last complete UTC days before the run. Today is excluded."><input id={`${p}-schedule-lookback`} type="number" min="1" max="365" step="1" required value={draft.schedule.lookbackDays} onChange={(event) => nested('schedule', 'lookbackDays', Number(event.target.value))} /></Field></div> : <ProgramWindowFields idPrefix={p} draft={draft} setDraft={setDraft} />;
   const budgets = <div className="cs-two-fields"><Field id={`${p}-collection-budget`} label="Collection budget (USD)"><input id={`${p}-collection-budget`} type="number" min="0.01" max="1000" step="0.01" value={draft.budgets.collectionUsd} onChange={(event) => nested('budgets', 'collectionUsd', Number(event.target.value))} /></Field><Field id={`${p}-ai-budget`} label="AI budget (USD)"><input id={`${p}-ai-budget`} type="number" min="0.01" max="1000" step="0.01" value={draft.budgets.aiUsd} onChange={(event) => nested('budgets', 'aiUsd', Number(event.target.value))} /></Field></div>;
-  const estimate = canEstimate ? <ProgramEstimate draft={draft} api={api} onEstimate={onEstimate} /> : <p className="cs-estimate-note">Estimates need Start research access.</p>;
+  const preview = useProgramEstimate({ draft, api, onEstimate, enabled: canEstimate });
+  const showEstimate = canEstimate && typeof api.estimateResearchProgram === 'function';
+  const estimate = showEstimate ? <ProgramEstimateView draft={draft} preview={preview} /> : canEstimate ? null : <p className="cs-estimate-note">Estimates need Start research access.</p>;
+  const scheduleEstimate = showEstimate ? <ProgramEstimateView draft={draft} preview={preview} projection /> : null;
   const automation = <ProgramAutomationFields draft={draft} setDraft={setDraft} capabilities={capabilities} />;
   // Notes for the AI (research-program.js `notes`): added to the research prompts and to the report prompts after their
   // instructions. The key is left out when both are empty, so an untouched program saves exactly as before.
@@ -102,7 +105,7 @@ export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = 
   const advanced = <><div className="cs-advanced-grid">{[['targetPerPlatform', 'Target items per platform', 1, 10000], ['maxEvidenceItems', 'Maximum evidence items', 1, 10000], ['perAuthorCap', 'Maximum items per author', 1, 1000], ['maxThemes', 'Maximum themes', 1, 6], ['discoveryBatchSize', 'Discovery batch size (per platform)', 40, 200]].map(([key, label, min, max]) => <Field id={`${p}-program-${key}`} label={label} key={key}><input id={`${p}-program-${key}`} type="number" min={min} max={max} step="1" value={draft[key]} onChange={(event) => change(key, Number(event.target.value))} /></Field>)}</div><div className="cs-thresholds">{['discovery', 'tagging'].map((stage) => <div key={stage}><h4>{stage === 'discovery' ? 'Discovery' : 'Classification'} engagement thresholds</h4><div className="cs-three-fields">{['x', 'linkedin', 'reddit'].map((platform) => <Field key={platform} id={`${p}-${stage}-${platform}`} label={platform === 'x' ? 'X' : readable(platform)}><input id={`${p}-${stage}-${platform}`} type="number" min="0" max="1000" value={draft.thresholds[stage][platform]} onChange={(event) => setDraft((current) => ({ ...current, thresholds: { ...current.thresholds, [stage]: { ...current.thresholds[stage], [platform]: Number(event.target.value) } } }))} /></Field>)}</div></div>)}</div><ProgramMatchFields idPrefix={p} draft={draft} setDraft={setDraft} /><ProgramCollectionFields idPrefix={p} draft={draft} setDraft={setDraft} /><label className="cs-check"><input type="checkbox" checked={draft.includeUndated} onChange={(event) => change('includeUndated', event.target.checked)} /><span>Include undated evidence in a dated search<small>Undated items otherwise stay outside the selected time frame.</small></span></label></>;
 
   if (grouped) {
-    const body = { basics, sources: <>{sourcesIntro}{sourceGroups}</>, when: <>{scheduleFields}{consent}{datesHeading}{dates}</>, budgets: <><p className="cs-group-intro">These collection and AI limits apply separately to every run.</p>{budgets}{estimate}</>, ai: <><ProgramAiFields idPrefix={p} open draft={draft} setDraft={setDraft} api={api} />{notes}</>, automation, advanced };
+    const body = { basics, sources: <>{sourcesIntro}{sourceGroups}</>, when: <>{scheduleFields}{consent}{datesHeading}{dates}{(!activeGroup || activeGroup === 'when') && scheduleEstimate}</>, budgets: <><p className="cs-group-intro">These collection and AI limits apply separately to every run.</p>{budgets}{activeGroup !== 'when' && estimate}</>, ai: <><ProgramAiFields idPrefix={p} open draft={draft} setDraft={setDraft} api={api} />{notes}</>, automation, advanced };
     return <>{PROGRAM_GROUPS.map(([id, label]) => <section key={id} className={`pe-group${errorGroup === id ? ' has-error' : ''}`} id={`${p}-group-${id}`} aria-labelledby={`${p}-group-${id}-title`}><h3 id={`${p}-group-${id}-title`}>{label}</h3>{body[id]}</section>)}</>;
   }
   // The Research programs page: one column, in the order it has always had.
@@ -114,9 +117,10 @@ export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = 
     {scheduleFields}
     {datesHeading}
     {dates}
+    {scheduleEstimate}
     <div className="cs-field-heading"><h4>Spending limits per run</h4><p>These collection and AI limits apply separately to every run.</p></div>
     {budgets}
-    {estimate}
+    {!showEstimate && estimate}
     {automation}
     <ProgramAiFields idPrefix={p} draft={draft} setDraft={setDraft} api={api} />
     {notes}

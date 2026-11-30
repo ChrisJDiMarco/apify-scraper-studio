@@ -434,8 +434,17 @@ const stringListSchema = { type: 'array', items: stringSchema };
 function schema(properties) { return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }; }
 const DISCOVERY_SCHEMA = schema({ candidates: { type: 'array', maxItems: 10, items: schema({ name: stringSchema, summary: stringSchema, painPoint: { type: 'string', enum: PAIN_POINTS }, semanticIntentSignals: stringListSchema, actionability: stringSchema, evidenceIds: stringListSchema }) } });
 const THEMES_SCHEMA = schema({ themes: { type: 'array', maxItems: 6, items: schema({ name: stringSchema, description: stringSchema, candidateIds: stringListSchema, novelty: { type: 'string', enum: ['NEW TOPIC', 'NEW ANGLE', 'EVERGREEN'] }, matchingKeywords: stringListSchema, matchingCriteria: stringSchema, negativeCriteria: stringSchema, taxonomyCategory: stringSchema, contentGap: { type: 'string', enum: intel.TAXONOMY_ZONES }, gapRationale: stringSchema, recentTrend: { type: 'string', enum: intel.RECENT_TRENDS }, crossPlatform: { type: 'boolean' }, totalEvidence: { type: 'integer' } }) } });
+const NEWS_THEMES_SCHEMA = schema({ themes: { ...THEMES_SCHEMA.properties.themes, items: schema({
+  ...THEMES_SCHEMA.properties.themes.items.properties,
+  breakingNews: { anyOf: [{ type: 'null' }, schema({ headline: stringSchema, development: stringSchema, eventAt: stringSchema, evidenceIds: { ...stringListSchema, maxItems: 5 } })] },
+}) } });
 const MATCHING_SCHEMA = schema({ matches: { type: 'array', maxItems: 6, items: schema({ themeId: stringSchema, matchedExistingId: { type: ['string', 'null'] }, finalName: stringSchema, nameSource: { type: 'string', enum: ['new', 'existing', 'rewritten'] }, reason: stringSchema }) } });
 // The reason comes first so it is written before the confidence, as the n8n tagging rules require.
+const RECURRING_MATCHING_SCHEMA = schema({ matches: { type: 'array', maxItems: 6, items: schema({
+  ...MATCHING_SCHEMA.properties.matches.items.properties,
+  editorial: schema({ kind: { type: 'string', enum: ['new', 'watch', 'resurfacing', 'development', 'review'] },
+    relatedThemeIds: { ...stringListSchema, maxItems: 3 }, evidenceIds: { ...stringListSchema, maxItems: 12 }, reason: stringSchema, newInformation: stringSchema }),
+}) } });
 const ASSIGNMENTS_SCHEMA = schema({ assignments: { type: 'array', items: schema({ itemId: stringSchema, reason: stringSchema, themeId: { type: ['string', 'null'] }, confidence: { type: 'number', minimum: 0, maximum: 1 }, painPoint: { type: 'string', enum: PAIN_POINTS }, urgency: { type: 'string', enum: URGENCY_SIGNALS }, entities: schema({ tools: stringListSchema, people: stringListSchema, companies: stringListSchema }) }) } });
 // Lenient readers for enrichment fields: wrong types are skipped, long text is cut, lists are capped.
 const lenientText = (v, max) => text(v).slice(0, max);
@@ -530,6 +539,10 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
         novelty: oneOf(theme.novelty, ['NEW TOPIC', 'NEW ANGLE', 'EVERGREEN'], 'NEW TOPIC'), matchingKeywords: lenientList(theme.matchingKeywords, 30, 160), matchingCriteria: criteria || description, negativeCriteria: lenientText(theme.negativeCriteria, 3000), taxonomyCategory,
         contentGap: oneOf(theme.contentGap, intel.TAXONOMY_ZONES, ''), gapRationale: lenientText(theme.gapRationale, 3000), recentTrend: oneOf(theme.recentTrend, intel.RECENT_TRENDS, ''),
         crossPlatform: theme.crossPlatform, totalEvidence: theme.totalEvidence,
+        ...(isObject(theme.breakingNews) ? { breakingNews: {
+          headline: lenientText(theme.breakingNews.headline, 120), development: lenientText(theme.breakingNews.development, 320),
+          eventAt: lenientText(theme.breakingNews.eventAt, 40), evidenceIds: lenientList(theme.breakingNews.evidenceIds, 5, 160),
+        } } : {}),
         aliases: [...new Set([...(previous?.aliases || []), ...(previous && previous.name !== name ? [previous.name] : [])])].slice(-50),
       });
       nameToId.set(name.toLowerCase(), id);
@@ -569,7 +582,12 @@ function validateThemeMatches(output, { themes = [], existing = [] } = {}) {
       const nameSource = oneOf(entry.nameSource, ['new', 'existing', 'rewritten'], 'new');
       const proposed = lenientText(entry.finalName, 160).replace(/[.!?;:,]+$/, '') || theme.name;
       const finalName = previous ? intel.preferredThemeName({ proposed: nameSource === 'existing' ? previous.name : proposed, existing: previous.name, original: theme.name }) : intel.preferredThemeName({ proposed, original: theme.name });
-      matches.set(themeId, { themeId, matchedExistingId: usable, existingName: previous?.name || '', finalName, nameSource: !previous ? (finalName === theme.name ? 'new' : 'rewritten') : finalName === previous.name ? 'existing' : finalName === theme.name ? 'new' : 'rewritten', reason: lenientText(entry.reason, 2000) });
+      matches.set(themeId, { themeId, matchedExistingId: usable, existingName: previous?.name || '', finalName, nameSource: !previous ? (finalName === theme.name ? 'new' : 'rewritten') : finalName === previous.name ? 'existing' : finalName === theme.name ? 'new' : 'rewritten', reason: lenientText(entry.reason, 2000), ...(isObject(entry.editorial) ? { editorial: {
+        kind: oneOf(entry.editorial.kind, ['new', 'watch', 'resurfacing', 'development', 'review'], 'review'),
+        reason: lenientText(entry.editorial.reason, 400), newInformation: lenientText(entry.editorial.newInformation, 500),
+        relatedThemeIds: lenientList(entry.editorial.relatedThemeIds, 3, 160).filter((id) => existingMap.has(id)),
+        evidenceIds: lenientList(entry.editorial.evidenceIds, 12, 160).filter((id) => theme.evidenceIds?.includes(id)),
+      } } : {}) });
     } catch (error) { if (error.field === undefined) throw error; dropped.push({ field: error.field, message: error.message }); }
   });
   if (returned.length && themes.length && !matches.size) noneUsable('matches', dropped, 'Return each new theme ID exactly as supplied.');
@@ -755,4 +773,4 @@ function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resol
   return { posts: { ...planned, total }, batches: { discovery: discoveryBatches, tagging: taggingBatches }, stages, totalUsd: round(Object.values(stages).reduce((sum, value) => sum + value, 0)), models, effort, basis: 'List prices per million tokens; actual CLI-reported cost is recorded per call.' };
 }
 
-module.exports = { TEXT_ROUTES, validateResearchAi, MAX_EVIDENCE_ITEMS, PLATFORMS, PLATFORM_LABELS, PAIN_POINTS, URGENCY_SIGNALS, DEFAULT_THRESHOLDS, DEFAULT_RESEARCH_PROGRAM, DEFAULT_RESEARCH_AI, DEFAULT_TAGGING_BATCH_SIZES, DEFAULT_COLLECTION_SETTINGS, RESEARCH_STAGES, RESEARCH_MODELS, EFFORT_LEVELS, DISCOVERY_SCHEMA, THEMES_SCHEMA, MATCHING_SCHEMA, ASSIGNMENTS_SCHEMA, normalizeTarget, validateResearchProgram, resolveResearchWindow, researchMetrics, engagementScore, batchEngagementScore, prepareResearchEvidence, discoveryPost, taggingPost, postRef, themeRef, candidateRef, refLookup, buildDiscoveryBatches, buildAssignmentBatches, validateCandidates, mergeCandidates, synthesisCandidate, validateThemes, validateThemeMatches, validateAssignments, unclassifiedAssignments, applyAssignments, calculateThemeHistory, calculateThemePriority, aggregateEvidenceMetrics, buildThemeEvidenceSnapshot, validateExactQuotes, estimateResearchCost, callCost, estimateTokens, modelPrice };
+module.exports = { TEXT_ROUTES, validateResearchAi, MAX_EVIDENCE_ITEMS, PLATFORMS, PLATFORM_LABELS, PAIN_POINTS, URGENCY_SIGNALS, DEFAULT_THRESHOLDS, DEFAULT_RESEARCH_PROGRAM, DEFAULT_RESEARCH_AI, DEFAULT_TAGGING_BATCH_SIZES, DEFAULT_COLLECTION_SETTINGS, RESEARCH_STAGES, RESEARCH_MODELS, EFFORT_LEVELS, DISCOVERY_SCHEMA, THEMES_SCHEMA, NEWS_THEMES_SCHEMA, MATCHING_SCHEMA, RECURRING_MATCHING_SCHEMA, ASSIGNMENTS_SCHEMA, normalizeTarget, validateResearchProgram, resolveResearchWindow, researchMetrics, engagementScore, batchEngagementScore, prepareResearchEvidence, discoveryPost, taggingPost, postRef, themeRef, candidateRef, refLookup, buildDiscoveryBatches, buildAssignmentBatches, validateCandidates, mergeCandidates, synthesisCandidate, validateThemes, validateThemeMatches, validateAssignments, unclassifiedAssignments, applyAssignments, calculateThemeHistory, calculateThemePriority, aggregateEvidenceMetrics, buildThemeEvidenceSnapshot, validateExactQuotes, estimateResearchCost, callCost, estimateTokens, modelPrice };

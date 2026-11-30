@@ -37,7 +37,7 @@ export function StageChip({ stage }) {
   return <span className="stage-chip" data-tone={stage.tone}>{stage.tone === 'working' && <LoaderCircle className="spin" size={12} aria-hidden="true" />}{stage.tone === 'attention' && <TriangleAlert size={12} aria-hidden="true" />}{stage.label}</span>;
 }
 
-export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, api = {}, renderDoc, renderAssets }) {
+export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, onOpenPrior, api = {}, renderDoc, renderAssets }) {
   const shown = tabBlocked(card, tab) ? 'overview' : tab;
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
   const nextId = stage?.next?.id;
@@ -52,6 +52,8 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
     ['Seen in', card.detectionCount > 1 ? plural(card.detectionCount, 'research run') : ''],
     ['Keywords', list(card.keywords).join(', ')],
   ].filter(([, value]) => value);
+  const editorial = card.editorial;
+  const editorialLabel = editorial && { watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development', review: 'Needs editorial review' }[editorial.kind];
   const otherRuns = list(runs).filter((row) => row.runId !== card.runId);
   function moveTab(event) {
     if (!['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -106,6 +108,21 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
       {shown === 'overview' && <div className="trend-overview">
         <div className="trend-overview-main">
           {card.description && <p className="trend-overview-summary">{card.description}</p>}
+          {card.breakingNews && <section aria-label="Breaking news">
+            <h2>Breaking news</h2><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p>
+            {list(card.breakingNews.sources).map((source, index) => /^https:\/\//i.test(source.url || '') && <p key={source.url}>
+              <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{PLATFORM[source.platform] || 'Source'} {index + 1}</a>
+            </p>)}
+          </section>}
+          {editorialLabel && <section aria-label="Relationship to earlier coverage">
+            <h2>{editorialLabel}</h2>
+            {editorial.reason && <p>{editorial.reason}</p>}
+            {editorial.newInformation && <p>{editorial.newInformation}</p>}
+            {list(editorial.prior).map((prior) => <p key={`${prior.runId}:${prior.themeId}`}>
+              {onOpenPrior ? <button type="button" className="studio-link" onClick={() => onOpenPrior(prior)}>{prior.assetId ? 'Earlier trend report' : 'Earlier observation'}{prior.at ? ` · ${formatDate(prior.at)}` : ''}</button>
+                : <span>{prior.assetId ? 'Earlier trend report' : 'Earlier observation'}{prior.at ? ` · ${formatDate(prior.at)}` : ''}</span>}
+            </p>)}
+          </section>}
           {why}
           {decided}
           <section aria-labelledby="trend-docs-title">

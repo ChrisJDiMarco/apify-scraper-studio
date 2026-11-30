@@ -10,7 +10,7 @@ import './weekly-briefing.css';
 // (inbox-model.js); "Mark all read" saves the time in the person's prefs (setViewPrefs({ inboxSeenAt })), with this
 // browser's copy as a fallback when the studio can't save it.
 const LOCAL_SEEN = 'studio.inbox.seenAt';
-const ICONS = { 'needs-ok': TrendingUp, adoption: Megaphone, edit: PenLine, 'run-finished': Radar, 'run-stopped': CircleAlert, 'prompt-change': ScrollText, routed: Send, 'workflow-review': TrendingUp, 'workflow-budget': Wallet, 'workflow-draft': Wallet, 'workflow-finished': Workflow, 'workflow-stopped': CircleAlert, note: MessageSquareText };
+const ICONS = { 'breaking-news': CircleAlert, 'needs-ok': TrendingUp, adoption: Megaphone, edit: PenLine, 'run-finished': Radar, 'run-stopped': CircleAlert, 'prompt-change': ScrollText, routed: Send, 'workflow-review': TrendingUp, 'workflow-budget': Wallet, 'workflow-draft': Wallet, 'workflow-finished': Workflow, 'workflow-stopped': CircleAlert, note: MessageSquareText };
 const TARGET_ICONS = { report: FileText, folder: FolderOpen };
 const readLocal = () => { try { return window.localStorage.getItem(LOCAL_SEEN) || ''; } catch { return ''; } };
 const writeLocal = (value) => { try { window.localStorage.setItem(LOCAL_SEEN, value); } catch { /* a convenience only */ } };
@@ -86,13 +86,13 @@ export function InboxView({ state = {}, viewer: viewerIn, api = {}, onOpenTarget
 
 // Home's "Recent": the newest Inbox rows on the page, so what changed is one glance away, with the same unread dot,
 // Mark all read, and a way to the whole Inbox (the older ones, and its filters).
-export function InboxRecent({ state = {}, viewer: viewerIn, api = {}, limit = 5, onOpenTarget, onOpenInbox, onMarkRead }) {
+export function InboxRecent({ state = {}, viewer: viewerIn, api = {}, limit = 5, onOpenTarget, onOpenInbox, onMarkRead, showEmpty = false }) {
   const contextViewer = useViewer(); const viewer = viewerIn || contextViewer;
   const [seenLocal, setSeenLocal] = useState(readLocal);
   const [saving, setSaving] = useState(false);
   const seenAt = later(viewer.prefs?.inboxSeenAt, seenLocal);
   const { items, unread } = useMemo(() => buildInbox({ state, viewer, seenAt }), [state.contentStudio, state.activity, viewer, seenAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!items.length) return null;
+  if (!items.length && !showEmpty) return null;
   async function markAllRead() {
     if (saving || viewer.preview) return;
     const now = new Date().toISOString();
@@ -103,6 +103,7 @@ export function InboxRecent({ state = {}, viewer: viewerIn, api = {}, limit = 5,
   return <section className="wb-card wb-recent" aria-labelledby="wb-recent-title" data-spot="home.recent">
     <header className="wb-card-head"><span className="wb-icon tone-ink" aria-hidden="true"><Bell size={17} /></span><h2 id="wb-recent-title"><span className="wb-title-text">Recent</span>{unread > 0 && <> <span className="wb-count">{unread} new</span></>}</h2>
       {unread > 0 && <button type="button" className="wb-link" {...writeProps(viewer, saving)} onClick={markAllRead}>Mark all read</button>}</header>
+    {!items.length && <p className="wb-empty">No recent activity yet.</p>}
     <ul className="ib-list is-compact" aria-label="Recent">{items.slice(0, limit).map((item) => { const Icon = ICONS[item.kind] || TARGET_ICONS[item.target?.kind] || Bell; return <li key={item.id}>
       <button type="button" className={`ib-row${item.unread ? ' is-unread' : ''} kind-${item.kind}`} onClick={() => onOpenTarget?.(item.target)}>
         <span className="ib-icon" aria-hidden="true"><Icon size={16} /></span>

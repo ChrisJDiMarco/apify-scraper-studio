@@ -79,6 +79,19 @@ describe('the inbox', () => {
     expect(buildInbox({ state: state(), viewer: admin, now: NOW }).items.find((item) => item.id === 'run:research-failed').detail).toBe('AI search pulse');
   });
 
+  it('sends one in-app breaking alert to editors and admins for the same story across visible programs', () => {
+    const studio = state();
+    const news = { key: 'confirmed-rollout', headline: 'Reporting rollout expands', development: 'The tool added two markets.', detectedAt: at('16', '08:00:00'), sourceKeys: ['original-post'] };
+    const row = { id: 'breaking-run', workspaceId: 'semrush', programId: 'program-pulse', status: 'awaiting-review', discoveredThemes: [{ id: 'breaking-theme', breakingNews: news }] };
+    studio.contentStudio.researchRuns = [row, { ...row, id: 'another-run', programId: 'program-other', discoveredThemes: [{ id: 'another-theme', breakingNews: { ...news, key: 'another-headline', detectedAt: at('16', '09:00:00') } }] }];
+    const breaking = (viewer) => buildInbox({ state: studio, viewer, now: NOW }).items.filter((item) => item.kind === 'breaking-news');
+    for (const viewer of [riley, { id: 'member-alex', role: 'admin', allowed: null }]) {
+      expect(breaking(viewer)).toEqual([expect.objectContaining({ title: 'Breaking news · Reporting rollout expands', unread: true, target: { kind: 'trend', id: 'breaking-theme', runId: 'breaking-run', tab: 'overview', page: 'trends' } })]);
+    }
+    expect(breaking({ role: 'channel', allowed: ['readTrendHistory'] })).toEqual([]);
+    expect(breaking({ role: 'editor', allowed: [] })).toEqual([]);
+  });
+
   it('shows a channel owner the trends routed to them and their own sets', () => {
     const channelState = { team: { admins: [] }, contentStudio: { activeWorkspaceId: 'semrush', channelView: { channel: { id: 'social', name: 'Semrush Social Team' }, trends: [
       { themeId: 't-2', name: 'AI Overviews', readyAt: at('15'), isNew: true, forUs: true, suggestion: { byName: 'Riley', note: 'Lead with the CTR data.', channels: [{ id: 'social', name: 'Semrush Social Team' }] } },

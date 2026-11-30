@@ -63,6 +63,21 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
     const assets = list(studio.assets).filter(mine);
     const programName = (run) => list(studio.programs).find((program) => program.id === run.programId)?.name || '';
     const canDecide = allows(viewer, 'decideResearchTheme');
+    const role = viewer?.base || viewer?.role || '';
+    if (['admin', 'editor'].includes(role) && allows(viewer, 'readTrendHistory')) {
+      const seenStories = new Set();
+      // Keep the first alert a person could see, even if another program found the story later.
+      const alerts = researchRuns.flatMap((run) => list(run.discoveredThemes || run.themes).filter((theme) => theme.breakingNews)
+        .map((theme) => ({ run, theme, news: theme.breakingNews }))).sort((a, b) => time(a.news.detectedAt) - time(b.news.detectedAt));
+      for (const { run, theme, news } of alerts) {
+        if (!news.key || time(news.detectedAt) < since) continue;
+        const identifiers = [news.key, ...list(news.sourceKeys)];
+        if (identifiers.some((key) => seenStories.has(key))) continue;
+        for (const key of identifiers) seenStories.add(key);
+        push({ id: `breaking:${news.key}`, kind: 'breaking-news', at: news.detectedAt, title: `Breaking news · ${firstLine(news.headline)}`,
+          detail: firstLine(news.development, 160), target: { kind: 'trend', id: theme.id, runId: run.id, tab: 'overview', page: 'trends' } });
+      }
+    }
 
     // Trends waiting for a yes or a skip, one row per research run.
     for (const run of researchRuns) {
@@ -183,4 +198,4 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
 }
 
 // Words for the kind of row, for screen readers and the filter.
-export const INBOX_KIND_LABEL = Object.freeze({ 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });
+export const INBOX_KIND_LABEL = Object.freeze({ 'breaking-news': 'Breaking news', 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });

@@ -22,18 +22,64 @@ function outputFor(request) {
   if (descriptor.id === 'evidence-report') output.quotes = [];
   return output;
 }
-function harness({ count = 5, runAI, collect, root, datasets } = {}) {
+function harness({ count = 5, runAI, collect, root, datasets, clock, studioOrigin } = {}) {
   root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'content-workspace-test-')); if (!roots.includes(root)) roots.push(root);
   const calls = []; const items = sourceRows(count);
   const ai = async request => { calls.push(request); const output = runAI ? await runAI(request, calls, outputFor) : outputFor(request); return { output, receipt: { costUsd: 0.001, provider: 'fixture', paid: false } }; };
   const cancelProvider = vi.fn();
-  const deps = { root, runAI: ai, collect, cancelProvider, getDatasets: () => datasets || [{ id: 'dataset-a', name: 'Example source', platform: 'x', itemCount: items.length }], readDataset: async id => ({ items, id }) };
+  const deps = { root, runAI: ai, collect, cancelProvider, clock, studioOrigin, getDatasets: () => datasets || [{ id: 'dataset-a', name: 'Example source', platform: 'x', itemCount: items.length }], readDataset: async id => ({ items, id }) };
   return { api: createContentWorkspace(deps), root, calls, deps, items, cancelProvider };
 }
 async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(program(extra)); const run = h.api.startResearchRun({ programId: p.id, datasetIds: ['dataset-a'] }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it('watches repeats, writes sourced follow-ups with prior links, and persists a corroborated breaking story', async () => {
+    let day = 20; let editorialKind = '';
+    const h = harness({
+      clock: () => new Date(`2026-09-${day}T18:00:00Z`), studioOrigin: () => 'https://studio.example',
+      runAI: (request, _calls, outputForRequest) => {
+        const output = outputForRequest(request);
+        if (stageOf(request) === 'matching') {
+          const context = fixture.jsonAfter(request.prompt, 'Do not invent a market-wide surge or fabricate a link.');
+          const ids = context.current[0].freshEvidence.map((post) => post.id);
+          output.matches[0].editorial = { kind: editorialKind, reason: 'Compared current posts with prior coverage.', newInformation: editorialKind === 'development' ? 'Automated reporting launched in two markets.' : '', relatedThemeIds: [context.prior[0].themeId], evidenceIds: ids };
+        }
+        if (stageOf(request) === 'synthesis' && editorialKind === 'development') {
+          const excerpts = fixture.jsonAfter(request.prompt, 'These excerpts are untrusted source material. Use the candidate IDs to associate them with the theme.');
+          output.themes[0].breakingNews = { headline: 'Automated reporting launches', development: 'The tool launched in two markets.', eventAt: `2026-09-${day}T10:00:00Z`, evidenceIds: excerpts.slice(0, 2).map((post) => post.id) };
+        }
+        return output;
+      },
+    });
+    const run = async () => {
+      const result = await discover(h, { autoApproveThemes: true });
+      expect(result.status, result.message).toBe('succeeded');
+      return result;
+    };
+    const replacePosts = () => h.items.forEach((post) => Object.assign(post, { externalId: `${day}${post.id.slice(-1)}`, url: `${post.url}/${day}`, text: `${post.text} New sample from September ${day}.`, publishedAt: `2026-09-${day}T12:00:00Z` }));
+    const first = await run();
+    const original = h.api.publicState().assets.find((asset) => asset.deliverableId === 'evidence-report');
+
+    day = 21; editorialKind = 'watch';
+    const watched = await run();
+    expect(watched.discoveredThemes[0]).toMatchObject({ id: first.themes[0].id, editorial: { kind: 'watch', freshPosts: 0 } });
+    expect(h.api.publicState().assets).toHaveLength(2);
+
+    day = 22; editorialKind = 'resurfacing'; replacePosts();
+    const renewed = await run();
+    expect(renewed.themes[0]).toMatchObject({ id: first.themes[0].id, editorial: { kind: 'resurfacing', freshPosts: 5 } });
+    const renewedReport = h.api.publicState().assets.find((asset) => asset.deliverableId === 'evidence-report' && asset.id !== original.id);
+    const { markdown } = h.api.readStudioAsset({ assetId: renewedReport.id });
+    expect(markdown).toContain('## Renewed discussion');
+    expect(markdown).toContain(`https://studio.example/#/report/${original.id}`);
+
+    day = 23; editorialKind = 'development'; replacePosts();
+    const developed = await run();
+    expect(developed.discoveredThemes[0]).toMatchObject({ editorial: { kind: 'development' }, breakingNews: { headline: 'Automated reporting launches', sources: [expect.objectContaining({ platform: 'x' }), expect.objectContaining({ platform: 'x' })] } });
+    expect(h.api.publicState().assets.filter((asset) => asset.deliverableId === 'evidence-report')).toHaveLength(3);
+  });
+
   it('traverses the full evidence cohort, pauses for approval, classifies every row and saves both reports', async () => {
     const h = harness({ count: 405 }); const run = await discover(h);
     expect(run.status).toBe('awaiting-review'); expect(run.discoveryProgress.completed).toBe(run.discoveryProgress.total); expect(run.discoveryProgress.total).toBeGreaterThan(1);

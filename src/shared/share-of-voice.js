@@ -28,9 +28,10 @@ function validateTracking(config = {}) {
   });
   const aliases = brands.flatMap((brand) => brand.aliases.map(lower));
   if (new Set(aliases).size !== aliases.length) throw new Error('Give each alias to only one tracked brand.');
-  if (config.enabled && (!terms.length || brands.length < 2)) throw new Error('Add at least one topic keyword, your brand, and a competitor.');
+  const conversationOnly = config.conversationOnly === true && brands.length === 1;
+  if (config.enabled && (!terms.length || (brands.length < 2 && !conversationOnly))) throw new Error('Add at least one topic keyword, your brand, and a competitor.');
   if (config.source && !['program', 'import'].includes(config.source)) throw new Error('Choose program collections or an imported tracker export.');
-  return { enabled: config.enabled === true, source: config.source || 'program', terms, brands };
+  return { enabled: config.enabled === true, source: config.source || 'program', terms, brands, ...(conversationOnly ? { conversationOnly } : {}) };
 }
 
 function sourceUrl(value) {
@@ -86,6 +87,10 @@ function csvPosts(csv) {
 
 const escaped = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const matcher = (values) => values.length ? new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${values.map((value) => escaped(lower(value))).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'u') : /(?!)/;
+function neutralTopicTerms(terms, entities) {
+  const mentionsBrand = matcher(entities.map(lower).filter(Boolean));
+  return names(terms, 50).filter((term) => !mentionsBrand.test(lower(term)));
+}
 const day = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value ? value : '';
 const utcDay = (timestamp) => new Date(timestamp).toISOString().slice(0, 10);
 
@@ -115,12 +120,27 @@ function previousTrackingWindow({ start, span }) {
   return { start: utcDay(first - (span + 1) * DAY), end: utcDay(first - DAY) };
 }
 
-function trackingSummary(config, posts, query = {}, now = new Date(), dates = postDateRange(posts)) {
+function trackingSummary(config, posts, query = {}, now = new Date(), dates = postDateRange(posts), { overview = false } = {}) {
   const { start, end, span } = trackingWindow(query, dates.lastDate, now);
-  const previous = previousTrackingWindow({ start, span });
   const topic = matcher(config.terms);
-  const terms = config.terms.map((term) => matcher([term]));
   const checks = config.brands.map((brand) => matcher(brand.aliases));
+  if (overview) {
+    const brandCounts = checks.map(() => 0);
+    const seen = new Set();
+    let postsCount = 0;
+    for (const post of posts) {
+      const date = post.publishedAt.slice(0, 10);
+      if (date < start || date > end || seen.has(post.id)) continue;
+      seen.add(post.id);
+      const content = lower(post.text);
+      if (!topic.test(content)) continue;
+      postsCount++;
+      checks.forEach((matches, index) => { if (matches.test(content)) brandCounts[index]++; });
+    }
+    return { start, end, ...dates, postsCount, brandCounts };
+  }
+  const previous = previousTrackingWindow({ start, span });
+  const terms = config.terms.map((term) => matcher([term]));
   const platform = PLATFORMS.includes(query.platform) ? query.platform : '';
   const postPlatform = PLATFORMS.includes(query.postPlatform) ? query.postPlatform : '';
   const distinct = new Map();
@@ -184,4 +204,32 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
     posts: matches.slice(offset, offset + 20).map(({ post, brands }) => ({ ...post, text: post.text.slice(0, 700), brands })), matches: matching, offset };
 }
 
-module.exports = { validateTracking, normalizePost, csvPosts, postDateRange, trackingWindow, previousTrackingWindow, trackingSummary };
+function indexRow(program, report = {}) {
+  const row = { id: program.id, name: program.name, status: 'setup' };
+  if (!report.settings?.enabled) return { ...row, status: program.shareOfVoice?.revision ? 'paused' : row.status };
+  const [ownName, ...rivals] = report.settings.brands.map((brand) => brand.name);
+  const [own = 0, ...rivalCounts] = report.brandCounts || [];
+  const strongest = Math.max(0, ...rivalCounts);
+  const mentions = own + rivalCounts.reduce((sum, count) => sum + count, 0);
+  const posts = report.postsCount || 0;
+  const status = !rivals.length ? 'conversation' : !posts ? 'empty' : own + strongest < 10 ? 'insufficient' : 'measured';
+  return {
+    ...row, status, ownName, own, strongest, mentions, posts, brandCount: rivals.length + 1,
+    rival: rivals[rivalCounts.indexOf(strongest)] || '',
+    rank: mentions ? 1 + rivalCounts.filter((count) => count > own).length : null,
+    score: status === 'measured' ? 100 * own / (own + strongest) : null,
+    partial: Boolean(report.coverage?.partial || report.coverage?.failed || report.coverage?.expected?.some((platform) => !report.coverage.platforms.includes(platform))),
+  };
+}
+
+function indexSummary(rows) {
+  const measured = rows.filter((row) => row.status === 'measured');
+  return {
+    score: measured.length ? Math.round(measured.reduce((sum, row) => sum + row.score, 0) / measured.length) : null,
+    leading: measured.filter((row) => row.own > row.strongest).length,
+    measured: measured.length,
+    total: rows.length,
+  };
+}
+
+module.exports = { validateTracking, normalizePost, csvPosts, postDateRange, trackingWindow, previousTrackingWindow, trackingSummary, neutralTopicTerms, indexRow, indexSummary };

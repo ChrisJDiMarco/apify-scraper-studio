@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChannelBottomNav, StudioSidebar, StudioTopBar } from '../src/renderer/src/studio-sidebar.jsx';
-import { buildNav } from '../src/renderer/src/nav-model.js';
+import { buildNav, navPages } from '../src/renderer/src/nav-model.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); delete window.matchMedia; });
 const workspaces = [{ id: 'semrush', name: 'Semrush workspace', editionId: 'semrush' }, { id: 'general', name: 'General', editionId: 'general' }];
@@ -383,7 +383,7 @@ describe('StudioSidebar under 860px', () => {
     narrow();
     const onNavigate = vi.fn();
     const nav = buildNav({ viewer: owner, layout: 'channel', state: { contentStudio: { channelView: { counts: { newTrends: 2 } } } }, edition: 'semrush' });
-    render(<ChannelBottomNav items={nav.groups[0].items} active="trends" onNavigate={onNavigate} />);
+    render(<ChannelBottomNav items={navPages(nav)} active="trends" onNavigate={onNavigate} />);
     const bottom = screen.getByRole('navigation', { name: 'Main' });
     expect(within(bottom).getByRole('button', { name: 'Trends, 2 new' })).toHaveAttribute('aria-current', 'page');
     const programs = within(bottom).getByRole('button', { name: 'Research programs' });
@@ -457,11 +457,14 @@ describe('StudioSidebar: the unified pipeline', () => {
     expect(main().getByRole('button', { name: 'Trends, 3 need your OK' })).toBeInTheDocument();
   });
 
-  it('keeps specialist tools off the main sidebar in either saved state', () => {
+  it('offers a compact Workbench without specialist tools until expanded', () => {
     const { rerender, frame } = sidebar({ nav: unifiedNav() });
-    for (const name of ['Workbench', 'Sheets', 'Scrapers', 'Brief starters', 'Name & focus']) expect(main().queryByRole('button', { name })).not.toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Workbench' })).toHaveAttribute('aria-expanded', 'false');
+    for (const name of ['Sheets', 'Scrapers', 'Brief starters', 'Name & focus']) expect(main().queryByRole('button', { name })).not.toBeInTheDocument();
     rerender(frame({ nav: unifiedNav({ dataToolsOpen: true }) }));
-    expect(document.querySelectorAll('.sb-subgroup')).toHaveLength(0);
+    expect(main().getByRole('button', { name: 'Workbench' })).toHaveAttribute('aria-expanded', 'true');
+    expect(main().getByRole('button', { name: 'Research data' })).toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Sheets' })).toBeInTheDocument();
   });
 
   it('keeps the spine’s nodes in the rail', () => {

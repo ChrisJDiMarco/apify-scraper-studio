@@ -114,6 +114,7 @@ const copies = [
   ['src/shared/quick-scan.json', 'out/shared/quick-scan.json'],
   ['src/shared/trend-history.js', 'out/shared/trend-history.js'], // trends linked across runs (Trend tracker)
   ['src/shared/research-schedule.js', 'out/shared/research-schedule.js'],
+  ['src/shared/recurring-trends.js', 'out/shared/recurring-trends.js'],
   ['src/shared/research-collection.js', 'out/shared/research-collection.js'],
   ['src/shared/research-intel.js', 'out/shared/research-intel.js'],
   ['src/shared/research-prompts.js', 'out/shared/research-prompts.js'],

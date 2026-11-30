@@ -38,6 +38,8 @@ function baseCard(run, theme, programName) {
     detectionCount: theme.scoring?.count || 1,
     gapSignal: theme.scoring?.gapSignal || '',
     matchedExisting: Boolean(theme.match?.matched),
+    ...(theme.editorial ? { editorial: theme.editorial } : {}),
+    ...(theme.breakingNews ? { breakingNews: theme.breakingNews } : {}),
     keywords: list(theme.matchingKeywords).slice(0, 6),
     programId: run.programId || '',
     programName: programName || run.title || 'Research run',
