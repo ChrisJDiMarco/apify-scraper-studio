@@ -2667,28 +2667,34 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       program.shareOfVoiceDataAt = importedAt; save();
       return { accepted: batch.posts.length, added: merged.size - saved.posts.length, skipped: batch.skipped, duplicates: batch.duplicates };
     },
-    async readShareOfVoiceOverview() {
+    async readShareOfVoiceOverview(options) {
       const range = voice.trackingWindow({ days: 30 }, '', clock());
       const scope = callerPrograms();
       const programs = state.programs.filter((program) => program.workspaceId === currentWorkspaceId() && (!scope || scope.has(program.id)));
+      const includeDefaultReport = options?.includeDefaultReport === true && programs.length === 1;
       const rows = [];
+      let defaultReport;
       for (const program of programs) {
         try {
-          const report = program.shareOfVoice?.enabled ? await api.readShareOfVoice({ programId: program.id, start: range.start, end: range.end }, { overview: true }) : undefined;
+          const report = program.shareOfVoice?.enabled ? await api.readShareOfVoice(
+            { programId: program.id, start: range.start, end: range.end },
+            { overview: !includeDefaultReport, aggregateOnly: true },
+          ) : undefined;
           rows.push(voice.indexRow(program, report));
+          if (includeDefaultReport && report) defaultReport = { programId: program.id, data: report };
         } catch { rows.push({ id: program.id, name: program.name, status: 'unavailable' }); }
       }
-      return { start: range.start, end: range.end, rows, ...voice.indexSummary(rows) };
+      return { start: range.start, end: range.end, rows, ...voice.indexSummary(rows), ...(defaultReport && { defaultReport }) };
     },
-    async readShareOfVoice({ programId, ...query } = {}, { candidate, overview = false, collectionSample = false } = {}) {
+    async readShareOfVoice({ programId, ...query } = {}, { candidate, overview = false, aggregateOnly = false, collectionSample = false } = {}) {
       const program = scopedProgram(programId);
       const config = collectionSample ? { enabled: true, source: 'program' } : candidate || program.shareOfVoice || { ...voice.validateTracking(), revision: '' };
       const caps = callerCaps();
       const mayConfigure = caps.has('*') || caps.has('managePrograms');
       const canReadPosts = caps.has('*') || caps.has('readResearch');
-      const includePosts = canReadPosts || Boolean(candidate);
+      const includePosts = !aggregateOnly && (canReadPosts || Boolean(candidate));
       const detailAccess = overview ? {} : { canReadPosts };
-      const settings = collectionSample || mayConfigure ? config : { enabled: config.enabled, source: config.source, changedAt: config.changedAt, terms: config.terms, brands: config.brands.map(({ name }) => ({ name })) };
+      const settings = collectionSample || (mayConfigure && !aggregateOnly) ? config : { enabled: config.enabled, source: config.source, changedAt: config.changedAt, terms: config.terms, brands: config.brands.map(({ name }) => ({ name })) };
       if (!config.enabled) return { settings, ...detailAccess };
       const now = clock();
       if (config.source === 'import') {

@@ -1572,11 +1572,12 @@ function StudioApp({ api }) {
   const askApi = useAnnouncingApi(api);
   const studioState = state.contentStudio || {};
   const voicePrograms = list(studioState.programs);
-  const voiceScopeKey = JSON.stringify([viewer.id, workspaceKey, roleKey, Boolean(viewer.preview), viewer.viewAs?.memberId]);
+  const voiceScopeKey = JSON.stringify([viewer.id, workspaceKey, roleKey, Boolean(viewer.preview), viewer.viewAs?.memberId, can('readTrendPosts'), can('saveShareOfVoice')]);
+  const keepVoiceOnReload = web && Boolean(state.viewer?.id) && !viewer.preview;
   const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : '';
   const voiceOverview = useShareOfVoiceOverview({
     api, programs: voicePrograms, scopeKey: voiceScopeKey,
-    rememberOnReload: web && Boolean(state.viewer?.id) && !viewer.preview,
+    rememberOnReload: keepVoiceOnReload,
     active: !loading && voiceAllowed && (voiceTab === 'home' || voiceTab === 'share-of-voice'),
   });
   const askImagesReady = Boolean(studioState.capabilities?.askImagesConfigured ?? studioState.capabilities?.imagesConfigured);
@@ -1679,7 +1680,7 @@ function StudioApp({ api }) {
   // From a Simple "Show me" step: below 860px the sidebar is a drawer, so open it for nav.* spots and close it after.
   const revealNav = (open, spotId) => { if (narrow && mode !== 'channel') setDrawerOpen(Boolean(open)); if (open && spotId) revealNavSpot(spotId); };
 
-  const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={voiceScopeKey} api={api} programs={voicePrograms} viewer={viewer} overview={voiceOverview} editable={navCan('saveShareOfVoice')} settingsProgramId={voiceSettingsRequest?.workspaceKey === workspaceKey && voiceSettingsRequest.roleKey === roleKey ? voiceSettingsRequest.id : undefined} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
+  const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={voiceScopeKey} api={api} programs={voicePrograms} viewer={viewer} overview={voiceOverview} reportScopeKey={keepVoiceOnReload ? voiceScopeKey : undefined} editable={navCan('saveShareOfVoice')} settingsProgramId={voiceSettingsRequest?.workspaceKey === workspaceKey && voiceSettingsRequest.roleKey === roleKey ? voiceSettingsRequest.id : undefined} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
   const voiceHome = voiceAllowed && <ShareOfVoiceHome overview={voiceOverview} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} />;
   const channelNext = channelTab === 'home' && mode === 'channel' ? channelNeeds(state, can).filter(({ request }) => channelAllowed(request.kind === 'finish-assets' ? 'assets' : request.target)) : [];
   const main = mode === 'channel'

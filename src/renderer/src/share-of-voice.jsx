@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowUpRight, ChartNoAxesCombined, ChevronLeft, Chevro
 import { friendlyMessage, number } from './ui.jsx';
 import { plural, writeProps } from './viewer.js';
 import { Dialog, DialogClose } from './role-screens.jsx';
+import { forgetShareOfVoice, rememberShareOfVoiceReport, restoreShareOfVoiceReport } from './share-of-voice-cache.js';
 import './share-of-voice.css';
 
 const NETWORKS = [['linkedin', 'LinkedIn'], ['x', 'X'], ['reddit', 'Reddit']];
@@ -181,16 +182,24 @@ function TopicSignals({ result, pending, onDrill, sectionRef }) {
   </section>;
 }
 
-export function ShareOfVoice({ api, program, viewer, editable = false, brand = '', initialRange, startInSettings = false, programHeading = false, programIndex = null }) {
+export function ShareOfVoice({ api, program, viewer, editable = false, brand = '', initialRange, initialReport, reportScopeKey, startInSettings = false, programHeading = false, programIndex = null }) {
   const [query, setQuery] = useState(() => ({ days: 30, platform: '', brand: -1, topic: -1, postPlatform: '', offset: 0, start: initialRange?.start || '', end: initialRange?.end || '' }));
-  const [settledQuery, setSettledQuery] = useState(null);
+  const reportKey = reportScopeKey && initialRange?.start && initialRange?.end
+    ? JSON.stringify([reportScopeKey, program.id, program.shareOfVoiceRevision, program.shareOfVoiceEnabled, initialRange.start, initialRange.end])
+    : '';
+  const [read, setRead] = useState(() => {
+    const data = initialReport || (reportKey && restoreShareOfVoiceReport(reportKey));
+    return data ? { data, query, aggregate: true } : null;
+  });
+  const result = read?.data;
+  const settledQuery = read?.query;
+  const showingSavedReport = Boolean(read?.aggregate);
   const [custom, setCustom] = useState(false);
   const [dates, setDates] = useState(initialRange || { start: '', end: '' });
   const [suggestion, setSuggestion] = useState(null);
   const [chosen, setChosen] = useState([]);
   const [newRival, setNewRival] = useState('');
   const [reviewTerms, setReviewTerms] = useState('');
-  const [result, setResult] = useState(null);
   const canEdit = editable && typeof api.saveShareOfVoice === 'function' && !viewer?.preview;
   const [settingsOpen, setSettingsOpen] = useState(startInSettings && canEdit);
   const [editedDraft, setDraft] = useState(null);
@@ -207,19 +216,29 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const topicsRef = useRef(null);
   const signalsRef = useRef(null);
   const postsRef = useRef(null);
-  const loading = Boolean(result) && settledQuery !== query;
+  const loading = Boolean(result) && !error && (settledQuery !== query || read?.revision !== revision || showingSavedReport);
+  const saveDefaultReport = reportKey && query.days === 30 && query.start === initialRange.start && query.end === initialRange.end
+    && !query.platform && query.brand === -1 && query.topic === -1 && !query.postPlatform && query.offset === 0;
   useEffect(() => {
     let live = true;
     api.readShareOfVoice({ programId: program.id, ...query }).then((data) => {
       if (!live) return;
-      setResult(data); setSettledQuery(query); setError('');
-    }).catch((failure) => { if (live) setError(friendlyMessage(failure?.message || failure)); });
+      if (saveDefaultReport && data.settings?.enabled) rememberShareOfVoiceReport(reportKey, data);
+      setRead({ data, query, revision }); setError('');
+    }).catch((failure) => {
+      if (!live) return;
+      if ([401, 403].includes(failure?.status)) {
+        forgetShareOfVoice();
+        setRead(null);
+      }
+      setError(friendlyMessage(failure?.message || failure));
+    });
     return () => { live = false; };
-  }, [api, program.id, program.shareOfVoiceEnabled, program.shareOfVoiceRevision, query, revision, program.shareOfVoiceDataAt]);
+  }, [api, program.id, program.shareOfVoiceEnabled, program.shareOfVoiceRevision, query, revision, program.shareOfVoiceDataAt, reportKey, saveDefaultReport]);
   const settings = result?.settings;
   const enabled = Boolean(settings?.enabled);
-  const draft = editedDraft || (settingsOpen && settings ? { ...formatSettings(settings, program, brand), revision: settings.revision || '' } : null);
-  const formVisible = Boolean(canEdit && settingsOpen && draft && !error);
+  const draft = editedDraft || (settingsOpen && settings && !showingSavedReport ? { ...formatSettings(settings, program, brand), revision: settings.revision || '' } : null);
+  const formVisible = Boolean(canEdit && settingsOpen && draft && !showingSavedReport && !error);
   useEffect(() => {
     if (!formVisible || !settingsShortcut.current) return;
     settingsShortcut.current = false;
@@ -295,8 +314,12 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
     } catch (failure) { setActionError(friendlyMessage(failure?.message || failure)); }
     finally { setPending(false); }
   }
-  if (error) return <div className="voice-empty"><p role="alert">{error}</p><button type="button" className="simple-quiet" onClick={() => refresh((value) => value + 1)}>Try again</button>{result && <button type="button" className="simple-quiet" onClick={() => { setCustom(false); changeQuery({ start: '', end: '' }); }}>Reset dates</button>}</div>;
-  if (!settings) return <p className="voice-empty" role="status">Reading tracking settings…</p>;
+  const retry = () => { setError(''); refresh((value) => value + 1); };
+  if (!settings && error) return <div className="voice-empty"><p role="alert">{error}</p><button type="button" className="simple-quiet" onClick={retry}>Try again</button></div>;
+  if (!settings) return <section className="voice voice-report-placeholder" role="status" aria-label="Loading Share of Voice report">
+    <div className="voice-metrics" aria-hidden="true"><div className="voice-metric" /><div className="voice-metric" /><div className="voice-metric voice-metric-feature" /></div>
+    <div className="voice-chart-grid-pair" aria-hidden="true"><div className="voice-chart" /><div className="voice-chart" /></div>
+  </section>;
   const brands = settings.brands;
   const rank = (result.brandCounts || []).map((count, index) => ({ count, index })).sort((a, b) => b.count - a.count || a.index - b.index);
   const totalMentions = sum(result.brandCounts || []);
@@ -322,9 +345,10 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       <div className={programHeading ? 'sr-only' : undefined}><h2>{programHeading ? program.name : 'Share of voice'}</h2>{!programHeading && <p>{enabled ? `${own} in the conversation about ${program.name}` : 'Measure how often your brand comes up alongside competitors in this program’s topic.'}</p>}</div>
       <div className="voice-roll-actions">
         {programIndex != null && <span className="voice-index-chip">30-day index <strong>{programIndex} / 100</strong></span>}
-        {canEdit && <button type="button" className={enabled ? 'simple-quiet' : 'simple-primary'} onClick={() => settingsOpen ? setSettingsOpen(false) : openSettings()} aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined}><Settings2 size={16} aria-hidden="true" />{settingsOpen ? 'Close settings' : enabled ? 'Tracking settings' : 'Set up tracking'}</button>}
+        {canEdit && <button type="button" className={enabled ? 'simple-quiet' : 'simple-primary'} onClick={() => settingsOpen ? setSettingsOpen(false) : openSettings()} disabled={showingSavedReport} aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined}><Settings2 size={16} aria-hidden="true" />{settingsOpen ? 'Close settings' : enabled ? 'Tracking settings' : 'Set up tracking'}</button>}
       </div>
     </header>
+    {error && <div className="voice-notice voice-review-actions"><p role="alert">Showing the last report. {error}</p><button type="button" className="simple-quiet" onClick={retry}>Try again</button><button type="button" className="simple-quiet" onClick={() => { setCustom(false); changeQuery({ start: '', end: '' }); }}>Reset dates</button></div>}
     {message && <p className="voice-notice" role="status">{message}</p>}
     {actionError && <p className="voice-warning" role="alert">{actionError}</p>}
     {suggestion && canEdit && <section className="voice-config voice-review" aria-labelledby="voice-review-title">
@@ -336,7 +360,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       {suggestion.sample.examples.length > 0 && <details><summary>Sample matches</summary><ul>{suggestion.sample.examples.map((post) => <li key={post.id}>{post.text}</li>)}</ul></details>}
       <div className="voice-review-actions"><button type="button" className="simple-primary" {...writeProps(viewer, pending || !reviewTerms.trim())} onClick={saveSuggestion}>{chosen.length || newRival.trim() ? 'Confirm tracking' : 'Track share of conversation'}</button><button type="button" className="simple-quiet" disabled={pending} onClick={() => setSuggestion(null)}>Close review</button></div>
     </section>}
-    {enabled && !competitive && canEdit && !suggestion && typeof api.configureShareOfVoice === 'function' && <div className="voice-notice voice-review-actions"><p>Tracking share of conversation for {own}. Add competitors to measure competitive share.</p><button type="button" className="simple-quiet" {...writeProps(viewer, pending)} onClick={autoSetup}>{pending ? 'Checking the program…' : 'Review competitors'}</button></div>}
+    {enabled && !competitive && canEdit && !showingSavedReport && !suggestion && typeof api.configureShareOfVoice === 'function' && <div className="voice-notice voice-review-actions"><p>Tracking share of conversation for {own}. Add competitors to measure competitive share.</p><button type="button" className="simple-quiet" {...writeProps(viewer, pending)} onClick={autoSetup}>{pending ? 'Checking the program…' : 'Review competitors'}</button></div>}
     {formVisible && <form id={settingsId} ref={settingsRef} tabIndex={-1} aria-label="Share of Voice tracking settings" className="voice-config" onSubmit={save}>
       <label className="voice-checkbox"><input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} /> Track share of voice</label>
       <label>Post source<select value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })}><option value="program">Saved program collections</option><option value="import">Tracker CSV export</option></select></label>
@@ -359,7 +383,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
           <button type="button" aria-pressed={custom} onClick={() => { if (!custom) setDates({ start: result.firstDate > result.start ? result.firstDate : result.start, end: result.lastDate && result.lastDate < result.end ? result.lastDate : result.end }); setCustom(!custom); if (custom) changeQuery({ start: '', end: '' }); }}>Custom</button>
         </div>
         <label className="voice-select"><span className="sr-only">Platform</span><select value={query.platform} onChange={(event) => changeQuery({ platform: event.target.value, postPlatform: '' })}><option value="">All platforms</option>{NETWORKS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-        <button className="simple-quiet" type="button" onClick={() => refresh((value) => value + 1)} aria-label="Refresh share of voice" title="Refresh"><RefreshCw size={15} aria-hidden="true" /></button>
+        <button className="simple-quiet" type="button" onClick={retry} aria-label="Refresh share of voice" title="Refresh"><RefreshCw size={15} aria-hidden="true" /></button>
         {loading && <span className="voice-loading" role="status">Updating view…</span>}
       </div>
       {custom && <form className="voice-toolbar voice-custom" onSubmit={(event) => { event.preventDefault(); changeQuery(dates); }}>
@@ -370,7 +394,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       <div className="voice-source">
         <Database size={16} aria-hidden="true" />
         <div><strong>{settings.source === 'import' ? 'Tracker export' : 'Program collections'}</strong><span>{dateLabel(result.start)} – {dateLabel(result.end, { month: 'short', day: 'numeric', year: 'numeric' })} UTC{result.lastDate && !completeDateRange ? ` · Posts available ${dateLabel(result.firstDate, { month: 'short', day: 'numeric', year: 'numeric' })} to ${dateLabel(result.lastDate, { month: 'short', day: 'numeric', year: 'numeric' })}` : result.lastDate ? '' : ' · No dated posts yet'}{result.refreshedAt ? ` · Updated ${dateLabel(result.refreshedAt)}` : ''}</span></div>
-        {settings.source === 'import' && canEdit && <label className="simple-quiet voice-upload"><Upload size={15} aria-hidden="true" />{pending ? 'Importing…' : 'Import tracker CSV'}<input type="file" accept=".csv,text/csv" disabled={pending} aria-label="Import tracker CSV" onChange={importFile} /></label>}
+        {settings.source === 'import' && canEdit && !showingSavedReport && <label className="simple-quiet voice-upload"><Upload size={15} aria-hidden="true" />{pending ? 'Importing…' : 'Import tracker CSV'}<input type="file" accept=".csv,text/csv" disabled={pending} aria-label="Import tracker CSV" onChange={importFile} /></label>}
       </div>
       {settings.source === 'import' && canEdit && <details className="voice-import-help"><summary>CSV format</summary><p>Include every on-topic post, including posts that name no tracked brand. CSV columns are platform, published_at, text, and optionally post_id, url, author, and type.</p></details>}
       {Boolean(coverage) && <p className="voice-warning">{interrupted ? `${number(interrupted)} source collections were incomplete or unavailable. ` : ''}{missing.length ? `No saved coverage for ${missing.map(networkName).join(', ')}. ` : ''}Shares use the posts available in this sample.</p>}
@@ -395,13 +419,14 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
             {clearableEvidence && <button type="button" className="simple-quiet" disabled={loading} onClick={() => changeQuery({ brand: -1, topic: -1, postPlatform: '' })}>Clear post filter</button>}
             <button type="button" className="simple-quiet" disabled={loading} onClick={exportDaily}><ArrowDownToLine size={15} aria-hidden="true" />Daily counts CSV</button>
           </header>
-          {result.posts.length === 0 && <p className="voice-empty">No posts match these filters.</p>}
+          {showingSavedReport && <p className="voice-section-note">{error ? 'Source posts are unavailable while the report refresh is failing.' : 'Loading source posts…'}</p>}
+          {!showingSavedReport && result.posts.length === 0 && <p className="voice-empty">No posts match these filters.</p>}
           {result.posts.map((post) => <article key={post.id}>
             <div className="voice-post-meta"><strong>{networkName(post.platform)}{post.author ? ` · ${post.author}` : ''}</strong><span>{dateLabel(post.publishedAt)}</span></div>
             <p>{post.text}</p>
             <div className="voice-post-foot"><span>{post.brands.map((index) => brands[index].name).join(' · ') || 'No tracked brand mentioned'}</span>{post.url && <a href={post.url} target="_blank" rel="noreferrer" onClick={typeof api.openSourceUrl === 'function' ? (event) => { event.preventDefault(); Promise.resolve(api.openSourceUrl(post.url)).catch((failure) => setActionError(friendlyMessage(failure?.message || failure))); } : undefined}>Original post <ArrowUpRight size={13} aria-hidden="true" /></a>}</div>
           </article>)}
-          {result.matches > 20 && <footer><button type="button" className="simple-quiet" disabled={loading || !result.offset} onClick={() => changeQuery({ offset: Math.max(0, result.offset - 20) })}><ChevronLeft size={16} />Previous</button><span>{number(result.offset + 1)}–{number(Math.min(result.offset + 20, result.matches))} of {number(result.matches)}</span><button type="button" className="simple-quiet" disabled={loading || result.offset + 20 >= result.matches} onClick={() => changeQuery({ offset: result.offset + 20 })}>Next<ChevronRight size={16} /></button></footer>}
+          {!showingSavedReport && result.matches > 20 && <footer><button type="button" className="simple-quiet" disabled={loading || !result.offset} onClick={() => changeQuery({ offset: Math.max(0, result.offset - 20) })}><ChevronLeft size={16} />Previous</button><span>{number(result.offset + 1)}–{number(Math.min(result.offset + 20, result.matches))} of {number(result.matches)}</span><button type="button" className="simple-quiet" disabled={loading || result.offset + 20 >= result.matches} onClick={() => changeQuery({ offset: result.offset + 20 })}>Next<ChevronRight size={16} /></button></footer>}
         </section> : <div className="voice-toolbar"><button type="button" className="simple-quiet" disabled={loading} onClick={exportDaily}><ArrowDownToLine size={15} aria-hidden="true" />Daily counts CSV</button></div>}
       </>}
       <p className="voice-method">Shares describe this program’s saved sample. Accounts and search terms influence which posts are represented.{settings.changedAt && <> Tracking last updated {dateLabel(settings.changedAt.slice(0, 10))}.</>}</p>

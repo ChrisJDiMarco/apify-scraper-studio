@@ -26,7 +26,7 @@ export function useShareOfVoiceOverview({ api, programs, scopeKey, active, remem
   useEffect(() => {
     if (!active) return;
     let current = true;
-    Promise.resolve().then(() => api.readShareOfVoiceOverview()).then(
+    Promise.resolve().then(() => api.readShareOfVoiceOverview({ includeDefaultReport: true })).then(
       (data) => {
         if (!current) return;
         if (cacheKey) rememberShareOfVoice(cacheKey, data);
@@ -104,13 +104,14 @@ export function ShareOfVoiceHome({ overview, onOpen, onSetup }) {
   </section>;
 }
 
-export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, onBack, editable, brand, settingsProgramId }) {
+export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, onBack, editable, brand, settingsProgramId, reportScopeKey }) {
   const { data } = overview;
   const canEdit = editable && typeof api.saveShareOfVoice === 'function' && !viewer?.preview;
   const [selection, setSelection] = useState(() => ({ id: canEdit && settingsProgramId ? settingsProgramId : undefined, settings: Boolean(canEdit && settingsProgramId) }));
   const selected = selection.id ?? (programs.length === 1 ? programs[0].id : '');
   const program = programs.find((row) => row.id === selected);
   const score = data?.rows.find((row) => row.id === program?.id)?.score;
+  const initialReport = data?.defaultReport?.programId === program?.id ? data?.defaultReport?.data : undefined;
   const showProgram = (id, settings = false) => setSelection({ id, settings });
   return <div className="simple-page voice-roll-page">
     <header className="simple-page-head"><div><button type="button" className="simple-back" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> Home</button><h1>Share of Voice</h1>
@@ -119,7 +120,7 @@ export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, on
     </header>
     {!program && data?.score != null && <section className="voice-roll-card wb-card" aria-label="All programs summary"><SummaryNumbers data={data} /></section>}
     {(!program || !data || overview.error) && <OverviewStatus {...overview} onSetup={canEdit ? (id) => showProgram(id, true) : undefined} showCoverage={Boolean(data?.total)} />}
-    {program && data && <ShareOfVoice key={program.id} api={api} program={program} viewer={viewer} editable={canEdit} brand={brand} programHeading programIndex={score == null ? null : Math.round(score)} startInSettings={selection.settings} initialRange={{ start: data.start, end: data.end }} />}
+    {program && data && <ShareOfVoice key={program.id} api={api} program={program} viewer={viewer} editable={canEdit} brand={brand} programHeading programIndex={score == null ? null : Math.round(score)} startInSettings={selection.settings} initialReport={initialReport} reportScopeKey={reportScopeKey} initialRange={{ start: data.start, end: data.end }} />}
     {!program && data?.rows.length > 0 && <section className="voice-roll-card wb-card" aria-labelledby="voice-compare-title">
       <h2 id="voice-compare-title">Research program comparison</h2>
       <div className="voice-roll-table-wrap" role="region" aria-label="Research program comparison table" tabIndex={0}><table className="voice-roll-table">

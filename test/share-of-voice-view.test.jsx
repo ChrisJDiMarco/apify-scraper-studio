@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ShareOfVoice } from '../src/renderer/src/share-of-voice.jsx';
 import { ShareOfVoiceDashboard, ShareOfVoiceHome } from '../src/renderer/src/share-of-voice-overview.jsx';
 import voice from '../src/shared/share-of-voice.js';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); sessionStorage.clear(); });
 
 it('drills into brand/platform and keyword evidence while retaining the aggregate dashboard', async () => {
   const settings = voice.validateTracking({
@@ -72,4 +72,57 @@ it('opens a single program’s charts by default and opens its settings only for
   render(<ShareOfVoiceDashboard {...props} editable settingsProgramId={program.id} />);
   expect(await screen.findByRole('textbox', { name: 'Topic keywords' })).toHaveValue('AI search');
   expect(api.saveShareOfVoice).not.toHaveBeenCalled();
+});
+
+it('renders the default report’s charts in the first dashboard paint and keeps them through a failed refresh', async () => {
+  const program = { id: 'market', name: 'Semrush market' };
+  const settings = voice.validateTracking({ enabled: true, terms: ['AI search'], brands: [{ name: 'Semrush' }, { name: 'Ahrefs' }] });
+  const start = '2026-11-01';
+  const end = '2026-11-30';
+  const posts = [voice.normalizePost({ platform: 'x', text: 'Semrush and Ahrefs on AI search', externalId: '1', publishedAt: end })];
+  const report = { settings, canReadPosts: true, ...voice.trackingSummary(settings, posts, { start, end }, undefined, undefined, { includePosts: false }) };
+  const refresh = Promise.withResolvers();
+  const api = { readShareOfVoice: vi.fn(() => refresh.promise) };
+  const overview = { data: { start, end, rows: [], defaultReport: { programId: program.id, data: report } } };
+  render(<ShareOfVoiceDashboard api={api} programs={[program]} overview={overview} />);
+  expect(screen.getByRole('heading', { name: 'Daily competitive share' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Competitive share by brand' })).toBeVisible();
+  expect(screen.queryByText('Reading tracking settings…')).not.toBeInTheDocument();
+  expect(screen.queryByText('No posts match these filters.')).not.toBeInTheDocument();
+  await act(() => refresh.reject(new Error('Connection lost')));
+  expect(screen.getByRole('alert')).toHaveTextContent('Showing the last report');
+  expect(screen.getByRole('heading', { name: 'Competitive share by brand' })).toBeVisible();
+});
+
+it('restores a previously opened program’s charts without restoring source posts or edit controls', async () => {
+  const program = { id: 'other-market', name: 'Other market', shareOfVoiceRevision: 'rules' };
+  const start = '2026-11-01';
+  const end = '2026-11-30';
+  const settings = {
+    ...voice.validateTracking({ enabled: true, terms: ['AI search'], brands: [{ name: 'Semrush', aliases: ['SMR alias'] }, { name: 'Ahrefs' }] }),
+    revision: 'rules',
+  };
+  const text = 'SMR alias and Ahrefs discussion about AI search';
+  const posts = [voice.normalizePost({ platform: 'x', text, externalId: '1', publishedAt: end })];
+  const report = { settings, canReadPosts: true, ...voice.trackingSummary(settings, posts, { start, end }) };
+  const request = Promise.withResolvers();
+  const api = {
+    readShareOfVoice: vi.fn().mockResolvedValueOnce(report).mockReturnValue(request.promise),
+    saveShareOfVoice: vi.fn(),
+  };
+  const props = { api, program, editable: true, initialRange: { start, end }, reportScopeKey: 'member-one' };
+  const oldPage = render(<ShareOfVoice {...props} />);
+  expect(await screen.findByText(text)).toBeVisible();
+  oldPage.unmount();
+
+  const reopened = render(<ShareOfVoice {...props} startInSettings />);
+  expect(screen.getByRole('heading', { name: 'Daily competitive share' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Close settings' })).toBeDisabled();
+  expect(screen.queryByText(text)).not.toBeInTheDocument();
+  expect(screen.getByText('Loading source posts…')).toBeVisible();
+  reopened.unmount();
+
+  render(<ShareOfVoice {...props} reportScopeKey="member-two" />);
+  expect(screen.queryByRole('heading', { name: 'Daily competitive share' })).not.toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'Loading Share of Voice report' })).toBeVisible();
 });

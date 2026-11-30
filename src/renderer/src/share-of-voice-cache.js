@@ -1,4 +1,6 @@
 const STORAGE_KEY = 'golden-thread.share-of-voice.v1';
+const REPORTS_KEY = 'golden-thread.share-of-voice-reports.v1';
+const MAX_REPORTS = 6;
 
 export function restoreShareOfVoice(key, end) {
   try {
@@ -20,5 +22,27 @@ export function rememberShareOfVoice(key, data) {
 export function forgetShareOfVoice() {
   try {
     sessionStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(REPORTS_KEY);
   } catch { /* Storage may be disabled. */ }
+}
+
+export function restoreShareOfVoiceReport(key) {
+  try {
+    const reports = JSON.parse(sessionStorage.getItem(REPORTS_KEY) || '[]');
+    const data = reports.find((report) => report.key === key)?.data;
+    if (data?.settings?.enabled && Array.isArray(data.series) && Array.isArray(data.settings.brands)) return data;
+  } catch { /* Storage may be disabled or unreadable. */ }
+  return null;
+}
+
+export function rememberShareOfVoiceReport(key, data) {
+  try {
+    const reports = JSON.parse(sessionStorage.getItem(REPORTS_KEY) || '[]');
+    // Evidence is authorization-sensitive and is loaded from the server when the report opens.
+    const { enabled, source, changedAt, terms, brands } = data.settings;
+    const settings = { enabled, source, changedAt, terms, brands: brands.map(({ name }) => ({ name })) };
+    const entry = { key, data: { ...data, posts: [], settings } };
+    const next = [entry, ...reports.filter((report) => report.key !== key)].slice(0, MAX_REPORTS);
+    sessionStorage.setItem(REPORTS_KEY, JSON.stringify(next));
+  } catch { /* The live report stays available. */ }
 }

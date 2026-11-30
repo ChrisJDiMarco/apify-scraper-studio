@@ -164,6 +164,12 @@ describe('program share of voice', () => {
     expect(JSON.stringify(assigned)).not.toMatch(/Fixture Author|example\.com|Semrush on AI search/);
     expect(await service.readShareOfVoiceOverview()).toMatchObject({ rows: [{ id: 'ai-search', posts: 3 }] });
     caps = ['readResearch'];
+    const boot = await service.readShareOfVoiceOverview({ includeDefaultReport: true });
+    expect(boot.defaultReport).toMatchObject({
+      programId: 'ai-search',
+      data: { canReadPosts: true, postsCount: 3, brandCounts: [1, 1], posts: [], series: expect.any(Array) },
+    });
+    expect(JSON.stringify(boot)).not.toMatch(/Fixture Author|example\.com|Semrush on AI search/);
     expect(await service.readShareOfVoice({ programId: 'ai-search' })).toMatchObject({
       canReadPosts: true,
       posts: expect.arrayContaining([expect.objectContaining({ author: 'Fixture Author', text: 'Semrush on AI search', url: 'https://example.com/private' })]),
