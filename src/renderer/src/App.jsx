@@ -1576,6 +1576,7 @@ function StudioApp({ api }) {
   const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : '';
   const voiceOverview = useShareOfVoiceOverview({
     api, programs: voicePrograms, scopeKey: voiceScopeKey,
+    rememberOnReload: web && Boolean(state.viewer?.id) && !viewer.preview,
     active: !loading && voiceAllowed && (voiceTab === 'home' || voiceTab === 'share-of-voice'),
   });
   const askImagesReady = Boolean(studioState.capabilities?.askImagesConfigured ?? studioState.capabilities?.imagesConfigured);

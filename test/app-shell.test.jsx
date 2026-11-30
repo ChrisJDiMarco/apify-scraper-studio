@@ -13,7 +13,7 @@ const emptyState = () => ({
 });
 
 // The sidebar remembers Data tools and the rail on this device; every test starts from a fresh device.
-afterEach(() => { cleanup(); delete window.apifyStudio; window.history.replaceState(null, '', '/'); try { window.localStorage.clear(); } catch { /* no storage */ } });
+afterEach(() => { cleanup(); delete window.apifyStudio; window.history.replaceState(null, '', '/'); try { window.localStorage.clear(); window.sessionStorage.clear(); } catch { /* no storage */ } });
 
 async function openApp() {
   window.apifyStudio = {
@@ -96,6 +96,48 @@ describe('workspace navigation', () => {
     expect(card().getByText('Reading Share of Voice…')).toBeVisible();
     await act(() => otherWorkspace.resolve(summary(52)));
     expect(card().getByText('52')).toBeVisible();
+  });
+
+  it('restores Share of Voice on browser reload only for the signed-in viewer', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const program = { id: 'market', name: 'Market', shareOfVoiceRevision: 'rules' };
+    const summary = (score) => ({
+      start: today, end: today, score, total: 1, measured: 1, leading: 0,
+      rows: [{ ...program, rival: 'Competitor', status: 'measured' }],
+    });
+    function openBrowser(userId, readShareOfVoiceOverview) {
+      window.apifyStudio = {
+        appMeta: vi.fn(async () => ({ version: 'test', runtime: 'web' })),
+        state: vi.fn(async () => ({
+          ...emptyState(),
+          viewer: { id: userId, role: 'admin', workspaceId: 'workspace', prefs: {} },
+          contentStudio: { activeWorkspaceId: 'workspace', programs: [program] },
+        })),
+        onStateChanged: vi.fn(() => () => {}),
+        readShareOfVoiceOverview,
+        readShareOfVoice: vi.fn(),
+      };
+      return render(<App />);
+    }
+    const firstPage = openBrowser('member-one', vi.fn(async () => summary(33)));
+    expect(await screen.findByText('33', { selector: 'strong' })).toBeVisible();
+    firstPage.unmount();
+
+    const fresh = Promise.withResolvers();
+    const read = vi.fn(() => fresh.promise);
+    const reloadedPage = openBrowser('member-one', read);
+    const restored = within(await screen.findByRole('region', { name: 'Share of Voice summary' }));
+    expect(restored.getByText('33')).toBeVisible();
+    expect(restored.queryByText('Reading Share of Voice…')).not.toBeInTheDocument();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await act(() => fresh.resolve(summary(41)));
+    expect(restored.getByText('41')).toBeVisible();
+    reloadedPage.unmount();
+
+    openBrowser('member-two', vi.fn(() => new Promise(() => {})));
+    const otherViewer = within(await screen.findByRole('region', { name: 'Share of Voice summary' }));
+    expect(otherViewer.queryByText('41')).not.toBeInTheDocument();
+    expect(otherViewer.getByText('Reading Share of Voice…')).toBeVisible();
   });
 
   it('folds overlapping tools into their new homes instead of listing them separately', async () => {

@@ -1,4 +1,5 @@
 import { methods } from '../shared/studio-api-channels.json';
+import { forgetShareOfVoice } from '../renderer/src/share-of-voice-cache.js';
 
 // The browser studio renders the same app as the Mac version. Each API method calls the same main-process
 // handler on the server (POST /api/rpc). Where the Mac app shows a file dialog, the browser shows its own file
@@ -52,6 +53,7 @@ export async function request(url, init = {}) {
   const redirected = response.type === 'opaqueredirect';
   if (redirected || response.status === 401 || (proxySignIn && response.status === 403 && !isJson)) {
     const mode = body.signIn || (proxySignIn || redirected ? 'proxy' : 'password');
+    forgetShareOfVoice();
     window.dispatchEvent(new CustomEvent('studio-signed-out', { detail: mode }));
     throw Object.assign(new SignedOut(body.error || 'Sign in to this studio.'), { mode, status: 401, methods: body.methods || null });
   }
@@ -209,6 +211,10 @@ export function createWebApi() {
   };
   api.onAskStream = onAskStream;
   api.onPersonEvent = onPersonEvent;
-  api.signOut = async () => { await postJson('/api/logout', {}).catch(() => {}); window.location.reload(); };
+  api.signOut = async () => {
+    await postJson('/api/logout', {}).catch(() => {});
+    forgetShareOfVoice();
+    window.location.reload();
+  };
   return api;
 }

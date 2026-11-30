@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChartNoAxesCombined, Settings2 } from 'lucide-react';
 import { ShareOfVoice, VoiceMetricInfo } from './share-of-voice.jsx';
+import { forgetShareOfVoice, rememberShareOfVoice, restoreShareOfVoice } from './share-of-voice-cache.js';
 
 const count = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -12,30 +13,38 @@ const statusLabel = {
 };
 
 // Home and the dashboard share this read for the lifetime of the app shell.
-export function useShareOfVoiceOverview({ api, programs, scopeKey, active }) {
+export function useShareOfVoiceOverview({ api, programs, scopeKey, active, rememberOnReload }) {
   const [read, setRead] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const accessKey = JSON.stringify([scopeKey, programs.map((row) => row.id).sort()]);
   const snapshot = JSON.stringify(programs.map(({ id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt }) => [id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt]));
+  const cacheKey = rememberOnReload
+    ? JSON.stringify([accessKey, programs.map(({ id, shareOfVoiceEnabled, shareOfVoiceRevision }) => [id, shareOfVoiceEnabled, shareOfVoiceRevision]).sort()])
+    : '';
+  const reportDay = new Date().toISOString().slice(0, 10);
+  const restored = useMemo(() => active && cacheKey ? restoreShareOfVoice(cacheKey, reportDay) : null, [active, cacheKey, reportDay]);
   useEffect(() => {
     if (!active) return;
     let current = true;
     Promise.resolve().then(() => api.readShareOfVoiceOverview()).then(
-      (data) => { if (current) setRead({ api, accessKey, data }); },
+      (data) => {
+        if (!current) return;
+        if (cacheKey) rememberShareOfVoice(cacheKey, data);
+        setRead({ api, accessKey, data });
+      },
       (failure) => {
         if (!current) return;
         const denied = [401, 403].includes(failure?.status);
-        setRead((previous) => ({
-          api,
-          accessKey,
-          data: !denied && previous?.api === api && previous.accessKey === accessKey ? previous.data : undefined,
-          error: true,
-        }));
+        if (denied && cacheKey) forgetShareOfVoice();
+        setRead((previous) => {
+          const lastResult = previous?.api === api && previous.accessKey === accessKey ? previous.data : restored;
+          return { api, accessKey, data: denied ? undefined : lastResult, error: true };
+        });
       },
     );
     return () => { current = false; };
-  }, [api, snapshot, accessKey, attempt, active]);
-  const result = read?.api === api && read.accessKey === accessKey ? read : null;
+  }, [api, snapshot, accessKey, attempt, active, cacheKey, restored]);
+  const result = read?.api === api && read.accessKey === accessKey ? read : { data: restored };
   return { ...result, retry: () => setAttempt((value) => value + 1) };
 }
 
