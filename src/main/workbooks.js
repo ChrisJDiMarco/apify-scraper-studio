@@ -73,7 +73,7 @@ function createWorkbookStore({ root, contentWorkspace, activeWorkspaceId = () =>
     if (!rowsOf) return sheets;
     return Object.fromEntries(Object.entries(sheets).map(([sheetId, rows]) => [sheetId, Object.fromEntries(Object.entries(rows || {}).filter(([rowKey]) => rowsOf.get(sheetId)?.has(rowKey)))]).filter(([, rows]) => Object.keys(rows).length));
   }
-  // Project saved edits onto the rows each research or tracker workbook shows.
+  // Project saved edits onto the rows a program-scoped research or tracker workbook shows.
   function editsForPage(id, workbook = null) {
     const stored = readEdits(id); const sheets = visibleSheets(stored.sheets || {}, workbookRows(workbook));
     const edits = { version: 1, sheets, ...(stored.savedAt ? { savedAt: stored.savedAt } : {}) }; remember(seenKey(id), edits.sheets); return edits;
@@ -94,25 +94,25 @@ function createWorkbookStore({ root, contentWorkspace, activeWorkspaceId = () =>
 
   async function read({ workbookId } = {}, { includeEdits = true } = {}) {
     const id = safeId(workbookId);
-    const withEdits = (workbook, project = true) => includeEdits ? { ...workbook, edits: editsForPage(id, project ? workbook : null) } : workbook;
+    const withEdits = (workbook, project = false) => includeEdits ? { ...workbook, edits: editsForPage(id, project ? workbook : null) } : workbook;
     if (id === TREND_TRACKER_ID) {
       const tracker = trackerListing(); if (!tracker) fail('The Trend tracker isn’t available on this studio host yet.');
       const key = `${activeWorkspaceId()}|${tracker.version}`;
       if (trackerCache?.key !== key) trackerCache = { key, workbook: trendHistory().buildTrendTrackerWorkbook(await contentWorkspace.readTrendHistorySource(), { now: clock() }) };
-      return withEdits(trackerCache.workbook);
+      return withEdits(trackerCache.workbook, true);
     }
     const meta = importedMeta(id);
-    if (meta) { const workbook = readJson(workbookFile(id), null); if (!workbook) fail('This imported workbook is missing its data. Import the file again.'); return withEdits({ ...workbook, kind: 'import', source: meta.source }, false); }
+    if (meta) { const workbook = readJson(workbookFile(id), null); if (!workbook) fail('This imported workbook is missing its data. Import the file again.'); return withEdits({ ...workbook, kind: 'import', source: meta.source }); }
     const listing = contentWorkspace.listResearchWorkbookSources().find((row) => row.runId === id);
     if (!listing) fail('This workbook is not in the selected workspace.');
     // Trend Velocity counts runs across the workspace, so a newer run refreshes older runs' workbooks too.
     const version = `${listing.version}|${trackerListing()?.version || ''}`;
     const cached = researchCache.get(id);
-    if (cached?.version === version) return withEdits(cached.workbook);
+    if (cached?.version === version) return withEdits(cached.workbook, listing.programScoped);
     const workbook = buildResearchWorkbook(await contentWorkspace.readResearchWorkbookSource({ runId: id }));
     researchCache.set(id, { version, workbook });
     while (researchCache.size > 3) researchCache.delete(researchCache.keys().next().value);
-    return withEdits(workbook);
+    return withEdits(workbook, listing.programScoped);
   }
 
   function store({ parsed, source, workbookId }) {

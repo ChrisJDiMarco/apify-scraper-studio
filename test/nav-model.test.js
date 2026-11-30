@@ -79,7 +79,7 @@ describe('buildNav: Advanced', () => {
       ['research', ['Home', 'Inbox', 'Research programs', 'Trend board', 'Sheets']],
       ['content', ['Create content', 'Library', 'Calendar', 'Brand knowledge']],
       ['automate', ['Playbooks', 'Workflows']],
-      ['data', ['Search platforms', 'Scrapers', 'Import research', 'Brief starters', 'Datasets', 'Dataset reports', 'Compare snapshots', 'Ask your datasets', 'Activity']],
+      ['data', ['Search platforms', 'Scrapers', 'Import research', 'Brief starters', 'Evidence library', 'Dataset reports', 'Compare snapshots', 'Ask your datasets', 'Activity']],
       ['studio', ['Prompts', 'Channels', 'Analytics', 'People & access', 'Settings']],
     ]);
     const data = nav.groups.find((group) => group.id === 'data');

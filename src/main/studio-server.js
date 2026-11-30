@@ -386,15 +386,30 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     // Compressed streams flush after every event so the browser sees it at once.
     const gzip = zip ? zlib.createGzip() : null; if (gzip) gzip.pipe(res);
     let closed = false;
-    const write = (text) => { if (closed) return; if (gzip) { gzip.write(text); gzip.flush(zlib.constants.Z_SYNC_FLUSH); } else res.write(text); };
+    const write = (text) => {
+      if (closed) return;
+      if (gzip) { gzip.write(text); gzip.flush(zlib.constants.Z_SYNC_FLUSH); } else res.write(text);
+      stalled();
+    };
     // What this stream holds in memory and hasn't sent. A tab that stops reading (a closed laptop lid, a dead socket)
     // keeps only the newest state, and is dropped once it has taken nothing for a minute.
     const backlog = () => (gzip ? gzip.writableLength : 0) + (res.writableLength || 0);
-    let stalledSince = 0; let waiting = false;
+    let stallTimer = null;
     const stalled = () => {
-      if (backlog() <= backlogBytes) { stalledSince = 0; return false; }
-      stalledSince ||= Date.now();
-      if (Date.now() - stalledSince > stallMs) entry.drop();
+      if (closed) return true;
+      if (backlog() <= backlogBytes) {
+        clearTimeout(stallTimer); stallTimer = null;
+        return false;
+      }
+      if (!stallTimer) {
+        stallTimer = setTimeout(() => {
+          stallTimer = null;
+          if (closed) return;
+          if (backlog() > backlogBytes) entry.drop();
+          else drained();
+        }, stallMs);
+        stallTimer.unref?.();
+      }
       return true;
     };
     write('retry: 3000\n\n');
@@ -405,14 +420,11 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     // and the browser's reconnect then meets the sign-in or no-access answer.
     const needsFlush = () => pending !== null || progress.size > 0;
     const scheduleFlush = (delay) => {
-      if (!closed && !waiting && !timer) timer = setTimeout(flush, delay);
+      if (!closed && !stallTimer && !timer) timer = setTimeout(flush, delay);
     };
     const flush = () => {
       timer = null; if (closed || !needsFlush()) return;
-      if (stalled()) {
-        if (!closed && !waiting) { waiting = true; (gzip || res).once('drain', () => { waiting = false; if (needsFlush()) scheduleFlush(0); }); }
-        return;
-      }
+      if (stalled()) return;
       const base = pending; pending = null;
       const updates = [...progress.values()]; progress.clear();
       try {
@@ -459,17 +471,28 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
       let data; try { data = JSON.stringify(payload); } catch (_) { return; }
       if (typeof data === 'string') write(`event: person\ndata: ${data}\n\n`);
     }) : () => {};
-    const heartbeat = setInterval(() => { if (!stalled()) { resync(); write(': keep-alive\n\n'); } }, heartbeatMs);
+    const drained = () => {
+      if (closed || stalled()) return;
+      if (needsFlush()) scheduleFlush(0);
+      resync();
+    };
+    const heartbeat = setInterval(() => { if (!stalled()) { drained(); write(': keep-alive\n\n'); } }, heartbeatMs);
     const entry = {
       token: who.token, // the cookie session this stream belongs to ('' for SSO)
       owner, identityId: who.identity?.id || '',
-      close: () => { if (closed) return; closed = true; stop(); stopProgress(); offAsk(); offPerson(); clearInterval(heartbeat); clearTimeout(timer); streams.delete(entry); },
+      close: () => {
+        if (closed) return;
+        closed = true; stop(); stopProgress(); offAsk(); offPerson();
+        clearInterval(heartbeat); clearTimeout(timer); clearTimeout(stallTimer);
+        gzip?.off('data', stalled); gzip?.off('drain', drained); res.off('drain', drained); streams.delete(entry);
+      },
       // A dead socket never drains, so ending it would only queue more: its buffers are freed at once instead.
       drop: () => { const open = !closed; entry.close(); if (open) slog.log('info', 'stream-dropped', { reason: 'stalled', identity: logIdentity(who) }); if (gzip) gzip.destroy(); res.destroy(); },
       stop: () => { if (backlog() > backlogBytes) return entry.drop(); const open = !closed; entry.close(); if (open) { if (gzip) gzip.end(); else res.end(); } },
       replace: () => { if (!closed) { try { write('event: replaced\ndata: {}\n\n'); } catch (_) { /* closing anyway */ } } entry.stop(); },
       restarting: () => { try { write('event: restarting\ndata: {}\n\n'); } catch (_) { /* closing anyway */ } },
     };
+    gzip?.on('data', stalled); gzip?.on('drain', drained); res.on('drain', drained);
     streams.add(entry); req.on('close', entry.close);
   }
   const ZIP_TYPES = new Set(['.html', '.js', '.css', '.json', '.svg', '.map', '.txt']);

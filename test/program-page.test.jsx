@@ -46,7 +46,7 @@ describe('ProgramPage', () => {
     expect(screen.getByRole('tab', { name: /^Runs/, selected: true })).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(3);
     expect(screen.getByText('Waiting for your OK')).toBeInTheDocument();
-    expect(screen.getByText('$4.20')).toBeInTheDocument();
+    expect(screen.getByText('AI $4.20 recorded')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: /^Open the run from / })[1]);
     expect(onOpenRun).toHaveBeenCalledWith('r1');
     fireEvent.click(screen.getByRole('button', { name: 'Run now' }));

@@ -3228,7 +3228,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     listResearchWorkbookSources() {
       const scope = callerPrograms();
       return trendRunList(scope).filter(run => fs.existsSync(path.join(root, 'runs', run.id, 'evidence.json')))
-        .map(run => ({ runId: run.id, programId: run.programId || '', title: run.title, status: run.status, stage: run.stage, createdAt: run.createdAt, updatedAt: run.updatedAt || run.createdAt, evidenceCount: run.counts?.retained ?? run.coverage?.retainedCount ?? 0, themeCount: (run.discoveredThemes || run.themes || []).length, version: researchWorkbookVersion(run, scope) }));
+        .map(run => ({ runId: run.id, programId: run.programId || '', programScoped: Boolean(scope), title: run.title, status: run.status, stage: run.stage, createdAt: run.createdAt, updatedAt: run.updatedAt || run.createdAt, evidenceCount: run.counts?.retained ?? run.coverage?.retainedCount ?? 0, themeCount: (run.discoveredThemes || run.themes || []).length, version: researchWorkbookVersion(run, scope) }));
     },
     async readResearchWorkbookSource({ runId }) {
       const run = runRecord(runId); if (run.type !== 'research') throw new Error('Only research runs open as workbooks.');

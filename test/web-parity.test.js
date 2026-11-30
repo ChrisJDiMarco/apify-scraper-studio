@@ -35,7 +35,7 @@ describe('browser studio and Mac app expose the same API', () => {
   it('sends each method to the same channel with the same payload as the preload', async () => {
     const { api, calls } = desktopApi(); const sent = recordRpc(); const web = createWebApi();
     HTMLInputElement.prototype.click = function click() { if (this.type === 'file') setTimeout(() => this.dispatchEvent(new Event('cancel')), 0); };
-    expect(Object.keys(web).filter((name) => name !== 'signOut').sort()).toEqual(Object.keys(api).sort());
+    expect(Object.keys(web).filter((name) => !['signOut', 'onResearchProgress'].includes(name)).sort()).toEqual(Object.keys(api).sort());
     for (const method of Object.keys(methods)) {
       calls.length = 0; sent.length = 0;
       await api[method]({ probe: method }, 'second');

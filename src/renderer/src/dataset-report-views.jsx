@@ -16,7 +16,7 @@ function selectRowFromKeyboard(event, select) {
   select();
 }
 
-export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payload, payloadError = '', onRetryPayload, busy, onAnalyze, onExportDataset, onExportDatasetToSheets, onSearchEvidence, onNavigate, programs = [], onOpenPrograms, onOpenRun, onUseDataset }) {
+export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payload, payloadError = '', onRetryPayload, busy, onAnalyze, onExportDataset, onExportDatasetToSheets, onSearchEvidence, onNavigate, programs = [], onOpenPrograms, onOpenRun, onUseDataset, canImport = true }) {
   const selected = state.datasets.find((dataset) => dataset.id === selectedDatasetId) || state.datasets[0];
   const fromProgram = Boolean(selected?.programId);
   const eligiblePrograms = onUseDataset ? programs.filter((program) => !selected?.programId || selected.programId === program.id) : [];
@@ -117,7 +117,10 @@ export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payloa
       <span className="data-welcome-icon"><Database size={28} aria-hidden="true" /></span>
       <h2>No collections yet</h2>
       <p>Evidence from your research programs will appear here after collection. You can also collect one-off data or import an existing dataset.</p>
-      {onOpenPrograms && <Button onClick={onOpenPrograms}>Open research programs <ArrowRight size={16} aria-hidden="true" /></Button>}
+      <div className="button-row">
+        {onOpenPrograms && <Button onClick={onOpenPrograms}>Open research programs <ArrowRight size={16} aria-hidden="true" /></Button>}
+        {canImport && onNavigate && <Button className="ghost" onClick={() => onNavigate('imports')}>Import data</Button>}
+      </div>
     </section>
   );
 

@@ -37,7 +37,7 @@ export function DatasetHub({ state, tab, onTabChange, selectedDataset, payload, 
         {datasets.length > 0 && !['explorer', 'reports', 'compare'].includes(shown) && <label className="ws-select"><span className="sr-only">Dataset</span><select aria-label="Dataset" value={selectedDataset?.id || ''} onChange={(event) => onDatasetSelect(event.target.value)}>{datasets.map((dataset) => <option key={dataset.id} value={dataset.id}>{datasetLabel(dataset, { rows: true })}</option>)}</select></label>}
         {onAsk && datasets.length > 0 && !['compare', 'reports'].includes(shown) && <Button className="ghost" onClick={() => onAsk(selectedDataset?.id)}><Sparkles size={15} aria-hidden="true" />Ask AI about data</Button>}
         {(pageAllowed('search') || pageAllowed('automation')) && <details className="ws-collect"><summary className="ghost">Collect one-off data <ChevronDown size={14} aria-hidden="true" /></summary><div>{pageAllowed('search') && <button type="button" onClick={() => onNavigate('search')}>Search platforms</button>}{pageAllowed('automation') && <button type="button" onClick={() => onNavigate('automation')}>Saved scrapers</button>}</div></details>}
-        {pageAllowed('imports') && <Button className="ghost" onClick={() => onNavigate('imports')}><Upload size={15} aria-hidden="true" />Import</Button>}
+        {datasets.length > 0 && pageAllowed('imports') && <Button className="ghost" onClick={() => onNavigate('imports')}><Upload size={15} aria-hidden="true" />Import</Button>}
         {shown === 'reports' && pageAllowed('templates') && <Button className="ghost" onClick={() => onNavigate('templates')}>Brief starters</Button>}
       </div>
     </header>

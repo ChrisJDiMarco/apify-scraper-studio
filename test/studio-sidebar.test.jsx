@@ -215,13 +215,13 @@ describe('StudioSidebar: pages', () => {
     const toggle = main().getByRole('button', { name: 'Data tools' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('data-spot', 'nav.data-tools');
-    expect(toggle).toHaveAccessibleDescription('Open now: Datasets');
-    expect(main().queryByRole('button', { name: 'Datasets' })).not.toBeInTheDocument();
+    expect(toggle).toHaveAccessibleDescription('Open now: Evidence library');
+    expect(main().queryByRole('button', { name: 'Evidence library' })).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(onToggleDataTools).toHaveBeenCalled();
     rerender(frame({ mode: 'classic', nav: model(viewer, 'classic', { dataToolsOpen: true }), activeId: 'datasets' }));
     expect(main().getByRole('button', { name: 'Data tools' })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(main().getByRole('group', { name: 'Analyze' })).getByRole('button', { name: 'Datasets' })).toHaveAttribute('aria-current', 'page');
+    expect(within(main().getByRole('group', { name: 'Analyze' })).getByRole('button', { name: 'Evidence library' })).toHaveAttribute('aria-current', 'page');
     expect(main().getByRole('group', { name: 'Activity' })).toBeInTheDocument();
   });
 

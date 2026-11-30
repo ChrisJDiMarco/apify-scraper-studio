@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -218,20 +218,17 @@ describe('live updates', () => {
     first.abort();
   });
 
-  it('keeps only the newest state for a tab that stops reading, and drops it once it has taken nothing for a while', async () => {
+  it('drops a stalled tab after the timeout without another update or heartbeat', async () => {
     const h = await fixture({ streamTuning: { coalesceMs: 5, stallMs: 400, backlogBytes: 256 * 1024 } }); const cookie = await h.login();
-    const big = 'x'.repeat(400 * 1024);
-    const stalled = await new Promise((resolve) => {
-      const req = http.get(`${h.base}/api/events`, { headers: { Cookie: cookie, 'Accept-Encoding': 'identity' } }, (res) => { res.pause(); resolve({ req, res }); });
-    });
-    stalled.req.on('error', () => {});
-    // 40 frames of 400 KB would be 16 MB queued; the stream holds about one backlog plus what the sockets buffer.
-    for (let version = 1; version <= 40; version++) { h.runtime.broadcast({ version, big }); await new Promise((resolve) => setTimeout(resolve, 10)); }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    h.runtime.broadcast({ version: 41, big });
-    for (let i = 0; i < 30 && !h.logs.some((entry) => entry.event === 'stream-dropped'); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(h.logs).toContainEqual(expect.objectContaining({ event: 'stream-dropped', reason: 'stalled', identity: 'session' }));
-    stalled.req.destroy();
+    let socket;
+    h.server.prependOnceListener('request', (req) => { socket = req.socket; });
+    const tab = await readStream(h.base, cookie, /event: hello/);
+    // Hold the server's writes without relying on the OS loopback socket's buffer size.
+    socket.cork();
+    try {
+      h.runtime.broadcast({ version: 1, big: 'x'.repeat(400 * 1024) });
+      await vi.waitFor(() => expect(h.logs).toContainEqual(expect.objectContaining({ event: 'stream-dropped', reason: 'stalled', identity: 'session' })), { timeout: 3000 });
+    } finally { if (!socket.destroyed) socket.uncork(); tab.abort(); }
   });
 
   it('delivers the newest state to a slow tab once it catches up, skipping the ones in between', async () => {

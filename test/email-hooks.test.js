@@ -9,8 +9,7 @@ import studio from './helpers/roles-studio.js';
 // Email on the real main process (src/main/index.js) under the browser studio's runtime, as roles-gate.test.js loads it:
 // EMAIL_PROVIDER=resend with a fake fetch that records each email, and fails any to fail@semrush.com. Invites email
 // each person their link, a first sign-in (link or company sign-in) emails the other admins once, a failed email never
-// fails the invite, a run the restart found stopped emails the admins and its starter, and no sign-in link or address
-// reaches the log.
+// fails the invite, restart interruptions stay quiet, and no sign-in link or address reaches the log.
 const mainPath = path.resolve('src/main/index.js');
 const mainRequire = createRequire(mainPath);
 const { MEMBERS, identity, seedStudio } = studio;
@@ -36,6 +35,7 @@ describe('email from the browser studio', () => {
   const session = { expires: Date.now() + 3600000, kind: 'link', memberId: MEMBERS.chris.id, linkId: 'fixture', viewAs: null };
   const chris = (channel, payload) => runtime.invoke(channel, payload, { user: identity(MEMBERS.chris), session, origin: 'https://studio.example.com' }).then((outcome) => outcome.result);
   const people = () => runtime.provided('people');
+  const interruptedRun = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'content-studio', 'state.json'), 'utf8')).researchRuns.find((run) => run.id === 'research-stopped');
   async function until(check) { for (let i = 0; i < 100; i++) { if (check()) return; await sleep(10); } throw new Error('Timed out waiting.'); }
 
   beforeAll(async () => {
@@ -52,8 +52,7 @@ describe('email from the browser studio', () => {
       fs.writeFileSync(file, JSON.stringify(state));
     };
     ({ runtime, dataDir } = loadStudio({ env: { EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'Golden Thread <studio@searchengineland.com>', STUDIO_PUBLIC_ORIGIN: 'https://studio.example.com' }, emailSecrets: { RESEND_API_KEY: 're_test_hooks_key' }, fetch, seed }));
-    await until(() => sent.some((email) => email.tags[0].value === 'run-stopped'));
-    await sleep(50);
+    await until(() => interruptedRun()?.stopReason === 'restart');
   });
   afterAll(() => { vi.restoreAllMocks(); runtime?.shutdown(); });
 
@@ -119,15 +118,9 @@ describe('email from the browser studio', () => {
     expect(JSON.parse(fs.readFileSync(teamFile, 'utf8')).members.find((member) => member.id === MEMBERS.riley.id).firstSignInAt).toEqual(expect.any(String));
   });
 
-  it('emails the admins and whoever started it when a restart finds a run stopped', () => {
-    const stopped = sent.filter((email) => email.tags[0].value === 'run-stopped');
-    expect(stopped.map((email) => email.to[0])).toEqual(['chris@semrush.com', 'riley@semrush.com']);
-    expect(stopped[0].subject).toBe('Research run failed: Weekly <SEO> listening');
-    expect(stopped[0].text).toContain('It got as far as: Tagging posts · batch 64 of 65');
-    expect(stopped[0].text).toContain('What went wrong: The app stopped during this run.');
-    expect(stopped[0].text).toContain('Cost so far: $39.50');
-    expect(stopped[0].html).toContain('Weekly &lt;SEO&gt; listening');
-    expect(stopped[0].text).toContain('https://studio.example.com');
+  it('keeps restart interruptions quiet and preserves their recovery state', () => {
+    expect(interruptedRun()).toMatchObject({ status: 'failed', stopReason: 'restart', costUsd: 39.5, message: expect.stringContaining('Retry resumes saved stages') });
+    expect(sent.filter((email) => email.tags[0].value === 'run-stopped')).toEqual([]);
   });
 
   it('keeps sign-in links, addresses and the key out of the log', () => {

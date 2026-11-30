@@ -110,14 +110,20 @@ describe('web runtime stands in for Electron on the server', () => {
     runtime.configure({ dataDir, secretKey: 'fixture-secret-key-for-tests-0123456789' });
   });
 
-  // The drain on SIGTERM waits while the main process has work to lose: Electron's before-quit contract, where a listener
-  // that calls preventDefault() is saying "something is still running", or a `work` provider when one is offered.
-  it('reports running work through before-quit, or through a work provider', () => {
-    expect(runtime.busyWork()).toEqual([]);
-    const busy = (event) => event.preventDefault(); app.on('before-quit', busy);
-    try { expect(runtime.busyWork()).toEqual(['work in progress']); } finally { app.off('before-quit', busy); }
-    runtime.provide('work', { active: () => ['Research run: Weekly trends'] });
-    try { expect(runtime.busyWork()).toEqual(['Research run: Weekly trends']); } finally { runtime.provide('work', null); }
+  it('reads active work from the provider without firing before-quit', () => {
+    let quitEvents = 0;
+    const beforeQuit = () => { quitEvents++; }; app.on('before-quit', beforeQuit);
+    try {
+      expect(runtime.busyWork()).toBeNull();
+      runtime.provide('work', { active: ({ paidOnly }) => paidOnly ? ['Research run: Weekly trends'] : ['Research run: Weekly trends', 'Drive sync'] });
+      expect(runtime.busyWork()).toEqual(['Research run: Weekly trends', 'Drive sync']);
+      expect(runtime.busyWork({ paidOnly: true })).toEqual(['Research run: Weekly trends']);
+      runtime.provide('work', { active: () => [] });
+      expect(runtime.busyWork({ paidOnly: true })).toEqual([]);
+      runtime.provide('work', { active: () => { throw new Error('Cannot read work'); } });
+      expect(runtime.busyWork()).toBeNull();
+      expect(quitEvents).toBe(0);
+    } finally { runtime.provide('work', null); app.off('before-quit', beforeQuit); }
   });
 
   it('broadcasts what the main process sends to its window', () => {

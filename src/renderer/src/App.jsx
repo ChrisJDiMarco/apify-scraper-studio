@@ -1470,6 +1470,7 @@ function StudioApp({ api }) {
         <DatasetsView
           {...common}
           state={libraryState}
+          canImport={pageAllowed('imports')}
           selectedDatasetId={selectedEvidence?.id}
           programs={list(state.contentStudio?.programs)}
           onOpenPrograms={pageAllowed('research') && can('readStudioRun') ? () => openTarget({ kind: 'page', page: 'research' }) : undefined}
