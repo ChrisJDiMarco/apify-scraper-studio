@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shareState } from '../src/renderer/src/state-share.js';
+import { applyResearchProgress, shareState } from '../src/renderer/src/state-share.js';
 
 const push = () => JSON.parse(JSON.stringify({ keys: { APIFY_API_TOKEN: true }, datasets: [{ id: 'd1', itemCount: 3 }], settings: { aiModel: 'claude-opus-5-5' },
   contentStudio: { activeWorkspaceId: 'ws', programs: [{ id: 'p', name: 'Pulse' }], researchRuns: [{ id: 'r', status: 'running', progress: { completed: 1, total: 9 } }], contentRuns: [], assets: [{ id: 'a' }] } }));
@@ -37,5 +37,22 @@ describe('shareState', () => {
   });
   it('treats an empty array and an empty object as different', () => {
     expect(shareState({ rows: [] }, { rows: {} }).rows).toEqual({});
+  });
+});
+
+describe('research progress pushes', () => {
+  it('updates only visible running rows in the same stage and only moves progress forward', () => {
+    const first = push();
+    const current = first.contentStudio.researchRuns[0];
+    Object.assign(current, { stage: 'classification', assignmentProgress: { completed: 2, total: 5 } });
+    const terminal = { id: 'finished', stage: 'classification', status: 'succeeded', assignmentProgress: { completed: 3, total: 5 } };
+    first.contentStudio.researchRuns.push(terminal);
+    const update = { runId: 'r', stage: 'classification', completed: 4, total: 5 };
+    const next = applyResearchProgress(first, [update, { ...update, runId: 'outside' }, { ...update, runId: 'finished' }]);
+    expect(next.contentStudio.researchRuns[0].assignmentProgress).toEqual({ completed: 4, total: 5 });
+    expect(next.contentStudio.researchRuns[1]).toBe(terminal);
+    expect(next.contentStudio.assets).toBe(first.contentStudio.assets);
+    expect(applyResearchProgress(next, [{ ...update, completed: 3 }, { ...update, runId: 'unknown' }])).toBe(next);
+    expect(applyResearchProgress(next, [{ ...update, stage: 'discovery', completed: 5 }])).toBe(next);
   });
 });

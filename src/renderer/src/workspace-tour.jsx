@@ -20,7 +20,7 @@ export function tourSteps(viewer, pages = []) {
   const home = [
     'Start here for your next actions and recent activity.',
     can(viewer, 'readShareOfVoiceOverview') && 'Share of voice shows your 30-day summary for the research programs you can see. Open the dashboard to compare programs or filter to one.',
-    ['admin', 'editor'].includes(role) && can(viewer, 'readTrendHistory') && 'Recent activity and Inbox surface breaking news with a link to the trend and its sources.',
+    ['admin', 'editor'].includes(role) && can(viewer, 'readTrendHistory') && 'Recent activity and Inbox flag possible breaking news and link to the source posts.',
   ].filter(Boolean).join(' ');
   const instructions = [
     channel ? 'In My channel, open Asset types and choose a format.' : 'Under Studio setup, open Channels and choose a channel, then select an asset type.',
@@ -35,7 +35,7 @@ export function tourSteps(viewer, pages = []) {
   const rows = [
     { page: 'home', title: 'Start on Home', text: home + (tools && pages.includes('programs') ? ' Open Workbench in the sidebar for your research tools.' : '') },
     { page: pages.includes('programs') ? 'programs' : 'research', title: 'See what research tracks', text: editsPrograms ? 'Programs follow topics and sources, then turn the results into trends. Set the focus and sources first. Schedule shows estimated spend per run and for the next 30 days as you adjust it. Share of voice can use the program’s focus and brand to set up tracking.' : 'Open a program to see what it follows and where the research comes from. Programs feed the trends you can see. Ask an admin if you need a program changed.' },
-    { page: 'trends', title: channel ? 'Choose trends for your channel' : 'Review trends and their reports', text: channel ? can(viewer, 'setTrendAdoption') ? 'Open an approved trend to read the brief and its sources. Choose Using or Not for us to update your channel’s shared board.' : 'You can view approved trends and your channel’s shared decisions. Open a trend to read the brief and its sources.' : `${approves ? 'Open a trend to inspect the evidence, then approve the ones worth covering.' : 'Open a trend to read its reports and inspect the evidence.'} Follow-up reports explain what changed or why discussion picked up again and link back to prior coverage when available.` },
+    { page: 'trends', title: channel ? 'Choose trends for your channel' : 'Review trends and their reports', text: channel ? can(viewer, 'setTrendAdoption') ? 'Open an approved trend to read the brief and its sources. Choose Using or Not for us to update your channel’s shared board.' : 'You can view approved trends and your channel’s shared decisions. Open a trend to read the brief and its sources.' : `${approves ? 'Open a trend to inspect the evidence, then approve the ones worth covering.' : 'Open a trend to read its reports and inspect the evidence.'} Follow-up reports explain what changed or why discussion picked up again and link back to prior coverage when available.${can(viewer, 'retryStudioRun') ? ' If report writing stops, Trends offers one retry for the unfinished outputs.' : ''}` },
     { page: channel ? 'mychannel' : 'channels', section: 'instructions', title: 'Set instructions for your assets', text: instructions },
     guidance && { page: channel ? 'mychannel' : 'channels', section: editsKnowledge ? 'knowledge' : 'images', title: 'Show the AI your channel’s style', text: guidance },
     { page: 'assets', title: generates ? 'Make and review assets' : 'Review your assets', text: generates ? 'Open a trend’s report or choose a trend in Assets. Select Make channel assets, choose formats, and review the estimate before confirming. Finished drafts and images appear in Assets.' : 'Read and download the reports and assets available to your role. Ask an admin if you need access to generate drafts.' },
@@ -43,6 +43,10 @@ export function tourSteps(viewer, pages = []) {
     admin && { page: 'people', title: 'Manage workspace access', text: viewer?.isSuperAdmin && !viewer?.preview ? 'Manage people in this workspace, or add an existing account from another workspace. Choose their role and channel here without creating another account.' : 'Manage the people and roles in this workspace. A Super Admin creates workspaces and adds existing accounts across workspaces.' },
     { page: 'ask', title: 'Ask AI about your work', text: 'Try “Summarize my latest trend” or ask for a draft or an image. Open the suggested action to check what it will make before you confirm.' },
   ].filter(Boolean);
+  if (pages.includes('workflows') && can(viewer, 'saveWorkflow')) {
+    rows.splice(rows.findIndex((row) => row.page === 'trends') + 1, 0, { page: 'workflows', title: 'Schedule a breaking news check',
+      text: 'Set up a scheduled Quick scan and turn on breaking news alerts. Review the estimate and approve its budget before enabling the schedule.' });
+  }
   const available = rows.filter((step) => pages.includes(step.page) || step.page === 'home' && pages.includes('overview'));
   return available.length ? available : [{ page: '', title: 'Your workspace', text: 'Use the workspace menu to see where you’re working. Your role controls the pages and actions available to you.' }];
 }
@@ -89,8 +93,8 @@ export function WorkspaceTour({ viewer, workspace, pages = [], onOpenPage, onSav
     setMinimized(false);
     if (next >= steps.length) { finish(); return; }
     const target = steps[next];
+    if (target?.page && onOpenPage?.(target.page, target.section || '') === false) return;
     setActive({ key: personal, index: next });
-    if (target?.page) onOpenPage?.(target.page, target.section || '');
   }
   if (!show) return null;
   const label = viewer.isSuperAdmin && !viewer.preview ? 'Super Admin' : roleLabel(viewer);

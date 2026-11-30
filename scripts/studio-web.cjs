@@ -145,11 +145,11 @@ server.listen(port, bind, () => {
 // STUDIO_DRAIN_SECONDS, then stop what's left and exit. A second signal skips the wait.
 let signals = 0; let finishing = false;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const running = () => studio.inFlight() + runtime.busyWork().length;
+const running = () => studio.inFlight() + (runtime.busyWork()?.length ?? 1);
 async function stop(signal) {
   signals += 1;
   if (signals > 1) { log.warn('stop-now', { signal }); return finish(0); }
-  runtime.settings.draining = true; studio.drain();
+  studio.drain();
   const busy = running();
   log.info('draining', { signal, seconds: drainSeconds, running: busy });
   if (busy && drainSeconds) console.log(`Stopping: letting running work finish for up to ${drainSeconds} s. Send ${signal} again to stop now.`);
@@ -160,6 +160,7 @@ async function stop(signal) {
 function finish(code) {
   if (finishing) return; finishing = true;
   const left = running();
+  runtime.settings.stopping = true;
   log.info('stopping', { interrupted: left });
   if (left) console.log('Stopping. Interrupted runs can be retried after the next start.');
   try { server.close(); studio.closeStreams(); server.closeIdleConnections?.(); } catch (_) { /* already closed */ }
@@ -177,5 +178,5 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stop(sign
 process.on('unhandledRejection', (reason) => log.error('unhandled-rejection', errorFields(reason, { stack: true })));
 process.on('uncaughtException', (error) => {
   log.error('uncaught-exception', errorFields(error, { stack: true }));
-  if (!finishing) { runtime.settings.draining = true; try { studio?.drain(); } catch (_) { /* stopping anyway */ } finish(1); }
+  if (!finishing) { try { studio?.drain(); } catch (_) { /* stopping anyway */ } finish(1); }
 });

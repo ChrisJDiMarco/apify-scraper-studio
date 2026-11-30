@@ -39,6 +39,23 @@ describe('Simple Trends', () => {
     await waitFor(() => expect(services.retryStudioRun).toHaveBeenCalledWith(expect.objectContaining({ runId: 'broken' })));
   });
 
+  it('groups unfinished reports by run and offers a single retry in List and Board', () => {
+    const themes = [theme('t-1', 'Agentic checkout'), theme('t-2', 'Zero click')];
+    trends({ runs: [{ id: 'broken', workspaceId: 'ws', programId: 'p', status: 'failed', stopReason: 'restart', themes,
+      discoveredThemes: themes, createdAt: '2026-10-15T10:00:00Z', maxBudgetUsd: 25 }] });
+    function checkAttention() {
+      const section = screen.getByRole('region', { name: 'Unfinished reports' });
+      expect(section).toHaveTextContent('2 trends with unfinished reports');
+      expect(section).toHaveTextContent('The app restarted while writing.');
+      expect(within(section).getAllByRole('button', { name: 'Retry unfinished outputs' })).toHaveLength(1);
+      expect(screen.getAllByText('Agentic checkout')).toHaveLength(1);
+      expect(screen.queryByText('You’re all caught up')).not.toBeInTheDocument();
+    }
+    checkAttention();
+    fireEvent.click(screen.getByRole('tab', { name: 'Board' }));
+    checkAttention();
+  });
+
   it('takes back a Skip with Undo in the toast, and keeps skipped trends reachable with Reconsider', async () => {
     const review = { id: 'r', workspaceId: 'ws', programId: 'p', status: 'awaiting-review', createdAt: '2026-10-15T10:00:00Z', discoveredThemes: [theme('t-1', 'Agentic checkout'), theme('t-2', 'Zero click')], decisions: { 't-2': 'passed' } };
     const { services } = trends({ runs: [review] });

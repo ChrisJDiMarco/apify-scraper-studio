@@ -3,6 +3,8 @@ import { Archive, ArrowLeft, ChevronRight, FileText, History, Image, ImagePlus, 
 import KIT, { customChannelList, isCustomChannel } from '../../shared/channel-table.js';
 import { EmptyBlock, SaveBar } from './studio-kit.jsx';
 import { can, formatDay, plural, useViewer, writeProps } from './viewer.js';
+import { useUnsavedGuard } from './asset-editor.jsx';
+import { moveTab } from './tab-keys.js';
 import { useConfirm } from './confirm-dialog.jsx';
 import './channel-settings.css';
 
@@ -14,11 +16,27 @@ import './channel-settings.css';
 // Studio › Channels opens on a table of every channel (who owns it, how much of its knowledge is filled in, when it was
 // last saved), so an empty or ownerless channel is visible at a glance; a row opens that channel.
 const list = (value) => (Array.isArray(value) ? value : []);
+function useChannelDraft(dirty) {
+  const guard = useUnsavedGuard();
+  const key = useId();
+  useEffect(() => {
+    guard.set(key, dirty);
+    return () => guard.set(key, false);
+  }, [guard, key, dirty]);
+  useEffect(() => {
+    if (!dirty) return undefined;
+    function beforeUnload(event) { event.preventDefault(); event.returnValue = ''; }
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [dirty]);
+}
+
 export function ChannelSettings({ api, channels = [], formats = [], channelId: fixed = '', tabRequest, onNotice }) {
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false); // the Edit channel form, for a channel an admin added
   const viewer = useViewer();
   const pickId = useId();
+  const guard = useUnsavedGuard();
   const [channelId, setChannelId] = useState(fixed || '');
   const [data, setData] = useState(null);
   const [problem, setProblem] = useState('');
@@ -33,6 +51,7 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
   useEffect(() => { setEditing(false); setData(null); }, [channelId]);
   useEffect(() => { if (tabRequest) setTab(tabRequest.section); }, [tabRequest]);
   function openChannel(id) {
+    if (id === channelId || !guard.confirmLeave()) return;
     setTab(tabRequest?.section || 'knowledge');
     setChannelId(id);
   }
@@ -44,21 +63,28 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
   const mayManage = added && can(viewer, 'saveCustomChannel') && typeof api?.saveCustomChannel === 'function';
   const current = list(channels).find((row) => row.id === channelId) || null;
   async function remove() {
+    if (!guard.confirmLeave()) return;
     if (!(await confirm({ title: `Remove “${name}”?`, lines: ['It leaves the channel lists, trend routing and the Calendar, and anyone who owns it will need another channel.', 'Assets already made for it keep their files.'], confirmLabel: 'Remove channel', cancelLabel: 'Keep it', tone: 'danger' }))) return;
     try { await api.removeCustomChannel({ channelId }); onNotice?.(`Removed “${name}”.`); setChannelId(''); }
     catch (failure) { setProblem(failure?.message || 'That channel couldn’t be removed.'); }
   }
   return <div className="simple-page channel-settings" data-spot="channel.settings">
-    {!fixed && <button type="button" className="simple-back" onClick={() => setChannelId('')}><ArrowLeft size={15} aria-hidden="true" />All channels</button>}
+    {!fixed && <button type="button" className="simple-back" onClick={() => { if (guard.confirmLeave()) setChannelId(''); }}><ArrowLeft size={15} aria-hidden="true" />All channels</button>}
     <div className="simple-page-head"><div><h1>{fixed ? 'My channel' : name === 'this channel' ? 'Channel' : name}</h1><p>{fixed ? `Publishing settings for ${name}.` : 'Manage what this channel makes and the guidance it uses.'}</p></div>
       {!fixed && list(channels).length > 0 && <div className="simple-head-actions">{mayManage && <><button type="button" className="studio-quiet" {...writeProps(viewer)} onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" />Edit channel</button><button type="button" className="studio-quiet" {...writeProps(viewer)} onClick={remove}><Trash2 size={14} aria-hidden="true" />Remove</button></>}<label className="cs-program-pick" htmlFor={pickId}><span className="sr-only">Channel</span><select id={pickId} className="simple-program-pick" value={channelId} onChange={(event) => openChannel(event.target.value)}>{channels.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>}</div>
     {editing && mayManage && <ChannelForm api={api} formats={formats} channel={{ id: channelId, name: current?.name || name, short: current?.short || '', formats: list(customChannelList().find((row) => row.id === channelId)?.formats) }} onCancel={() => setEditing(false)} onSaved={(saved) => { setEditing(false); onNotice?.(`Saved “${saved?.name || name}”.`); setReload((value) => value + 1); }} />}
-    <div className="people-tabs channel-tabs" role="tablist" aria-label="Channel settings">{[['knowledge', 'Channel knowledge'], ['images', 'Image examples'], ['instructions', 'Asset types']].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-    {problem && <p className="studio-error" role="alert">{problem}</p>}
-    {!data && !problem && <p className="studio-hint" role="status">Loading {name}…</p>}
-    {data && tab === 'knowledge' && <KnowledgeForm key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
-    {data && tab === 'images' && <ChannelImages key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
-    {data && tab === 'instructions' && <InstructionsTab key={data.channelId} api={api} data={data} viewer={viewer} channels={channels} onOpenChannel={fixed ? undefined : openChannel} onNotice={onNotice} onSaved={() => setReload((value) => value + 1)} />}
+    <div className="people-tabs channel-tabs" role="tablist" aria-label="Channel settings" onKeyDown={moveTab}>{[['knowledge', 'Channel knowledge'], ['images', 'Image examples'], ['instructions', 'Asset types']].map(([id, label]) => <button key={id} type="button" role="tab" id={`${pickId}-${id}`} aria-selected={tab === id} aria-controls={`${pickId}-panel`} tabIndex={tab === id ? 0 : -1} onClick={(event) => {
+      if (id === tab) return;
+      if (guard.confirmLeave()) setTab(id);
+      else event.currentTarget.parentElement.querySelector('[aria-selected="true"]')?.focus();
+    }}>{label}</button>)}</div>
+    <div role="tabpanel" id={`${pickId}-panel`} aria-labelledby={`${pickId}-${tab}`}>
+      {problem && <p className="studio-error" role="alert">{problem}</p>}
+      {!data && !problem && <p className="studio-hint" role="status">Loading {name}…</p>}
+      {data && tab === 'knowledge' && <KnowledgeForm key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
+      {data && tab === 'images' && <ChannelImages key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
+      {data && tab === 'instructions' && <InstructionsTab key={data.channelId} api={api} data={data} viewer={viewer} channels={channels} onOpenChannel={fixed ? undefined : openChannel} onNotice={onNotice} onSaved={() => setReload((value) => value + 1)} />}
+    </div>
   </div>;
 }
 
@@ -73,6 +99,7 @@ function ChannelImages({ api, data, viewer, onNotice }) {
   const mayAdd = can(viewer, 'addChannelReference');
   const mayEdit = can(viewer, 'saveChannelReference');
   const mayRemove = can(viewer, 'removeChannelReference');
+  useChannelDraft(!viewer.preview && (Boolean(description.trim()) || references.some((row) => drafts[row.id] !== undefined && drafts[row.id] !== row.description)));
   useEffect(() => {
     let live = true;
     if (typeof api.readChannelReference !== 'function') return undefined;
@@ -131,6 +158,7 @@ function KnowledgeForm({ api, data, viewer, onNotice }) {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   const changes = viewer.preview ? 0 : list(data.fields).filter((field) => (values[field.id] || '') !== (saved[field.id] || '')).length;
+  useChannelDraft(changes > 0);
   async function save(event) {
     event?.preventDefault?.(); if (!changes) return;
     setSaving(true); setProblem('');
@@ -173,6 +201,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   const changedOf = (detail) => Object.fromEntries(Object.entries(drafts[detail.prompt.id] || {}).filter(([blockId, text]) => text !== (detail.blocks?.[blockId] ?? '')));
   const changedPrompts = readOnlyAll || !mayEditInstructions ? [] : prompts.filter((detail) => !detail.lockedForYou && Object.keys(changedOf(detail)).length);
   const changes = changedPrompts.reduce((sum, detail) => sum + Object.keys(changedOf(detail)).length, 0);
+  useChannelDraft(changes > 0);
   // Where a borrowed prompt's own channel is: the built-in channel whose formats include it (assets.<format>).
   const ownerOf = (detail) => { const format = String(detail.prompt?.id || '').replace(/^assets\./, ''); const folder = KIT.folders.find((row) => !row.custom && list(row.deliverables).includes(format)); return folder ? list(channels).find((row) => row.id === folder.id) || { id: folder.id, name: folder.general } : null; };
   async function saveAll() {
@@ -254,6 +283,7 @@ function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState('');
   const title = assetType.id ? 'Edit asset type' : 'New asset type';
+  useChannelDraft(name !== (assetType.name || '') || sections !== list(assetType.sections).join('\n') || instruction !== (assetType.instruction || ''));
   async function save(event) {
     event.preventDefault();
     if (pending) return;

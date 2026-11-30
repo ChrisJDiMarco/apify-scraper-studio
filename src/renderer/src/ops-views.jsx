@@ -50,7 +50,7 @@ export function ThreadsView({ payload, selectedDataset, state, onAnalyze, onRead
   }, [latest?.id, latest?.status, onReadAnalysis]);
 
   return <div className="ws-stack">
-    <ConversationSummaries analysis={latest} output={threadOutput} busy={busy} canSummarize={Boolean(selectedDataset && allThreads.length)} onSummarize={() => onAnalyze(selectedDataset.id, 'thread')} onOpenAnalysisOutput={onOpenAnalysisOutput} onRevealAnalysisOutput={onRevealAnalysisOutput} />
+    <ConversationSummaries analysis={latest} output={threadOutput} busy={busy} canSummarize={Boolean(selectedDataset && allThreads.length && onAnalyze)} onSummarize={() => onAnalyze(selectedDataset.id, 'thread')} onOpenAnalysisOutput={onOpenAnalysisOutput} onRevealAnalysisOutput={onRevealAnalysisOutput} />
     <div className="ws-toolbar"><label className="ws-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search conversations" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search posts and replies…" /></label><p className="ws-hint">{number(allThreads.length)} conversations · {number(replies)} replies{needle ? ` · ${number(threads.length)} match` : ''}</p></div>
     {threads.length ? <ul className="ws-thread-list">{threads.slice(0, shown).map((thread) => <li key={thread.id} className="ws-thread">
       <header><span className="ws-chip">{platformName(thread.root?.platform || selectedDataset?.platform)}</span>{authorName(thread.root?.author) && <strong>{authorName(thread.root.author)}</strong>}<span className="ws-thread-count">{thread.replies.length ? `${number(thread.replies.length)} ${thread.replies.length === 1 ? 'reply' : 'replies'}` : 'No replies collected'}</span></header>

@@ -133,6 +133,7 @@ function StepForm({ step, index, onChange, programs, edition, viewer, monday, im
         <label className="wf-field">Topic<input value={step.scan?.topic || ''} maxLength={200} onChange={(event) => set({ scan: { ...step.scan, topic: event.target.value } })} />{errorFor('scan.topic') && <span className="wf-error">{errorFor('scan.topic')}</span>}</label>
         <label className="wf-field">Depth<select value={step.scan?.depth || 'lite'} onChange={(event) => set({ scan: { ...step.scan, depth: event.target.value } })}><option value="lite">Small and cheap</option><option value="standard">Balanced</option><option value="deep">Thorough</option></select></label>
         <label className="wf-field">Look back (hours)<input type="number" min="1" max="168" value={step.scan?.lookbackHours || 12} onChange={(event) => set({ scan: { ...step.scan, lookbackHours: Number(event.target.value) } })} /></label>
+        <label className="wf-check"><input type="checkbox" checked={step.scan?.breakingNews === true} onChange={(event) => set({ scan: { ...step.scan, breakingNews: event.target.checked } })} />Check for possible breaking news and notify admins and editors</label>
       </>}
     </div>;
     case 'approve': return <div className="wf-form">

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 const { createOpenAiTextRunner } = require('../src/main/openai-text-runner.js');
+const { createAiLimits } = require('../src/main/ai-limits.js');
 const { json, sse, fakeFetch } = require('./helpers/fetch-fixtures.js');
 
 // OpenAI text through the Responses API (src/main/openai-text-runner.js), with fetch fixtures: no request reaches OpenAI.
@@ -17,6 +21,36 @@ const runner = (fetchImpl) => createOpenAiTextRunner({ getKey: () => KEY, fetchI
 const base = { schema, prompt: 'Question', model: 'gpt-5.6-terra', maxBudgetUsd: 1, profile, price };
 
 describe('OpenAI text runner', () => {
+  it('checkpoints the allowed spend before POST and clears the hold on definitive rejection', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'text-spend-'));
+    const file = path.join(dir, 'ai-spend.json');
+    let now = Date.parse('2026-10-17T10:00:00Z');
+    const options = { env: { STUDIO_DAILY_AI_BUDGET_USD: '1' }, file, now: () => now, log: () => {} };
+    const limits = createAiLimits(options);
+    const dispatch = (fetchImpl, overrides = {}) => limits.run((maxBudgetUsd, beforeDispatch) => runner(fetchImpl).run({ ...base, maxBudgetUsd, beforeDispatch, ...overrides }), { reserveUsd: 0.4, textDispatch: true });
+    try {
+      let reopened;
+      const rejected = fakeFetch(() => {
+        reopened = createAiLimits(options).status();
+        return json({}, { status: 429 });
+      });
+      await expect(dispatch(rejected.fetchImpl)).rejects.toMatchObject({ code: 'OPENAI_RATE_LIMITED', costUsd: 0 });
+      expect(reopened).toMatchObject({ spentTodayUsd: 0, unknownTodayUsd: 0.4, unknownTodayCalls: 1 });
+      expect(createAiLimits(options).status()).toMatchObject({ spentTodayUsd: 0, unknownTodayUsd: 0, unknownTodayCalls: 0 });
+
+      const never = vi.fn();
+      await expect(dispatch(never, { price: null })).rejects.toMatchObject({ code: 'AI_PRICE_UNKNOWN', costUsd: 0 });
+      expect(never).not.toHaveBeenCalled();
+      expect(createAiLimits(options).status().unknownTodayCalls).toBe(0);
+
+      const interrupted = vi.fn(async () => { throw new Error('connection lost after POST began'); });
+      await expect(dispatch(interrupted)).rejects.toMatchObject({ code: 'AI_NETWORK', costUsd: null });
+      expect(createAiLimits(options).status()).toMatchObject({ spentTodayUsd: 0, unknownTodayUsd: 0.4 });
+      now = Date.parse('2026-10-18T00:01:00Z');
+      expect(createAiLimits(options).status()).toMatchObject({ spentTodayUsd: 0, unknownTodayUsd: 0, unknownTodayCalls: 0 });
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('sends a strict schema with a supported reasoning level, streams the answer, and prices it from the table', async () => {
     const { fetchImpl, calls } = fakeFetch([sse(completed('{"answer":"Up","tip":null}'), { done: false, split: 9 })]);
     const deltas = [];

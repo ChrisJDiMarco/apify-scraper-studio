@@ -430,7 +430,13 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const narrowed = activeCount(filters) > 0;
   const allWaiting = waiting; const allApproved = approved;
   const shownWaiting = view.columns.potential || []; const shownApproved = view.columns.approved || [];
-  const production = view.columns.production || [];
+  const production = (view.columns.production || []).filter((card) => !card.needsAttention);
+  const stoppedReports = new Map();
+  for (const card of board.columns.production || []) {
+    if (!card.needsAttention) continue;
+    if (!stoppedReports.has(card.runId)) stoppedReports.set(card.runId, []);
+    stoppedReports.get(card.runId).push(card);
+  }
   const ready = view.columns.ready || [];
   const archived = view.columns.archived || [];
   // A long section shows its first trends, then "Show more".
@@ -484,11 +490,34 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
         newer run finds trends, so it's a status, not an alert read out on every visit. */}
     {stopped.map((scout) => <div className="simple-scouting attention" key={scout.runId} role="status"><TriangleAlert size={16} aria-hidden="true" /><span><strong>Research stopped · {scout.title}</strong><small>{scout.message || scout.error || 'It stopped before any trends were found.'}</small></span>{onRetry ? <button type="button" className="simple-skip" {...writeProps(viewer, busy)} onClick={() => onRetry(scout.runId)}>Try again</button> : <small className="simple-scouting-ask">Ask {askAdmin} to try it again.</small>}{onOpenClassic && <button type="button" className="simple-link" onClick={() => onOpenClassic('research', scout.runId ? { runId: scout.runId } : {})}>See why<ArrowRight size={14} aria-hidden="true" /></button>}</div>)}
 
+    {Array.from(stoppedReports, ([runId, cards]) => {
+      const run = researchRuns.find((entry) => entry.id === runId);
+      const running = ACTIVE.has(run?.status);
+      const restarted = run?.stopReason === 'restart' || /app stopped during this run/i.test(run?.message || '');
+      const reason = restarted && !running ? 'The app restarted while writing. Retrying resumes from saved work.'
+        : (run?.message || (typeof run?.error === 'string' ? run.error : run?.error?.message) || 'Some reports could not be finished.');
+      return <section className="simple-scouting simple-stopped-reports attention" key={runId} aria-label="Unfinished reports">
+        <TriangleAlert size={16} aria-hidden="true" />
+        <div><strong>{plural(cards.length, 'trend')} with unfinished reports{cards[0].programName ? ` · ${cards[0].programName}` : ''}</strong><p>{reason}</p>
+          <ul>{cards.map((card) => {
+            const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report');
+            return <li key={card.key}>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}
+              {report && <button type="button" className="simple-link" onClick={() => onOpenReport(report.id)}>Read saved report</button>}
+            </li>;
+          })}</ul>
+        </div>
+        <div className="simple-stopped-actions">
+          {onRetry && run && !running && <button type="button" className="simple-skip" {...writeProps(viewer, busy)} onClick={() => onRetry(runId)}>Retry unfinished outputs</button>}
+          {onOpenClassic && <button type="button" className="simple-link" onClick={() => onOpenClassic('research', { runId })}>Run details<ArrowRight size={14} aria-hidden="true" /></button>}
+        </div>
+      </section>;
+    })}
+
     {board.cards.length > 0 && <TrendsToolbar filters={filters} onChange={setFilters} choices={choices} shown={view.cards.length} total={board.cards.length} />}
     {narrowed && board.cards.length > 0 && !view.cards.length && <div className="simple-empty"><p>No trends match these filters.</p><button type="button" className="simple-quiet" onClick={() => setFilters({ sort: filters.sort })}>Clear filters</button></div>}
     {layout === 'list' && moveNote && <p className="trend-move-note" role="status"><span>{moveNote}</span><button type="button" aria-label="Dismiss" onClick={() => setMoveNote('')}><X size={14} aria-hidden="true" /></button></p>}
-    {layout === 'board' && !empty && <TrendKanban board={view} approved={allApproved} busy={busy} canDecide={canDecide} canWrite={canWrite} viewer={viewer} can={can} meta={meta} why={why} decided={decided} yes={yes} onDecide={onDecide} onWriteReports={onWriteReports} onArchive={onArchive} onOpenReport={onOpenReport} onOpenTrend={onOpenTrend} onOpenClassic={onOpenClassic} />}
-    {layout === 'list' && !empty && !narrowed && !allWaiting.length && !allApproved.length && !stopped.length && !board.scouting.some((scout) => ACTIVE.has(scout.status)) && <div className="simple-caught-up"><CircleCheck size={20} aria-hidden="true" /><span><strong>You’re all caught up</strong><small>Every trend has been decided. Find new ones whenever you like.</small></span></div>}
+    {layout === 'board' && !empty && <TrendKanban board={{ ...view, columns: { ...view.columns, production } }} approved={allApproved} busy={busy} canDecide={canDecide} canWrite={canWrite} viewer={viewer} can={can} meta={meta} why={why} decided={decided} yes={yes} onDecide={onDecide} onWriteReports={onWriteReports} onArchive={onArchive} onOpenReport={onOpenReport} onOpenTrend={onOpenTrend} onOpenClassic={onOpenClassic} />}
+    {layout === 'list' && !empty && !narrowed && !allWaiting.length && !allApproved.length && !stopped.length && !stoppedReports.size && !(board.columns.production || []).length && !board.scouting.some((scout) => ACTIVE.has(scout.status)) && <div className="simple-caught-up"><CircleCheck size={20} aria-hidden="true" /><span><strong>You’re all caught up</strong><small>Every trend has been decided. Find new ones whenever you like.</small></span></div>}
     {empty && <div className="simple-empty big"><TrendingUp size={30} aria-hidden="true" /><h2>No trends yet</h2><p>A research run reads the posts your program follows and brings every trend it finds here for a simple yes or skip. Nothing is written or spent on reports until you say yes.</p>{emptyAction}</div>}
 
     {layout === 'list' && shownWaiting.length > 0 && <section className="simple-section" aria-labelledby="simple-waiting" data-spot="trends.waiting">
@@ -514,10 +543,10 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
 
     {layout === 'list' && production.length > 0 && <section className="simple-section" aria-labelledby="simple-writing" data-spot="trends.writing">
       <h2 id="simple-writing">Being written</h2>
-      <ul className="simple-live">{cut('production', production, 12).map((card) => { const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report') || card.reportAssets?.[0]; return <li key={card.key} className={card.needsAttention ? 'attention' : ''} data-spot="trends.ready-card" data-spot-item={card.name}>{card.needsAttention ? <X size={16} aria-hidden="true" /> : <LoaderCircle className="spin" size={16} aria-hidden="true" />}<span><strong>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</strong><small>{[showProgram ? card.programName : '', card.activity || 'Writing'].filter(Boolean).join(' · ')}</small></span>
+      <ul className="simple-live">{cut('production', production, 12).map((card) => { const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report') || card.reportAssets?.[0]; return <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><LoaderCircle className="spin" size={16} aria-hidden="true" /><span><strong>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</strong><small>{[showProgram ? card.programName : '', card.activity || 'Writing'].filter(Boolean).join(' · ')}</small></span>
         {/* Reports already written (channel assets are what's being made) open here, as Ready's do. */}
         {report && <button type="button" className="simple-link" aria-label={`${card.name}: read the report`} onClick={() => onOpenReport(report.id)}>Read<ArrowRight size={14} aria-hidden="true" /></button>}
-        {card.needsAttention && onOpenClassic && <button type="button" className="simple-link" onClick={() => onOpenClassic('research', card.runId ? { runId: card.runId } : {})}>See why<ArrowRight size={14} aria-hidden="true" /></button>}</li>; })}</ul>
+      </li>; })}</ul>
       {more('production', production, 12)}
     </section>}
 

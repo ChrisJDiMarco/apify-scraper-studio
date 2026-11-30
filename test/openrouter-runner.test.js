@@ -77,7 +77,7 @@ describe('OpenRouter runner', () => {
     for (const [status, code, message] of cases) {
       const { fetchImpl } = fakeFetch([json({ error: { message: `upstream said ${KEY}` } }, { status })]);
       const error = await runner(fetchImpl).run(base).catch((failure) => failure);
-      expect(error, String(status)).toMatchObject({ code, costUsd: 0 });
+      expect(error, String(status)).toMatchObject({ code, costUsd: status >= 500 ? null : 0 });
       expect(error.message).toMatch(message); expect(error.message).not.toContain(KEY);
     }
     const limited = fakeFetch([json({}, { status: 429, headers: { 'retry-after': '1' } }), json({}, { status: 429 }), json({}, { status: 429 })]);

@@ -46,6 +46,7 @@ function createWorkflowStore({ file, writeJson = defaultWriteJson } = {}) {
 
   return {
     read: () => copy(data),
+    hasRunningRuns: () => data.runs.some(run => run.status === 'running'),
     // mutator(draft) changes a copy and may return a value; the copy is written whole, then becomes the store. A mutator
     // that throws changes nothing.
     change(mutator) {

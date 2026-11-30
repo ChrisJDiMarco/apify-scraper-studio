@@ -43,7 +43,7 @@ describe('Ask AI reads its own saved prompt', () => {
     const admin = parts({ context: { layout: 'simple', role: 'admin' }, role: 'admin', promptAccess: { ...EDITOR, admin: true } });
     expect(admin).toContain('the Studio group (Prompts, Analytics, People & access and Settings) for admins');
     expect(admin).toContain('Home, Research programs, Trends, Assets and Calendar, with New, Search and Ask AI at the top');
-    expect(admin).toContain('Home opens the Inbox from Recent, Research data, Run history and Automations');
+    expect(admin).toContain('Home opens the Inbox from Recent, the Evidence library, Run history and Automations');
     expect(admin).toContain('home.research-data (main pages only)');
     expect(admin).not.toContain('nav.data-tools');
     const editor = parts({ context: { layout: 'simple', role: 'editor' }, role: 'editor', promptAccess: VIEWER });

@@ -121,7 +121,7 @@ export function ProgramsPanel({ state = {}, viewer: viewerIn, api = {}, busy = f
             <dd className="hp-sub">{row.schedule.recurring ? [row.schedule.enabled ? 'Schedule on' : 'Paused', row.schedule.next ? `Next: ${row.schedule.next}` : ''].filter(Boolean).join(' · ') : 'Runs when you press Run now'}</dd></div>
           <div className="hp-fact"><dt><History size={13} aria-hidden="true" />Last run</dt>
             <dd className="hp-value">{row.lastRun ? <><span className={`hp-dot tone-${RUN_TONE[row.lastRun.status] || 'muted'}`} aria-hidden="true" />{day(row.lastRun.at)} · {readable(row.lastRun.status)}</> : 'No runs yet'}</dd>
-            {seeCosts && row.lastRun && (codex || row.lastRun.costUsd !== null) && <dd className="hp-sub">{codex ? 'AI spend isn’t reported on Codex' : `Cost ${money(row.lastRun.costUsd)}`}</dd>}</div>
+            {seeCosts && row.lastRun && <dd className="hp-sub">{row.lastRun.costLines.map(([label, value]) => `${label} ${value}`).join(' · ')}</dd>}</div>
           <div className="hp-fact"><dt><Users size={13} aria-hidden="true" />Sources</dt>
             <dd className="hp-value">{row.sources.total ? `${number(row.sources.total)} followed` : 'None yet'}</dd>
             <dd className="hp-sub"><ul className="hp-chips" aria-label={`Sources for ${row.name}`}>

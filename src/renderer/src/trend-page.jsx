@@ -1,3 +1,4 @@
+import { moveTab } from './tab-keys.js';
 // A trend's one page: what it is, where it stands and its one next step in the header, then tabs for the overview, the
 // trends report, the editorial toolkit and the channel assets made from them. The page is laid out here; the documents
 // and the assets are the same reader (simple-reports.jsx) and folder view (simple-assets.jsx) as before, embedded, so
@@ -55,17 +56,6 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
   const editorial = card.editorial;
   const editorialLabel = editorial && { watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development', review: 'Needs editorial review' }[editorial.kind];
   const otherRuns = list(runs).filter((row) => row.runId !== card.runId);
-  function moveTab(event) {
-    if (!['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-    const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]:not(:disabled)')];
-    const index = tabs.indexOf(event.target);
-    if (index < 0) return;
-    const step = event.key === 'ArrowLeft' ? -1 : 1;
-    const choice = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + step + tabs.length) % tabs.length];
-    event.preventDefault();
-    choice.focus();
-    choice.click();
-  }
   return <div className="simple-page trend-page" data-stage={stage?.id}>
     <header className="trend-page-head">
       <div className="trend-page-top">
@@ -108,8 +98,9 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
       {shown === 'overview' && <div className="trend-overview">
         <div className="trend-overview-main">
           {card.description && <p className="trend-overview-summary">{card.description}</p>}
-          {card.breakingNews && <section aria-label="Breaking news">
-            <h2>Breaking news</h2><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p>
+          {card.reportSkipped && <p>No report was generated for this trend.</p>}
+          {card.breakingNews && <section aria-label="Possible breaking news">
+            <h2>Possible breaking news</h2><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p>
             {list(card.breakingNews.sources).map((source, index) => /^https:\/\//i.test(source.url || '') && <p key={source.url}>
               <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{PLATFORM[source.platform] || 'Source'} {index + 1}</a>
             </p>)}

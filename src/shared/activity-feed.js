@@ -97,7 +97,7 @@ export function activitySummary(entries, now = Date.now()) {
     review: list(entries).filter((entry) => entry.state === 'review').length,
     attention: recent.filter((entry) => entry.state === 'attention').length,
     doneThisWeek: recent.filter((entry) => entry.state === 'done').length,
-    spendThisWeek: recent.reduce((sum, entry) => sum + (Number(entry.costUsd) || 0), 0),
+    spendThisWeek: recent.reduce((sum, entry) => sum + (Number(entry.kind === 'research' ? (entry.raw?.ownCostUsd ?? entry.costUsd) : entry.kind === 'content' ? entry.costUsd : 0) || 0), 0),
     rowsThisWeek: recent.reduce((sum, entry) => sum + (entry.kind === 'collection' ? Number(entry.itemCount) || 0 : 0), 0),
   };
 }

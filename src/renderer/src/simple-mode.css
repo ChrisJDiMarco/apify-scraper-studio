@@ -749,3 +749,10 @@
 @media (max-width: 700px) { .setup-nav { flex-direction: column; align-items: flex-start; gap: 8px; } .setup-nav-items { max-width: 100%; } }
 .channel-table-note { margin: -14px 0 0; font-size: 14.5px; color: var(--s-muted); }
 .channel-table-none { color: #8f2a1c; font-weight: 600; }
+
+.simple-stopped-reports { align-items: flex-start; flex-wrap: wrap; }
+.simple-stopped-reports > div:first-of-type { flex: 1 1 230px; min-width: 0; }
+.simple-stopped-reports p, .simple-stopped-reports ul { margin: 5px 0 0; font-size: 13px; }
+.simple-stopped-reports p { color: var(--s-muted); }
+.simple-stopped-reports ul { padding-inline-start: 20px; }
+.simple-stopped-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

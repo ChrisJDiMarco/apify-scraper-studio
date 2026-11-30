@@ -59,7 +59,7 @@ One left sidebar serves everyone. There is no Simple or Advanced layout any more
 - **New** (⌥⌘N), **Search…** (⌘K) and **Ask AI** (⌘J). **New** lists what you can start: **Find new trends** (with a list of programs when there are several), **Quick scan**, **Channel assets**, **Create content** and **Picture**; admins also get **Research program** (the guided setup), **Person** and **Workspace** below a line. Paid work still shows its estimate before it starts. **Quick scan** and **Picture** open Ask AI with the first words typed; **Channel assets** opens its dialog over the page you're on; **Create content** opens Create content; **Person** opens the invite dialog. **Ask AI** opens the Ask AI page; while a specialist tool is open it opens the Ask AI drawer beside that page instead (press it again to close the drawer).
 - **Home**, which carries the Inbox's unread count; the Inbox opens from **Recent** on Home or from Search. A role without Home has **Inbox** here instead.
 - **Pipeline**, in the order work happens: **Research programs** (admins, or a role with **Manage research programs**), **Trends**, **Assets** and **Calendar**.
-- **Workbench** opens **Research data**, **Sheets**, **Automations**, and **Run history** when your role has access.
+- **Workbench** opens **Evidence library**, **Sheets**, **Automations**, and **Run history** when your role has access.
 - **Studio setup**: one row for everything that configures the studio, opening the section you used last: **Brand knowledge** (roles that can edit it; admins by default), **Prompts** and **Channels** (admins and editors by default), **Analytics**, **People & access** and **Settings** (admins, ⌘,). You see only your role's sections; with one section the sidebar shows that page's name instead. An amber dot means Apify isn't connected.
 - **The footer**: **N running** while research, quick scans, channel assets or other jobs run (it opens **Working now**, each with **Open** and **Stop**); and your account (your name and role, and the app version). The account menu has **View as** (admins), **My channels…**, **Keyboard shortcuts** and, in the browser studio, **Sign out**.
 
@@ -705,7 +705,7 @@ Drafts use the workspace's brand knowledge and approved products as they were at
 
 ## Brand knowledge
 
-**Brand knowledge** is a section of **Studio setup**. It has two tabs: **Workspace knowledge** and **Research brand profiles** (profiles used by the Research data tools).
+**Brand knowledge** is a section of **Studio setup**. It has two tabs: **Workspace knowledge** and **Research brand profiles** (profiles used by the Evidence library and related data tools).
 
 **Workspace knowledge**:
 
@@ -722,19 +722,19 @@ Drafts use the workspace's brand knowledge and approved products as they were at
 
 ## Data tools
 
-Open **Home → Research data** to work with saved collections outside research programs. A role needs **Use data tools** to see it.
+Open **Workbench → Evidence library** or the link on Home. **Explorer** groups saved collections under **From research programs** and **Standalone collections**. A role needs **Use data tools** to see the library and **See research and evidence** to open program collections. Open the source run from a program collection. **Use in a research run** preselects the collection for review before starting.
 
-- **Collect data**
+- **Collect one-off data**
   - **Search platforms**: a quick topic or account search across Reddit, X and LinkedIn in three tabs: **Search brief**, **Sources & filters** and **Review & run**. **Results per source** defaults to 10 (maximum 50; Reddit needs at least 10). **Apify budget per source (USD)** defaults to $0.25. Click **Search selected sources**.
   - **Scrapers**: save and run your own Apify Actor or saved-task recipes. Each run has an Apify budget and timeout (by default $5 and 15 minutes, shown on the scraper); a run stopped at its limit keeps its rows, marked as stopped early. **Test a small sample** is capped at $1 and 3 minutes, shows as "<name> (test)" under **N running**, and can be stopped there.
   - **Import research**: bring in CSV, JSON or JSONL with column mapping.
 - **Create**
-  - **Report presets** are available in a dataset’s **Reports** tab, including **Competitor positioning** and **Voice of customer**. Previously generated briefs stay with their datasets.
+  - **Report presets** are available in **Dataset reports**, including **Competitor positioning** and **Voice of customer**. Previously generated briefs stay with their datasets.
 - **Data** (with **Sheets**; see [Sheets](#sheets))
-  - **Datasets**: browse collections with the **Explorer**, **Signals**, **Conversations**, **Topics** and **Coverage** tabs. Export CSV or JSONL.
+  - Browse collections in **Explorer**, **Signals**, **Conversations**, **Topics** and **Coverage**. Export standalone collections as CSV or JSONL. For a program workbook, open its research run and choose **Open in Sheets**.
   - **Dataset reports** (formerly AI reports): reports the AI writes from one dataset, with a review and approval panel and exports. These are not the trends reports from research.
   - **Compare snapshots**: compare two collections of the same sources over time.
-  - **Ask your datasets** (formerly Chat with findings): ask questions across up to eight datasets, with checked citations. Posts collected by research programs aren't datasets yet, so the page points you to Ask AI, which can search them.
+  - **Ask your datasets** (formerly Chat with findings): ask questions across up to eight datasets, with checked citations. Ask AI can search the posts collected by research programs.
 - **Activity**: a timeline of collections, research (quick scans included), content and AI work. It shows **Running now**, **Waiting on you**, **Needs attention** and **AI spend this week**. Select an entry for details, actions and **Technical details**.
 
 
@@ -1008,7 +1008,7 @@ Ask AI first. Then send the team: what you did and expected; a screenshot of the
 - **Theme repository / tracked themes**: themes this workspace has seen across runs, used for matching and velocity.
 - **Trends report**: the comprehensive evidence report per trend (the evidence-report deliverable).
 - **Velocity**: how many runs detected a theme: NEW, EMERGING (Seen twice), ACCELERATING (3+).
-- **Research data**: the Home entry for dataset collection and analysis.
+- **Evidence library**: the Home and Workbench entry for program evidence and standalone collections.
 - **Workspace**: a separate set of knowledge, programs, runs and assets.
 - **Zone**: a taxonomy category's saturation (OPEN, MODERATE, SATURATED).
 
@@ -1022,7 +1022,7 @@ Ask AI first. Then send the team: what you did and expected; a screenshot of the
 - **Prompts change only their editable parts.** The structure, the data sections and the answer format stay fixed, and the studio's checks on every answer apply whatever a prompt says. Prompt changes aren't part of setup files yet.
 - **Quick scans** stop after finding trends: they never go through review, tagging or reports, and one runs at a time per workspace.
 - **Collection is a sample**, not the whole platform. Spending caps, time limits, private accounts and the per-author cap all reduce coverage. Counts and momentum describe your sample, not market prevalence.
-- **Research collections don't appear in Datasets or Ask your datasets.** Use Sheets, or ask Ask AI.
+- **Program evidence** appears in the Evidence library. For questions about program evidence, use Ask AI.
 - **The app doesn't track blog coverage on its own.** Priority scoring uses the taxonomy you import.
 - **Images need your own OpenAI key.** Windows is not yet tested.
 

@@ -46,6 +46,22 @@ function dataRows() {
 }
 
 describe('dataset browsing regressions', () => {
+  it('shows program and standalone collections together and opens the matching program when reusing its evidence', () => {
+    const props = datasetProps(3);
+    Object.assign(props.state.datasets[0], { programId: 'p-one', researchRunId: 'r-one' });
+    props.state.datasets.push({ id: 'dataset-b', name: 'One-off search', platform: 'x', itemCount: 2 });
+    const onUseDataset = vi.fn(); const onOpenRun = vi.fn();
+    render(<DatasetsView {...props} programs={[{ id: 'p-one', name: 'Market' }, { id: 'p-two', name: 'Other' }]} onUseDataset={onUseDataset} onOpenRun={onOpenRun} />);
+    expect(screen.getByRole('heading', { name: 'From research programs' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Standalone collections' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /One-off search/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open research run' }));
+    expect(onOpenRun).toHaveBeenCalledWith('r-one');
+    fireEvent.click(screen.getByRole('button', { name: /Use in a research run/ }));
+    expect(onUseDataset).toHaveBeenCalledWith('p-one', 'dataset-a');
+    expect(props.onAnalyze).not.toHaveBeenCalled();
+  });
+
   it.each([91, 100, 180, 181])('visits %i rows once across non-overlapping pages', (count) => {
     render(<DatasetsView {...datasetProps(count)} />);
     const visited = [];
@@ -193,7 +209,7 @@ describe('report first-run guidance', () => {
   it('takes users with no datasets to the scraper workspace', () => {
     const onNavigate = vi.fn();
     render(<ReportsView state={{ datasets: [], analyses: [] }} onNavigate={onNavigate} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start a scraper' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collect one-off data' }));
     expect(onNavigate).toHaveBeenCalledWith('automation');
     expect(screen.queryByRole('button', { name: 'Generate report' })).not.toBeInTheDocument();
   });

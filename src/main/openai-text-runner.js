@@ -27,18 +27,21 @@ function createOpenAiTextRunner({ getKey, fetchImpl = globalThis.fetch, clock = 
     if (status === 403) return runnerError(`The OpenAI key can’t use ${model}${detail ? ` (${detail})` : ''}.`, 'OPENAI_AUTH', { costUsd: 0, status });
     if (status === 404) return runnerError(`This OpenAI key can’t use ${model}. Choose another model, or use a key with access to it.`, 'OPENAI_MODEL_UNAVAILABLE', { costUsd: 0, status });
     if (status === 429) return runnerError('The OpenAI rate limit or quota for this key was reached. Wait a minute, or check the account’s billing.', 'OPENAI_RATE_LIMITED', { costUsd: 0, status });
+    if (status === 408) return runnerError('OpenAI did not confirm the outcome before the request timed out.', 'TIMEOUT', { costUsd: null, status });
     if (status >= 400 && status < 500) return runnerError(`OpenAI rejected this request: ${detail || status}`, 'OPENAI_BAD_REQUEST', { costUsd: 0, status, detail });
-    return runnerError(`OpenAI had an error (${status}). Retry in a few minutes.`, 'OPENAI_ERROR', { costUsd: 0, status });
+    return runnerError(`OpenAI had an error (${status}). Retry in a few minutes.`, 'OPENAI_ERROR', { costUsd: null, status });
   }
   // List-price cost from usage: cached input at the cached rate when known (else the full input rate, the upper bound).
   function costOf(usage, price) {
     if (!isObject(usage)) return null;
-    const input = Number(usage.input_tokens) || 0; const cached = Number(usage.input_tokens_details?.cached_tokens) || 0; const output = Number(usage.output_tokens) || 0;
+    const { input_tokens: input, output_tokens: output } = usage;
+    const cached = usage.input_tokens_details?.cached_tokens ?? 0;
+    if (![input, cached, output].every((value) => Number.isFinite(value) && value >= 0) || cached > input) return null;
     const cachedRate = Number.isFinite(price.cacheReadUsdPerMTok) ? price.cacheReadUsdPerMTok : price.inputUsdPerMTok;
     return Math.round(((input - cached) * price.inputUsdPerMTok + cached * cachedRate + output * price.outputUsdPerMTok)) / 1e6;
   }
 
-  async function run({ schema, prompt, cachePrefix = '', model, effort = '', maxBudgetUsd = 1, timeoutMs, signal, onDelta, profile = {}, price = null } = {}) {
+  async function run({ schema, prompt, cachePrefix = '', model, effort = '', maxBudgetUsd = 1, timeoutMs, signal, onDelta, profile = {}, price = null, beforeDispatch } = {}) {
     if (typeof model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,80}$/.test(model)) throw runnerError('Choose an OpenAI model ID.', 'AI_BAD_INPUT', { costUsd: 0 });
     if (!isObject(schema)) throw runnerError('A structured answer needs a JSON schema object.', 'AI_BAD_INPUT', { costUsd: 0 });
     if (typeof prompt !== 'string' || !prompt.trim()) throw runnerError('The AI input is empty.', 'AI_BAD_INPUT', { costUsd: 0 });
@@ -68,9 +71,12 @@ function createOpenAiTextRunner({ getKey, fetchImpl = globalThis.fetch, clock = 
       if (signal?.aborted) controller.abort(); else signal?.addEventListener?.('abort', cancel, { once: true });
       let started = false; let text = ''; let final = null; let failure = null;
       try {
+        if (controller.signal.aborted) throw runnerError('Job cancelled.', 'CANCELLED', { costUsd: 0 });
+        const payload = JSON.stringify(body(inPrompt));
+        beforeDispatch?.();
         let response;
-        try { response = await fetchImpl(`${OPENAI_API}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body(inPrompt)), redirect: 'error', signal: controller.signal }); }
-        catch (_) { if (timedOut) throw runnerError(`OpenAI timed out after ${Math.round(limitMs / 1000)} seconds.`, 'TIMEOUT', { costUsd: 0 }); if (signal?.aborted) throw runnerError('Job cancelled.', 'CANCELLED', { costUsd: 0 }); throw runnerError('Could not reach OpenAI. Check the internet connection, then retry.', 'AI_NETWORK', { costUsd: 0 }); }
+        try { response = await fetchImpl(`${OPENAI_API}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: payload, redirect: 'error', signal: controller.signal }); }
+        catch (_) { if (timedOut) throw runnerError(`OpenAI timed out after ${Math.round(limitMs / 1000)} seconds.`, 'TIMEOUT', { costUsd: null }); if (signal?.aborted) throw runnerError('Job cancelled.', 'CANCELLED', { costUsd: null }); throw runnerError('Could not reach OpenAI. Check the internet connection, then retry.', 'AI_NETWORK', { costUsd: null }); }
         if (!response.ok) { let parsed = null; try { parsed = JSON.parse(await response.text()); } catch (_) { parsed = null; } throw statusError(response.status, parsed, model); }
         started = true;
         await readSse(response, ({ data }) => {

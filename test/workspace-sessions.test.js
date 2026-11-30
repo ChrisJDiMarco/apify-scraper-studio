@@ -24,6 +24,7 @@ function harness() {
       if (method === 'state') return access.project({ contentStudio: workspace.publicState() }, viewer);
       return workspace.withWorkspace(viewer.workspaceId, () => {
         if (method === 'saveMember') return team.saveMember(input, identity);
+        if (method === 'setViewPrefs') return team.setPrefs(identity.id, input);
         if (method === 'saveWorkspaceMembership') return team.assignWorkspaceMember(input, identity);
         return workspace[method](input);
       });
@@ -82,6 +83,15 @@ describe('workspace sessions and access', () => {
     expect(h.workspace.withWorkspace('general', () => h.workspace.exportSetup()).workspace.knowledge.name).not.toBe('Adobe Firefly');
     const semrush = h.workspace.withWorkspace('semrush', () => h.workspace.exportSetup());
     expect(() => h.workspace.withWorkspace(adobe.id, () => h.workspace.previewSetup({ bundle: semrush }))).toThrow(/Switch to a .*workspace/);
+  });
+
+  it('keeps a channel owner’s completed tour when they open a new browser session', () => {
+    const h = harness(); const session = { workspaceId: 'semrush' };
+    const member = h.rpc(owner, session, 'saveMember', { name: 'Sam', email: 'sam@example.com', role: 'channel', channelId: 'blog' });
+    const identity = h.team.identityFor(h.team.globalMemberById(member.id));
+    const workspaceTours = { 'semrush:channel': '2026-11-30T12:00:00.000Z' };
+    h.rpc(identity, { ...session }, 'setViewPrefs', { workspaceTours });
+    expect(h.rpc(identity, { ...session }, 'state').viewer.prefs.workspaceTours).toEqual(workspaceTours);
   });
 
   it('merges tour completion by workspace and role without dropping another tour', () => {

@@ -45,7 +45,7 @@ const UPLOAD_METHODS = Object.freeze(['importStudioSource', 'importWorkbook', 'p
 const osName = () => { try { return os.userInfo().username || 'You'; } catch (_) { return 'You'; } };
 
 // notes: report-notes.js (optional), for each person's mentions and replies in their projected state.
-function createAccess({ teamStore, roles: policy = roles, workspace, web = false, localName = '', currentCall = () => null, notes = null } = {}) {
+function createAccess({ teamStore, roles: policy = roles, workspace, web = false, localName = '', currentCall = () => null, notes = null, workflowState = null } = {}) {
   if (!teamStore || !workspace) throw new Error('The access gate needs the team store and the content workspace.');
   const IDENTITY = new Set(policy.IDENTITY_METHODS); const READS = new Set(policy.READ_METHODS);
   // The Mac app has one person, always an admin; View as lives in this process's memory and ends when the app quits.
@@ -146,11 +146,14 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
   }
   // Research programs (program-scope.js): someone invited to some programs only can't open, run or change another
   // program's run, report, file, trend or the program itself, by any method. Admins see every program.
-  function programIndex() { try { return programScope.indexStudio(workspace.trendSource()); } catch (_) { return null; } }
+  function programIndex(viewer) {
+    const read = () => programScope.indexStudio(workspace.trendSource());
+    try { return viewer?.workspaceId && workspace.withWorkspace ? workspace.withWorkspace(viewer.workspaceId, read) : read(); } catch (_) { return null; }
+  }
   function programGate(method, payload, viewer) {
     const scope = baseOf(viewer) === 'admin' ? null : programScope.scopeOf(viewer);
     if (!scope || IDENTITY.has(method)) return;
-    const index = programIndex();
+    const index = programIndex(viewer);
     if (index && programScope.outOfScope(index, payload, scope)) throw deny(policy.refusal('outOfProgram'), viewer, method);
   }
 
@@ -227,7 +230,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     // Their own channel only; link, note and planned date left out keep the saved ones.
     setTrendAdoption: { channel: (payload, viewer) => ({ themeId: text(payload.themeId), channelId: viewer.channelId, status: payload.status, ...(payload.link !== undefined ? { link: payload.link } : {}), ...(payload.note !== undefined ? { note: payload.note } : {}), ...(payload.plannedFor !== undefined ? { plannedFor: payload.plannedFor } : {}) }) },
     // A channel owner's layout is always Simple and their channel is fixed, so My channels doesn't apply to them.
-    setViewPrefs: { channel: (payload) => ({ ...(payload.uiMode !== undefined ? { uiMode: 'simple' } : {}), ...Object.fromEntries(['welcomedAt', 'inboxSeenAt', 'navRail'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },
+    setViewPrefs: { channel: (payload) => ({ ...(payload.uiMode !== undefined ? { uiMode: 'simple' } : {}), ...Object.fromEntries(['welcomedAt', 'inboxSeenAt', 'navRail', 'workspaceTours'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },
     // The report editor and notes: their own channel's assets and the trend briefs (what readStudioAsset allows), and
     // never an edit (pushReportDocUpdate and restoreReportVersion aren't channel-safe). Whose note may be changed is
     // checked by report-notes.js.
@@ -325,7 +328,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     const base = baseOf(viewer);
     // Lists that span programs (workbooks, trend history, search) leave out the programs this person wasn't invited to.
     const scope = base === 'admin' || IDENTITY.has(method) ? null : programScope.scopeOf(viewer);
-    if (scope) { const index = programIndex(); if (index) result = programScope.scopeResult(result, index, scope); }
+    if (scope) { const index = programIndex(viewer); if (index) result = programScope.scopeResult(result, index, scope); }
     const project = base === 'channel' ? RESULTS[method] : null;
     if (project) return project(result, viewer);
     // A role without See costs never receives money, from a call's answer either. Identity methods answer with the
@@ -404,7 +407,9 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
         const allowed = new Set(list(viewer.workspaces).map((entry) => entry.id));
         scopedBase = { ...base, contentStudio: { ...base.contentStudio, workspaces: list(base.contentStudio?.workspaces).filter((entry) => allowed.has(entry.id)).map((entry) => entry.id === viewer.workspaceId ? entry : { id: entry.id, name: entry.name, editionId: entry.editionId }) } };
       }
-      const result = policy.projectState(scopedBase, viewer, { adoptions: teamStore.adoptionsFor(workspaceId), admins: teamStore.admins(), memberCount: teamStore.listMembers().length, editionId: workspace.workspaceById(workspaceId)?.editionId || edition(), noteInbox });
+      const programIds = programScope.scopeOf(viewer);
+      const scopedWorkflows = programIds && mayCall(viewer, 'readWorkflowRun', baseOf(viewer)) && workflowState ? workflowState(base.contentStudio, programIds) : null;
+      const result = policy.projectState(scopedBase, viewer, { adoptions: teamStore.adoptionsFor(workspaceId), admins: teamStore.admins(), memberCount: teamStore.listMembers().length, editionId: workspace.workspaceById(workspaceId)?.editionId || edition(), noteInbox, scopedWorkflows });
       if (viewer.workspaceId !== undefined && result.contentStudio && viewer.role) {
         if (baseOf(viewer) === 'channel') result.contentStudio.workspaces = list(viewer.workspaces);
       }
@@ -436,12 +441,16 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
   // Whether a workflow's owner, by identity id, may still call a method (checked before every step a workflow runs). The
   // Mac's one person ('local') and the web's admin password ('owner') are admins; a removed or disabled member, or one
   // whose role lost the capability, may not.
-  function canIdentityCall(identityId, method) {
+  function canIdentityCall(identityId, method, { workspaceId, programs = [] } = {}) {
     const id = text(identityId);
     if (id === 'local' || id === 'owner') return true;
-    const member = typeof teamStore.memberById === 'function' ? teamStore.memberById(id) : null;
+    const member = teamStore.workspaceScoped ? teamStore.globalMemberById(id) : teamStore.memberById?.(id);
     const identity = member && typeof teamStore.identityFor === 'function' ? teamStore.identityFor(member, 'workflow') : null;
-    return allows(identity, method);
+    if (!identity?.role || identity.disabled) return false;
+    const viewer = viewerFor(identity, workspaceId ? { workspaceId } : null);
+    if (workspaceId && viewer.workspaceId !== undefined && viewer.workspaceId !== workspaceId) return false;
+    const scope = programScope.scopeOf(viewer);
+    return mayCall(viewer, method, baseOf(viewer)) && (!scope || programs.every((programId) => scope.has(programId)));
   }
 
   return { identityForCall, sessionForCall, viewerFor, currentViewer, selectWorkspace, actorForCall, check, after, projectResult, rewriteError, project, canUpload, effectiveFor, viewKeyFor, allows, canIdentityCall, policy: policyNow };

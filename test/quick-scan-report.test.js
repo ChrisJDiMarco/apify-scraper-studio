@@ -24,9 +24,10 @@ function harness({ runAI, onRunEvent, count = 30, aiUsd, costOf = () => 0.01, ro
   const calls = [];
   const ai = async (request) => { calls.push(request); const output = runAI ? await runAI(request, calls) : researchOutput(request); return { output, receipt: { costUsd: costOf(request), provider: 'fixture', requestedModel: request.model || '' } }; };
   const collect = vi.fn(async () => ({ items: rows(count), receipt: { warnings: [] }, datasetIds: [] }));
-  const api = createContentWorkspace({ root, runAI: ai, collect, clock: () => NOW, actor: () => ({ id: 'member-editor', name: 'Editor One' }), onRunEvent, getDatasets: () => [], readDataset: async () => ({ items: [] }), ...(routing ? { routing } : {}) });
+  const deps = { root, runAI: ai, collect, clock: () => NOW, actor: () => ({ id: 'member-editor', name: 'Editor One' }), onRunEvent, getDatasets: () => [], readDataset: async () => ({ items: [] }), ...(routing ? { routing } : {}) };
+  const api = createContentWorkspace(deps);
   api.saveResearchProgram({ ...program, ...(aiUsd ? { budgets: { ...program.budgets, aiUsd } } : {}) });
-  return { api, calls, root, collect };
+  return { api, calls, root, collect, deps };
 }
 const scanPayload = (extra = {}) => ({ programId: program.id, scan: { topic: 'reporting', depth: 'standard', platforms: ['x'], lookbackHours: 6, ...extra } });
 async function startScan(h, { scan = {}, ask = { conversationId: CONVERSATION, messageId: MESSAGE, actionIndex: 0 } } = {}) {
@@ -162,6 +163,41 @@ describe('quick scan trends report', () => {
     await h.api.waitForIdle();
     expect(h.api.readStudioRun({ runId: run.id }).scanReport).toMatchObject({ status: 'succeeded', attempts: 1 });
     expect(events.map((event) => event.key)).toEqual(['scan-report-failed:budget', 'scan-report-ready']);
+  });
+
+  it('releases the scan’s unused report allowance at startup and accounts only for attempts funded by the scan', async () => {
+    let failing = true; let recovered; let duringRetry;
+    const h = harness({ runAI: (request) => {
+      if (stageOf(request) === 'scan-report' && failing) {
+        if (recovered) duringRetry = recovered.readStudioRun({ runId: started.id }).scanReport;
+        throw Object.assign(new Error('Report provider down'), { costUsd: .1 });
+      }
+      return researchOutput(request);
+    } });
+    const { started } = await startScan(h);
+    const statePath = path.join(h.root, 'state.json');
+    const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const scan = state.researchRuns[0]; const child = state.contentRuns.find(row => row.id === scan.scanReport.runId);
+    Object.assign(scan, { status: 'running', stage: 'scan-report', maxBudgetUsd: 5, reservedUsd: 5 });
+    Object.assign(scan.scanReport, { status: 'running', budgetAttempt: { beforeUsd: .15, allocationUsd: 4 } });
+    Object.assign(child, { status: 'running', maxBudgetUsd: 4.15, reservedUsd: .45 });
+    child.jobs[0].status = 'running';
+    fs.writeFileSync(statePath, JSON.stringify(state));
+
+    h.calls.length = 0;
+    recovered = createContentWorkspace(h.deps); recovered.recoverInterrupted(); recovered.recoverInterrupted();
+    expect(h.calls).toHaveLength(0);
+    expect(recovered.readStudioRun({ runId: scan.id })).toMatchObject({ stopReason: 'restart', reservedUsd: 1.3, scanReport: { status: 'failed', reason: 'restart' } });
+    recovered.retryStudioRun({ runId: scan.id }); await recovered.waitForIdle();
+    expect(duringRetry).toMatchObject({ status: 'running' });
+    expect(duringRetry.budgetAttempt).toBeUndefined();
+    expect(recovered.readStudioRun({ runId: scan.id })).toMatchObject({ status: 'succeeded', reservedUsd: 1.4, scanReport: { status: 'failed' } });
+
+    failing = false;
+    recovered.retryStudioRun({ runId: child.id }); await recovered.waitForIdle();
+    expect(recovered.readStudioRun({ runId: scan.id })).toMatchObject({ reservedUsd: 1.4, scanReport: { status: 'succeeded' } });
+    expect(h.calls.map(stageOf)).toEqual(['scan-report', 'scan-report']);
+    expect(h.collect).toHaveBeenCalledTimes(1);
   });
 
   it('stops the report with the scan', async () => {

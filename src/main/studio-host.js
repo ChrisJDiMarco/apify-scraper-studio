@@ -196,7 +196,7 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
     const queue = [...items]; const runners = Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, async () => { while (queue.length) await worker(queue.shift()); });
     await Promise.all(runners);
   }
-  async function collect({ program, runId, workspaceId, isCancelled = () => false, onProgress = () => {} }) {
+  async function collect({ program, runId, workspaceId, isCancelled = () => false, isInterrupted = () => false, onProgress = () => {} }) {
     safeId(runId, 'research run'); safeId(workspaceId, 'workspace');
     if (activeCollections.has(runId)) throw new Error('This collection is already active.');
     const { buildCollectionPlan } = require('../shared/research-collection'); const plan = buildCollectionPlan(program);
@@ -220,6 +220,8 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
       };
       const client = () => new Client({ token: getApifyToken(), maxRetries: 0 });
       async function runJob(job) {
+        // During a restart leave provider IDs and collection results attached to this run for a manual retry.
+        if (isInterrupted()) throw new Error('The studio is restarting.');
         if (isCancelled()) throw new Error('Collection cancelled.');
         const saved = checkpoint.jobs.find(entry => entry.id === job.id);
         if (!saved) throw new Error('The saved collection checkpoint is incomplete. Review the run before collecting again.');

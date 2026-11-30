@@ -88,18 +88,22 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
       const card = { ...baseCard(run, theme, programName), decision: 'approved', canDecide: false };
       const entry = list(run.reportRunIds).find((row) => row.themeId === theme.id);
       const report = entry && contentById.get(entry.runId);
+      const reportAssets = report ? list(assetsByRun.get(report.id)).filter((asset) => REPORT_DELIVERABLES.has(asset.deliverableId)) : [];
+      const savedReports = reportAssets.map(({ id, title, deliverableId }) => ({ id, title, deliverableId }));
       if (report?.status === 'succeeded') {
-        const reportAssets = list(assetsByRun.get(report.id)).filter((asset) => REPORT_DELIVERABLES.has(asset.deliverableId));
         const reportAssetIds = new Set(reportAssets.map((asset) => asset.id));
-        // In the order the runs were listed, as before.
         const followUps = reportAssets.length > 1 ? list(contentRuns).filter((row) => row.sourceAssetId && reportAssetIds.has(row.sourceAssetId)) : list(runsBySource.get(reportAssets[0]?.id));
         const creating = followUps.some((row) => ACTIVE.has(row.status));
-        cards.push({ ...card, stage: creating ? 'production' : 'ready', activity: creating ? 'Creating assets' : '', reportRunId: report.id, reportAssets: reportAssets.map(({ id, title, deliverableId }) => ({ id, title, deliverableId })), assetCount: followUps.reduce((sum, row) => sum + list(assetsByRun.get(row.id)).length, 0), contentRunCount: followUps.length });
+        cards.push({ ...card, stage: creating ? 'production' : 'ready', activity: creating ? 'Creating assets' : '', reportRunId: report.id, reportAssets: savedReports, assetCount: followUps.reduce((sum, row) => sum + list(assetsByRun.get(row.id)).length, 0), contentRunCount: followUps.length });
+        continue;
+      }
+      if (!entry && run.status === 'succeeded') {
+        cards.push({ ...card, stage: 'passed', reportSkipped: true });
         continue;
       }
       const stuck = TROUBLE.has(report?.status) || (TROUBLE.has(run.status) && !ACTIVE.has(report?.status));
       const activity = report ? 'Writing reports' : run.stage === 'classification' ? `Sorting evidence${run.assignmentProgress ? ` · ${run.assignmentProgress.completed} of ${run.assignmentProgress.total}` : ''}` : 'Queued for reports';
-      cards.push({ ...card, stage: 'production', activity: stuck ? 'Needs attention' : activity, needsAttention: stuck, reportRunId: report?.id || '' });
+      cards.push({ ...card, stage: 'production', activity: stuck ? 'Needs attention' : activity, needsAttention: stuck, reportRunId: report?.id || '', ...(savedReports.length ? { reportAssets: savedReports } : {}) });
     }
   }
   // Archived wins over Ready and over Skipped in a finished run; a trend still being decided or written is never archived.

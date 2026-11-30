@@ -74,8 +74,9 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
         const identifiers = [news.key, ...list(news.sourceKeys)];
         if (identifiers.some((key) => seenStories.has(key))) continue;
         for (const key of identifiers) seenStories.add(key);
-        push({ id: `breaking:${news.key}`, kind: 'breaking-news', at: news.detectedAt, title: `Breaking news · ${firstLine(news.headline)}`,
-          detail: firstLine(news.development, 160), target: { kind: 'trend', id: theme.id, runId: run.id, tab: 'overview', page: 'trends' } });
+        push({ id: `breaking:${news.key}`, kind: 'breaking-news', at: news.detectedAt, title: `Possible breaking news · ${firstLine(news.headline)}`,
+          detail: firstLine(news.development, 160), target: run.origin === 'quick-scan' ? { kind: 'run', id: run.id, page: 'research' }
+            : { kind: 'trend', id: theme.id, runId: run.id, tab: 'overview', page: 'trends' } });
       }
     }
 

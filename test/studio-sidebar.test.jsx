@@ -463,7 +463,7 @@ describe('StudioSidebar: the unified pipeline', () => {
     for (const name of ['Sheets', 'Scrapers', 'Brief starters', 'Name & focus']) expect(main().queryByRole('button', { name })).not.toBeInTheDocument();
     rerender(frame({ nav: unifiedNav({ dataToolsOpen: true }) }));
     expect(main().getByRole('button', { name: 'Workbench' })).toHaveAttribute('aria-expanded', 'true');
-    expect(main().getByRole('button', { name: 'Research data' })).toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Evidence library' })).toBeInTheDocument();
     expect(main().getByRole('button', { name: 'Sheets' })).toBeInTheDocument();
   });
 

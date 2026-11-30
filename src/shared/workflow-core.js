@@ -156,7 +156,7 @@ function validateStep(input, index, { kitFolderIds }) {
       const depth = ['lite', 'standard', 'deep'].includes(scan.depth) ? scan.depth : 'lite';
       const platforms = pickList(scan.platforms, ['x', 'linkedin', 'reddit'], field('scan.platforms'), 'platforms');
       const lookbackHours = int(scan.lookbackHours, 1, 168, field('scan.lookbackHours'), depth === 'deep' ? 72 : depth === 'standard' ? 24 : 12);
-      return { id, kind: 'quick-scan', programId: clean(input.programId, 180), scan: { topic, depth, platforms, lookbackHours } };
+      return { id, kind: 'quick-scan', programId: clean(input.programId, 180), scan: { topic, depth, platforms, lookbackHours, ...(scan.breakingNews === true ? { breakingNews: true } : {}) } };
     }
     case 'approve': {
       const mode = ['rules', 'review', 'all'].includes(input.mode) ? input.mode : 'review';

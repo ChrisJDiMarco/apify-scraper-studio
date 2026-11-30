@@ -257,7 +257,7 @@ describe('Ask AI page links use Ask AI’s page names', () => {
   it('opens Dataset reports from an in-answer link in Simple, not Simple’s Reports', async () => {
     const answer = await askInSimple();
     fireEvent.click(within(answer).getByRole('button', { name: /^Dataset reports/ }));
-    await expectPeek('Research data');
+    await expectPeek('Evidence library');
   });
 
   it('opens the Collection overview from a page button in Simple, not Simple’s Home', async () => {

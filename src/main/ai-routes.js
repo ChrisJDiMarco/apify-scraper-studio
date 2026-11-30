@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
-const { buildClaudeCommand, parseClaudeResult, modelMatches, missingClaudeFlags, claudeStreamSupported } = require('../shared/claude-runner');
+const { buildClaudeCommand, parseClaudeResult, readClaudeCost, modelMatches, missingClaudeFlags, claudeStreamSupported } = require('../shared/claude-runner');
 
 const AI_ROUTE_TTL_MS = 10 * 60 * 1000;
 const AI_ROUTE_LABELS = { claude: 'the Claude app', 'claude-api': 'the Anthropic API key', codex: 'Codex' };
@@ -17,7 +17,7 @@ const PING_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' } }, r
 
 // `platform` is index.js's process.platform (tests pass their own); Windows is told to use Command Prompt (PowerShell
 // runs npm's .ps1 shim, which a stock PC's execution policy refuses), the Mac Terminal.
-function createAiRoutes({ spawn, getKey, getSettings, dataDir, createRunner, getScope = () => '', describeError = (error) => error?.message || String(error), now = Date.now, platform = process.platform, shared = false, onSpend = null, checkBudget = null }) {
+function createAiRoutes({ spawn, getKey, getSettings, dataDir, createRunner, getScope = () => '', describeError = (error) => error?.message || String(error), now = Date.now, platform = process.platform, shared = false, runLimited = null, onSpend = null, checkBudget = null }) {
   let pings = 0; // preflight job ids
   const shellName = platform === 'win32' ? 'Command Prompt' : 'Terminal';
   // provider → a working route, reused for ten minutes. Kept per provider: 'auto' (a connection check) and 'claude' (the
@@ -98,14 +98,32 @@ function createAiRoutes({ spawn, getKey, getSettings, dataDir, createRunner, get
   // One tiny structured request through the Claude app proves the account can use a model (a few cents).
   async function pingCli(model) {
     const dir = path.join(dataDir(), 'preflight'); fs.mkdirSync(dir, { recursive: true });
-    const invocation = buildClaudeCommand({ model, maxBudgetUsd: 0.25, effort: 'low', prompt: 'Return {"ok": true}.', schema: PING_SCHEMA });
-    // A paid call like any other: refused once the day's AI cap is reached, tracked under a job id so quitting or
-    // stopping all work ends it, and its cost counted against the cap.
+    const jobId = `preflight::${++pings}`;
+    const requestedUsd = 0.25;
+    const run = async (maxBudgetUsd, beforeDispatch) => {
+      apiRequests.delete(jobId);
+      let invocation;
+      try { invocation = buildClaudeCommand({ model, maxBudgetUsd, effort: 'low', prompt: 'Return {"ok": true}.', schema: PING_SCHEMA }); }
+      catch (error) { error.costUsd = 0; throw error; }
+      let result;
+      beforeDispatch?.();
+      try { result = await spawn(invocation.command, invocation.args, { cwd: dir, stdin: invocation.stdin, timeoutMs: 120000, jobId }); }
+      catch (error) { if (error.stdout) error.costUsd = readClaudeCost(error.stdout); throw error; }
+      let parsed;
+      try { parsed = parseClaudeResult(result.stdout); }
+      catch (error) { error.costUsd = readClaudeCost(result.stdout); throw error; }
+      if (!modelMatches(model, parsed.actualModels)) throw Object.assign(new Error(`Claude answered with ${parsed.actualModels.join(', ') || 'an unreported model'} instead of ${model}.`), { costUsd: parsed.costUsd });
+      return { receipt: { costUsd: parsed.costUsd } };
+    };
+    if (runLimited) {
+      try {
+        await runLimited(run, { reserveUsd: requestedUsd, minUsd: 0.01, basis: 'estimated', textDispatch: true, register: (abort) => apiRequests.set(jobId, { abort }) });
+      } finally { apiRequests.delete(jobId); }
+      return;
+    }
     checkBudget?.();
-    const result = await spawn(invocation.command, invocation.args, { cwd: dir, stdin: invocation.stdin, timeoutMs: 120000, jobId: `preflight::${++pings}` });
-    const parsed = parseClaudeResult(result.stdout);
-    try { onSpend?.(parsed.costUsd); } catch (_) { /* the ledger is the limits' own business */ }
-    if (!modelMatches(model, parsed.actualModels)) throw new Error(`Claude answered with ${parsed.actualModels.join(', ') || 'an unreported model'} instead of ${model}.`);
+    const result = await run(requestedUsd);
+    try { onSpend?.(result.receipt.costUsd); } catch (_) { /* standalone accounting callback */ }
   }
 
   // Which of these models the route can use: free through the Models API, a tiny request each through the

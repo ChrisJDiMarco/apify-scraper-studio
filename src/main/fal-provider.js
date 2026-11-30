@@ -94,26 +94,40 @@ function createFalProvider({ getKey, fetchImpl = globalThis.fetch, clock = Date.
     }
     throw problem('FAL_RESULT_HOST', 'fal', 'fal.ai redirected the download too many times, so it was stopped.');
   }
-  async function slot({ signal, isCancelled }) {
-    if (!limits) return () => {};
-    let leave = null;
-    const poll = setInterval(() => { try { if (signal?.aborted || isCancelled?.()) leave?.(); } catch (_) { leave?.(); } }, 100);
-    try { return await limits.acquire({ register: (cancel) => { leave = cancel; } }); }
-    catch (_) { throw problem('CANCELLED', 'fal', 'Cancelled before another paid request.'); }
-    finally { clearInterval(poll); }
+  async function payment({ receipt, reserveUsd, resume, signal, isCancelled, image = false }) {
+    try {
+      const mediaId = resume && !resume.receipt?.attemptId ? `fal-request:${resume.requestId}` : `fal:${receipt.attemptId}`;
+      return await limits?.begin({ reserveUsd, mediaId, requestMediaId: resume ? `fal-request:${resume.requestId}` : '',
+        startedAt: receipt.startedAt, resume: Boolean(resume), signal, isCancelled });
+    } catch (error) {
+      if (error.code === 'dailyAiBudget') throw problem(image ? 'IMAGE_DAILY_BUDGET' : 'FAL_DAILY_BUDGET', 'fal', error.message, { beforeDispatch: true, status: error.status });
+      if (error.code === 'cancelled') throw problem(image ? 'IMAGE_CANCELLED' : 'CANCELLED', 'fal', 'Cancelled before starting or checking a paid request.', { beforeDispatch: !resume });
+      throw error;
+    }
   }
-  const underBudget = () => { if (!limits) return; try { limits.checkBudget(); } catch (error) { throw problem('FAL_DAILY_BUDGET', 'fal', error.message); } };
+
+  function watchCancellation(signal, isCancelled) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const check = () => { try { if (isCancelled()) abort(); } catch (_) { abort(); } };
+    if (signal?.aborted) abort();
+    else signal?.addEventListener?.('abort', abort, { once: true });
+    check();
+    const timer = setInterval(check, 50);
+    return { signal: controller.signal, close: () => { clearInterval(timer); signal?.removeEventListener?.('abort', abort); } };
+  }
   const failure = (json) => redact(json?.error?.message || json?.error || json?.detail?.[0]?.msg || json?.detail || 'fal.ai couldn’t finish this request.').slice(0, 300);
 
   // Submit (or resume) one queue request and wait for it: { result, requestId, statusUrl, responseUrl }.
-  async function runRequest({ endpoint, input, credential, signal, isCancelled = () => false, onSubmitted, onProgress, resume = null }) {
-    let requestId = resume?.requestId || ''; let statusUrl = resume?.statusUrl || ''; let responseUrl = resume?.responseUrl || '';
+  async function runRequest({ endpoint, input, credential, signal, isCancelled = () => false, onDispatch, onSubmitted, onProgress, resume = null }) {
+    let requestId = resume?.requestId || '';
     const base = `${QUEUE}/${appOf(endpoint)}/requests/`;
+    let statusUrl = queueUrl(resume?.statusUrl, `${base}${encodeURIComponent(requestId)}/status`);
+    let responseUrl = queueUrl(resume?.responseUrl, `${base}${encodeURIComponent(requestId)}`);
     if (!requestId) {
-      const leave = await slot({ signal, isCancelled });
-      let submitted;
-      try { underBudget(); submitted = await call(`${QUEUE}/${endpoint}`, { method: 'POST', body: input, credential, signal }); }
-      finally { leave(); }
+      if (signal?.aborted || isCancelled()) throw problem('CANCELLED', 'fal', 'Cancelled before another paid request.');
+      onDispatch?.();
+      const submitted = await call(`${QUEUE}/${endpoint}`, { method: 'POST', body: input, credential, signal });
       if (!submitted.ok || typeof submitted.json?.request_id !== 'string') {
         const status = submitted.status;
         throw problem(status === 401 || status === 403 ? 'FAL_AUTH' : status === 422 ? 'FAL_INPUT_REJECTED' : status === 429 ? 'FAL_RATE_LIMITED' : 'FAL_SUBMIT_FAILED', 'fal', status === 401 || status === 403 ? 'fal.ai rejected the key. Check it in Settings, AI connections.' : status === 422 ? `fal.ai didn’t accept this request: ${failure(submitted.json)}` : status === 429 ? 'fal.ai’s rate limit was reached. Wait a minute, then retry.' : `fal.ai didn’t take the request (${status}).`, { definitiveRejected: status >= 400 && status < 500 && status !== 408 });
@@ -139,12 +153,10 @@ function createFalProvider({ getKey, fetchImpl = globalThis.fetch, clock = Date.
       if (clock() - started > maxWaitMs) throw problem('FAL_TIMEOUT', 'fal', `fal.ai didn’t finish within ${Math.round(maxWaitMs / 60000)} minutes. It may still finish and be charged; Try again checks it without paying twice.`, { requestId, statusUrl, responseUrl, unknown: true });
       await sleep(clock() - started < 30000 ? pollMs : slowPollMs);
     }
-    const leave = await slot({ signal, isCancelled });
-    try {
-      const result = await call(responseUrl, { credential, signal });
-      if (!result.ok) throw problem('FAL_FAILED', 'fal', `fal.ai couldn’t make this: ${failure(result.json)}`, { requestId, falFailed: result.status === 422 || result.status === 400 });
-      return { result: result.json || {}, requestId, statusUrl, responseUrl, leave };
-    } catch (error) { leave(); throw error; }
+    if (signal?.aborted || isCancelled()) throw problem('CANCELLED', 'fal', 'Stopped while checking the fal.ai result. The request may have been charged.', { requestId, statusUrl, responseUrl });
+    const result = await call(responseUrl, { credential, signal });
+    if (!result.ok) throw problem('FAL_FAILED', 'fal', `fal.ai couldn’t make this: ${failure(result.json)}`, { requestId, falFailed: result.status === 422 || result.status === 400 });
+    return { result: result.json || {} };
   }
 
   // Pictures, one request per variant (fal's num_images repeats one prompt; each variant has its own direction).
@@ -153,7 +165,7 @@ function createFalProvider({ getKey, fetchImpl = globalThis.fetch, clock = Date.
     if (!deliverable || deliverable.kind !== 'image' || !Number.isInteger(deliverable.variants) || deliverable.variants < 1 || deliverable.variants > 3) throw problem('IMAGE_INPUT_INVALID', 'deliverable', 'Choose one to three image variants.', { beforeDispatch: true });
     if (!Array.isArray(deliverable.references)) throw problem('IMAGE_INPUT_INVALID', 'deliverable.references', 'Every picture request lists the brand reference images it sends (an empty list when its set has none).', { beforeDispatch: true });
     if (typeof onRequest !== 'function') throw problem('IMAGE_INPUT_INVALID', 'onRequest', 'A durable request checkpoint is required before a paid image call.', { beforeDispatch: true });
-    if (!Number.isFinite(price.unitUsd)) throw problem('IMAGE_PRICE_UNKNOWN', 'model', `fal.ai didn’t return a price for ${model}, so the studio can’t estimate it. Nothing was started.`, { beforeDispatch: true });
+    if (!Number.isFinite(price.unitUsd) || price.unitUsd < 0) throw problem('IMAGE_PRICE_UNKNOWN', 'model', `fal.ai didn’t return a price for ${model}, so the studio can’t estimate it. Nothing was started.`, { beforeDispatch: true });
     const prompts = deliverable.variantPrompts;
     if (!Array.isArray(prompts) || prompts.length !== deliverable.variants || prompts.some((text) => typeof text !== 'string' || !text.trim() || text.length > 32000)) throw problem('IMAGE_INPUT_INVALID', 'deliverable.variantPrompts', 'Each image direction needs a prompt of 1–32,000 characters.', { beforeDispatch: true });
     if (profile.png === false) throw problem('IMAGE_INPUT_INVALID', 'model', `${model} can’t return PNG pictures. Choose another picture model.`, { beforeDispatch: true });
@@ -186,31 +198,36 @@ function createFalProvider({ getKey, fetchImpl = globalThis.fetch, clock = Date.
         const remaining = maxBudgetUsd - spent;
         if (remaining + 1e-9 < estimateUsd) throw problem('IMAGE_ALLOWANCE_EXHAUSTED', 'maxBudgetUsd', 'The picture allowance is used up. Finished pictures are saved; raise the budget to continue.');
         const receipt = { provider: 'fal', attemptId: randomUUID(), runId, variantIndex, endpoint: model, requestedModel: model, model, returnedModel: null, promptHash: digest(prompts[variantIndex]), size: deliverable.size, quality: '', status: 'dispatched', allowanceUsd: Number(Math.min(remaining, Math.max(estimateUsd, remaining / (deliverable.variants - images.size))).toFixed(12)), requestId: null, startedAt: stamp(), unit: price.unit || 'image', unitUsd: price.unitUsd, units, estimatedCostUsd: estimateUsd, costUsd: null, costBasis: COST_BASIS, pricingAsOf: price.asOf || '', ...(referencesHash ? { referencesHash, references: refs.map((reference) => ({ role: reference.role, mime: reference.mime, bytes: Buffer.from(reference.data).length, sha256: digest(Buffer.from(reference.data)) })) } : {}), ...(referencesOmitted ? { referencesOmitted: true } : {}) };
-        attempts.push(receipt); let dispatched = false; let leave = () => {};
+        const hold = await payment({ receipt, reserveUsd: Math.max(estimateUsd, price.unitUsd * units), signal, isCancelled, image: true });
+        attempts.push(receipt);
+        let dispatched = false;
+        let finishedOnFal = false;
+        const live = watchCancellation(signal, isCancelled);
         try {
           try { await onRequest(copy(receipt)); } catch (_) { throw problem('IMAGE_CHECKPOINT_FAILED', 'imageCheckpoint', 'The image request checkpoint could not be saved. No new request was sent.'); }
           const input = falInput(profile, { kind: 'image', prompt: prompts[variantIndex], size: deliverable.size, referenceDataUris: inline });
-          dispatched = true;
-          const done = await runRequest({ endpoint: model, input, credential, signal, isCancelled, onSubmitted: ({ requestId }) => { receipt.requestId = requestId; } });
-          leave = done.leave;
+          const done = await runRequest({ endpoint: model, input, credential, signal: live.signal, isCancelled,
+            onDispatch: () => { hold?.markDispatched(); dispatched = true; },
+            onSubmitted: ({ requestId }) => { receipt.requestId = requestId; } });
+          finishedOnFal = true;
           const file = done.result?.images?.[0];
           if (!file?.url) throw problem('IMAGE_RESPONSE_INVALID', 'image', 'fal.ai finished without a picture.', { falFailed: false });
-          const png = await download(file.url, MAX_IMAGE_BYTES, { signal });
+          const png = await download(file.url, MAX_IMAGE_BYTES, { signal: live.signal });
           const size = validatePng(png, { maxWidth: 3840 });
           receipt.status = 'succeeded'; receipt.completedAt = stamp(); receipt.costUsd = estimateUsd; receipt.width = size.width; receipt.height = size.height; receipt.returnedModel = model;
-          spent += estimateUsd; limits?.record?.(estimateUsd);
+          spent += estimateUsd;
           const image = { variantIndex, title: `${String(deliverable.label || 'Generated image').slice(0, 250)} · ${variantIndex + 1}`, png, receipt: copy(receipt) };
           images.set(variantIndex, image);
           if (onVariant) { try { await onVariant(image); } catch (_) { throw problem('IMAGE_CHECKPOINT_FAILED', 'imageCheckpoint', 'A completed image could not be saved. No further image request was sent.'); } }
         } catch (error) {
           if (receipt.status !== 'succeeded') {
             if (!dispatched || error.definitiveRejected || error.falFailed) { receipt.status = 'failed'; receipt.costUsd = 0; receipt.costBasis = dispatched ? COST_BASIS : 'not-dispatched-or-rejected'; }
-            else if (error.code === 'IMAGE_PNG_INVALID' || error.code === 'IMAGE_RESPONSE_INVALID' || error.code === 'FAL_RESULT_HOST' || error.code === 'FAL_RESULT_TOO_LARGE') { receipt.status = 'failed'; receipt.costUsd = estimateUsd; spent += estimateUsd; limits?.record?.(estimateUsd); }
+            else if (finishedOnFal) { receipt.status = 'failed'; receipt.costUsd = estimateUsd; }
             else receipt.status = 'unknown';
             receipt.completedAt = stamp(); receipt.errorCode = error.code || 'IMAGE_GENERATION_FAILED';
           }
           throw error;
-        } finally { leave(); }
+        } finally { live.close(); hold?.finish({ costUsd: receipt.costUsd, basis: 'estimated' }); }
       }
       return [...images.values()].sort((a, b) => a.variantIndex - b.variantIndex);
     } catch (error) {
@@ -227,40 +244,56 @@ function createFalProvider({ getKey, fetchImpl = globalThis.fetch, clock = Date.
     if (!ENDPOINT.test(String(model || ''))) throw problem('VIDEO_INPUT_INVALID', 'model', 'Choose a fal.ai video model.');
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) throw problem('VIDEO_INPUT_INVALID', 'prompt', 'The video needs a prompt under 4,000 characters.');
     if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 60) throw problem('VIDEO_INPUT_INVALID', 'durationSeconds', 'Choose a video length.');
-    if (!Number.isFinite(price.unitUsd)) throw problem('VIDEO_PRICE_UNKNOWN', 'model', `fal.ai didn’t return a price for ${model}, so the studio can’t estimate it. Nothing was started.`);
+    if (resume && (typeof resume.requestId !== 'string' || !resume.requestId.trim())) throw problem('FAL_REQUEST_UNKNOWN', 'fal', 'The earlier fal.ai request has no saved ID. It may have been billed, so it was not submitted again.');
     const unit = String(price.unit || 'second').toLowerCase();
     // Seconds of video, or one clip; any other unit (GPU compute seconds, say) can't be estimated from a video's length.
     const units = /^seconds?$/.test(unit) ? durationSeconds : /^(videos?|clips?)$/.test(unit) ? 1 : null;
-    if (units == null) throw problem('VIDEO_PRICE_UNKNOWN', 'model', `fal.ai prices ${model} per ${price.unit}, which the studio can’t estimate. Nothing was started.`);
-    const estimateUsd = Math.round(price.unitUsd * units * 100) / 100;
+    const savedEstimate = resume?.receipt?.estimatedCostUsd;
+    const savedPrice = Number.isFinite(savedEstimate) && savedEstimate >= 0;
+    if (!savedPrice && (!Number.isFinite(price.unitUsd) || price.unitUsd < 0)) throw problem('VIDEO_PRICE_UNKNOWN', 'model', `fal.ai didn’t return a price for ${model}, so the studio can’t estimate it. Nothing was started.`);
+    if (!savedPrice && units == null) throw problem('VIDEO_PRICE_UNKNOWN', 'model', `fal.ai prices ${model} per ${price.unit}, which the studio can’t estimate. Nothing was started.`);
+    const estimateUsd = savedPrice ? savedEstimate : Math.round(price.unitUsd * units * 100) / 100;
     if (!resume && Number.isFinite(maxBudgetUsd) && maxBudgetUsd + 1e-9 < estimateUsd) throw problem('VIDEO_ALLOWANCE', 'maxBudgetUsd', `This video needs about $${estimateUsd.toFixed(2)}, more than the $${maxBudgetUsd.toFixed(2)} left in its budget. Nothing was started.`);
     const credential = key();
-    const receipt = resume?.receipt ? copy(resume.receipt) : { provider: 'fal', attemptId: randomUUID(), runId, endpoint: model, requestedModel: model, requestId: null, status: 'dispatched', unit: price.unit || 'second', unitUsd: price.unitUsd, units, estimatedCostUsd: estimateUsd, costUsd: null, costBasis: COST_BASIS, pricingAsOf: price.asOf || '', durationSeconds, resolution: resolution || '', aspectRatio: aspectRatio || '', sound: Boolean(sound), input: imageDataUri ? 'image' : 'text', promptHash: digest(prompt), startedAt: stamp() };
-    if (!resume) { try { await onRequest?.(copy(receipt)); } catch (_) { throw problem('VIDEO_CHECKPOINT_FAILED', 'videoCheckpoint', 'The video request checkpoint could not be saved. Nothing was sent.'); } }
-    let leave = () => {};
+    const receipt = resume?.receipt ? copy(resume.receipt) : { provider: 'fal', attemptId: randomUUID(), runId, endpoint: model, requestedModel: model, requestId: resume?.requestId || null, status: 'dispatched', unit: price.unit || 'second', unitUsd: price.unitUsd, units, estimatedCostUsd: estimateUsd, costUsd: null, costBasis: COST_BASIS, pricingAsOf: price.asOf || '', durationSeconds, resolution: resolution || '', aspectRatio: aspectRatio || '', sound: Boolean(sound), input: imageDataUri ? 'image' : 'text', promptHash: digest(prompt), startedAt: stamp() };
+    const reserveUsd = savedPrice ? estimateUsd : Math.max(estimateUsd, price.unitUsd * units);
+    const hold = await payment({ receipt, reserveUsd, resume, signal, isCancelled });
+    let dispatched = Boolean(resume);
+    let finishedOnFal = false;
+    const live = watchCancellation(signal, isCancelled);
     try {
+      if (resume) {
+        hold?.markDispatched();
+        hold?.rememberMediaId(`fal-request:${resume.requestId}`);
+      } else {
+        try { await onRequest?.(copy(receipt)); } catch (_) { throw problem('VIDEO_CHECKPOINT_FAILED', 'videoCheckpoint', 'The video request checkpoint could not be saved. Nothing was sent.'); }
+      }
       const input = falInput(profile, { kind: 'video', prompt, imageDataUri, durationSeconds, resolution, aspectRatio, sound, negativePrompt });
-      const done = await runRequest({ endpoint: model, input, credential, signal, isCancelled, onProgress, resume: resume?.requestId ? resume : null,
-        onSubmitted: async (ids) => { receipt.requestId = ids.requestId; receipt.statusUrl = ids.statusUrl; receipt.responseUrl = ids.responseUrl; receipt.cancelUrl = ids.cancelUrl; await onSubmitted?.(copy(receipt)); } });
-      leave = done.leave;
+      const done = await runRequest({ endpoint: resume?.receipt?.endpoint || model, input, credential, signal: live.signal, isCancelled, onProgress, resume,
+        onDispatch: () => { hold?.markDispatched(); dispatched = true; },
+        onSubmitted: async (ids) => {
+          hold?.rememberMediaId(`fal-request:${ids.requestId}`);
+          Object.assign(receipt, ids);
+          await onSubmitted?.(copy(receipt));
+        } });
+      finishedOnFal = true;
       const file = done.result?.video || done.result?.videos?.[0];
       if (!file?.url) throw problem('VIDEO_RESPONSE_INVALID', 'video', 'fal.ai finished without a video.');
-      const mp4 = await download(file.url, MAX_VIDEO_BYTES, { signal });
+      const mp4 = await download(file.url, MAX_VIDEO_BYTES, { signal: live.signal });
       if (!isMp4(mp4)) throw problem('VIDEO_RESPONSE_INVALID', 'video', 'fal.ai returned a file that isn’t an MP4 video.');
       receipt.status = 'succeeded'; receipt.completedAt = stamp(); receipt.costUsd = estimateUsd; receipt.bytes = mp4.length;
-      limits?.record?.(estimateUsd);
       return { mp4, durationSeconds, ...(Number.isFinite(file.width) ? { width: file.width } : {}), ...(Number.isFinite(file.height) ? { height: file.height } : {}), receipt: copy(receipt) };
     } catch (error) {
       if (receipt.status !== 'succeeded') {
-        if (error.falFailed || (!receipt.requestId && error.definitiveRejected)) { receipt.status = 'failed'; receipt.costUsd = 0; }
-        else if (!receipt.requestId && !error.unknown && error.code !== 'CANCELLED') { receipt.status = 'failed'; receipt.costUsd = 0; receipt.costBasis = 'not-dispatched-or-rejected'; }
-        else if (error.code === 'VIDEO_RESPONSE_INVALID' || error.code === 'FAL_RESULT_HOST' || error.code === 'FAL_RESULT_TOO_LARGE') { receipt.status = 'failed'; receipt.costUsd = estimateUsd; limits?.record?.(estimateUsd); }
-        else receipt.status = 'unknown';
+        if (!dispatched || error.definitiveRejected || error.falFailed) { receipt.status = 'failed'; receipt.costUsd = 0; if (!dispatched || error.definitiveRejected) receipt.costBasis = 'not-dispatched-or-rejected'; }
+        else if (finishedOnFal) { receipt.status = 'failed'; receipt.costUsd = estimateUsd; }
+        else { receipt.status = 'unknown'; receipt.costUsd = null; }
         receipt.completedAt = stamp(); receipt.errorCode = error.code || 'VIDEO_FAILED';
       }
+      if (!dispatched) error.beforeDispatch = true;
       error.receipt = copy(receipt);
       throw error;
-    } finally { leave(); }
+    } finally { live.close(); hold?.finish({ costUsd: receipt.costUsd, basis: 'estimated' }); }
   }
 
   // Asks fal to stop a request: 202 → it may still be charged if it finishes; ALREADY_COMPLETED → keep the result.

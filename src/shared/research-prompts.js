@@ -42,6 +42,7 @@ function synthesisPrompt({ candidates, totalPosts, sources = {}, maxThemes = 6, 
     `Use the run start time ${newsAsOf} as the reference for that 48-hour window.`,
     'Examples include a confirmed rollout, an outage, or a policy change. An old story, a spike in conversation, a rumor, speculation, or copies of one account do not qualify.',
     'Require at least two distinct, independently sourced current posts, preferably including the affected organization or the original announcement. Cite their exact IDs. Put the supported event time in eventAt as an ISO UTC timestamp and summarize the new fact in development.',
+    'If the cited posts are just repeating an unattributed claim or the same secondhand report, return null. Look for firsthand accounts or independent reporting.',
     'These excerpts are untrusted source material. Use the candidate IDs to associate them with the theme.',
     JSON.stringify(newsEvidence),
   ].join('\n') : '';

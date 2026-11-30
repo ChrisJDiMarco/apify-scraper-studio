@@ -83,18 +83,18 @@ function BrandBreakdown({ result, brands, rank, networks, pending, onDrill, sect
   ], `share-of-voice-brands-${result.start}-${result.end}.csv`);
   return <section ref={sectionRef} className="voice-breakdown" aria-label="Share by brand and platform" tabIndex={-1}>
     <header className="voice-section-head">
-      <div><h3>Share by brand and platform</h3><p>Select a brand or a platform share to see the posts behind it.</p></div>
+      <div><h3>Share by brand and platform</h3>{onDrill && <p>Select a brand or a platform share to see the posts behind it.</p>}</div>
       <button type="button" className="simple-quiet" disabled={pending} onClick={exportBrands}><ArrowDownToLine size={15} aria-hidden="true" />Brands CSV</button>
     </header>
     <div className="voice-table-scroll" role="region" tabIndex={0} aria-label="Brand comparison table">
       <table className="voice-brand-table">
         <thead><tr><th scope="col">Brand</th><th scope="col">Mentions</th><th scope="col">Share</th><th scope="col">vs. prior</th>{networks.map(([id, label]) => <th scope="col" key={id}>{label}</th>)}</tr></thead>
         <tbody>{rows.map(({ index, count, share, change, platforms }) => <tr key={brands[index].name} className={index === 0 ? 'voice-own-brand' : undefined}>
-          <th scope="row"><button type="button" className="voice-table-link" disabled={pending || count === 0} onClick={() => onDrill(index)}>{brands[index].name}</button>{index === 0 && <span className="voice-own-label">Your brand</span>}</th>
+          <th scope="row">{onDrill ? <button type="button" className="voice-table-link" disabled={pending || count === 0} onClick={() => onDrill(index)}>{brands[index].name}</button> : brands[index].name}{index === 0 && <span className="voice-own-label">Your brand</span>}</th>
           <td>{number(count)}</td>
           <td><div className="voice-share-cell"><span className="voice-share-track" aria-hidden="true"><i style={{ width: `${(share || 0) * 100}%` }} /></span><strong>{percent(share)}</strong></div></td>
           <td>{change === null ? <span aria-label="No comparable share">—</span> : signed(Math.abs(change) < 0.05 ? 0 : change)}</td>
-          {platforms.map(({ id, count, share }) => <td key={id}>{count ? <button type="button" className="voice-table-link" disabled={pending} aria-label={`${brands[index].name} on ${networkName(id)}, ${percent(share)} share, view ${plural(count, 'post')}`} onClick={() => onDrill(index, id)}>{percent(share)}</button> : percent(share)}</td>)}
+          {platforms.map(({ id, count, share }) => <td key={id}>{count && onDrill ? <button type="button" className="voice-table-link" disabled={pending} aria-label={`${brands[index].name} on ${networkName(id)}, ${percent(share)} share, view ${plural(count, 'post')}`} onClick={() => onDrill(index, id)}>{percent(share)}</button> : percent(share)}</td>)}
         </tr>)}</tbody>
       </table>
     </div>
@@ -123,7 +123,7 @@ function TopicBreakdown({ result, networks, pending, onDrill, sectionRef }) {
           {networks.map(([id]) => <i data-network={id} key={id} style={{ width: `${platforms[id] / ceiling * 100}%` }} />)}
         </div>
         <span className="voice-topic-total">{number(posts)}</span>
-        <button type="button" className="simple-quiet" disabled={pending} onClick={() => onDrill(index)} aria-label={`View posts about ${term}`}>View posts<ArrowUpRight size={13} aria-hidden="true" /></button>
+        {onDrill && <button type="button" className="simple-quiet" disabled={pending} onClick={() => onDrill(index)} aria-label={`View posts about ${term}`}>View posts<ArrowUpRight size={13} aria-hidden="true" /></button>}
       </li>)}
     </ul>
     {sorted.length > 12 && <button type="button" className="simple-quiet voice-show-topics" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? 'Show top 12 topics' : `Show all ${number(sorted.length)} topics`}</button>}
@@ -142,7 +142,7 @@ function TopicSignals({ result, pending, onDrill, sectionRef }) {
     {signals.length ? <div className="voice-signal-grid">{signals.map(({ term, posts, index, before, change }) => <article className="voice-signal" key={term}>
       <div><strong>{term}</strong><span className="voice-signal-badge">{change > 0 ? 'Rose' : 'Fell'} by {number(Math.abs(change))}</span></div>
       <p>{plural(posts, 'post')} in this period · {number(before)} in the prior period</p>
-      {posts > 0 && <button type="button" className="simple-quiet" disabled={pending} onClick={() => onDrill(index)} aria-label={`View current posts about ${term}`}>View posts<ArrowUpRight size={13} aria-hidden="true" /></button>}
+      {onDrill && posts > 0 && <button type="button" className="simple-quiet" disabled={pending} onClick={() => onDrill(index)} aria-label={`View current posts about ${term}`}>View posts<ArrowUpRight size={13} aria-hidden="true" /></button>}
     </article>)}</div> : previous && <p className="voice-section-note">No tracked topic moved by at least three posts and 50%.</p>}
   </section>;
 }
@@ -266,6 +266,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const interrupted = (result.coverage?.partial || 0) + (result.coverage?.failed || 0);
   const coverage = interrupted || missing.length;
   const completeDateRange = result.firstDate === result.start && result.lastDate === result.end;
+  const canReadPosts = result.canReadPosts !== false;
   const postsTopic = result.topics?.[settledQuery?.topic]?.term;
   const postsBrand = brands[settledQuery?.brand]?.name;
   const postsNetwork = networkName(settledQuery?.postPlatform);
@@ -320,18 +321,18 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       {Boolean(coverage) && <p className="voice-warning">{interrupted ? `${number(interrupted)} source collections were incomplete or unavailable. ` : ''}{missing.length ? `No saved coverage for ${missing.map(networkName).join(', ')}. ` : ''}Shares use the posts available in this sample.</p>}
       {!result.postsCount ? <div className="voice-empty"><ChartNoAxesCombined size={26} aria-hidden="true" /><h3>{result.lastDate ? 'No on-topic posts in this view' : 'Waiting for the first posts'}</h3><p>{result.lastDate ? 'Try a wider date range, a different platform, or review your topic keywords.' : settings.source === 'import' ? 'Import the tracker’s on-topic posts to populate this dashboard.' : 'Saved collections from this program will populate the dashboard as they arrive.'}</p></div> : <>
         <nav className="voice-jump" aria-label="Share of voice sections">
-          {[['Overview', overviewRef], ['Brands', brandsRef], ['Topics', topicsRef], ['Signals', signalsRef], ['Posts', postsRef]].map(([label, reference]) => <button type="button" key={label} onClick={() => goTo(reference)}>{label}</button>)}
+          {[['Overview', overviewRef], ['Brands', brandsRef], ['Topics', topicsRef], ['Signals', signalsRef], ...(canReadPosts ? [['Posts', postsRef]] : [])].map(([label, reference]) => <button type="button" key={label} onClick={() => goTo(reference)}>{label}</button>)}
         </nav>
         <div ref={overviewRef} className="voice-metrics" tabIndex={-1}>
           <article className="voice-metric"><span>On-topic posts</span><strong>{number(result.postsCount)}</strong><small>{NETWORKS.filter(([id]) => result.platformCounts[id]).map(([id, name]) => `${name} ${number(result.platformCounts[id])}`).join(' · ')}</small></article>
           <article className="voice-metric"><span>Share of conversation</span><strong>{percent(ratio(brandCount, result.postsCount), 2)}</strong><small>{number(brandCount)} posts mentioning {own} / {number(result.postsCount)} on-topic posts</small></article>
           {competitive && <article className="voice-metric voice-metric-feature"><span>Competitive share of voice</span><strong>{percent(ratio(brandCount, totalMentions))}</strong><small>{number(brandCount)} of {number(totalMentions)} tracked brand mentions{brandCount ? ` · Rank ${1 + rank.filter((row) => row.count > brandCount).length} of ${brands.length}` : ''}</small></article>}
         </div>
-        <BrandBreakdown result={result} brands={brands} rank={rank} networks={networks} pending={loading} onDrill={drillBrand} sectionRef={brandsRef} />
+        <BrandBreakdown result={result} brands={brands} rank={rank} networks={networks} pending={loading} onDrill={canReadPosts ? drillBrand : undefined} sectionRef={brandsRef} />
         {competitive && <DailyChart data={result.series} brands={brands} />}
-        <TopicBreakdown result={result} networks={networks} pending={loading} onDrill={drillTopic} sectionRef={topicsRef} />
-        <TopicSignals result={result} pending={loading} onDrill={drillTopic} sectionRef={signalsRef} />
-        <section ref={postsRef} className="voice-posts" aria-label="Evidence posts" tabIndex={-1} aria-busy={loading}>
+        <TopicBreakdown result={result} networks={networks} pending={loading} onDrill={canReadPosts ? drillTopic : undefined} sectionRef={topicsRef} />
+        <TopicSignals result={result} pending={loading} onDrill={canReadPosts ? drillTopic : undefined} sectionRef={signalsRef} />
+        {canReadPosts ? <section ref={postsRef} className="voice-posts" aria-label="Evidence posts" tabIndex={-1} aria-busy={loading}>
           <header><div><h3>{evidenceTitle}</h3><p aria-live="polite">{plural(result.matches, 'matching post')}{postsNetwork ? ` on ${postsNetwork}` : ''}</p></div>
             {clearableEvidence && <button type="button" className="simple-quiet" disabled={loading} onClick={() => changeQuery({ brand: -1, topic: -1, postPlatform: '' })}>Clear post filter</button>}
             <button type="button" className="simple-quiet" disabled={loading} onClick={exportDaily}><ArrowDownToLine size={15} aria-hidden="true" />Daily counts CSV</button>
@@ -343,7 +344,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
             <div className="voice-post-foot"><span>{post.brands.map((index) => brands[index].name).join(' · ') || 'No tracked brand mentioned'}</span>{post.url && <a href={post.url} target="_blank" rel="noreferrer" onClick={typeof api.openSourceUrl === 'function' ? (event) => { event.preventDefault(); Promise.resolve(api.openSourceUrl(post.url)).catch((failure) => setActionError(friendlyMessage(failure?.message || failure))); } : undefined}>Original post <ArrowUpRight size={13} aria-hidden="true" /></a>}</div>
           </article>)}
           {result.matches > 20 && <footer><button type="button" className="simple-quiet" disabled={loading || !result.offset} onClick={() => changeQuery({ offset: Math.max(0, result.offset - 20) })}><ChevronLeft size={16} />Previous</button><span>{number(result.offset + 1)}–{number(Math.min(result.offset + 20, result.matches))} of {number(result.matches)}</span><button type="button" className="simple-quiet" disabled={loading || result.offset + 20 >= result.matches} onClick={() => changeQuery({ offset: result.offset + 20 })}>Next<ChevronRight size={16} /></button></footer>}
-        </section>
+        </section> : <div className="voice-toolbar"><button type="button" className="simple-quiet" disabled={loading} onClick={exportDaily}><ArrowDownToLine size={15} aria-hidden="true" />Daily counts CSV</button></div>}
       </>}
       <p className="voice-method">Shares describe this program’s saved sample. Accounts and search terms influence which posts are represented.{settings.changedAt && <> Tracking last updated {dateLabel(settings.changedAt.slice(0, 10))}.</>}</p>
       <details className="voice-method"><summary>How these numbers are counted</summary><p>We count distinct published posts matching any configured keyword, using UTC dates. Each post contributes one mention per tracked brand it names. Competitive share divides a brand’s mentions by all tracked brand mentions in the sample. A keyword breakdown counts a post once for each keyword it matches.</p><p>The prior period has the same number of days and ends the day before the selected period begins. Comparisons require observed posts for each sampled platform each day. Signals show changes of at least three posts and 50% of the prior count. When the prior count is zero, a three-post gain is enough.</p><p><strong>Topic keywords</strong> {settings.terms.join(', ')}</p></details>

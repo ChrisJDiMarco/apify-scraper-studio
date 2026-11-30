@@ -17,6 +17,11 @@ const IDLE_MS = 120000;
 const KEY = /sk-or-[A-Za-z0-9_-]+/g;
 const redact = (text) => String(text ?? '').replace(KEY, 'sk-or-…').replace(/Bearer\s+[A-Za-z0-9._-]+/g, 'Bearer …');
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+function reportedCost(value) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
 function runnerError(message, code, fields = {}) { return httpError(redact(message), code, fields); }
 
 // Strict structured outputs need every property listed in required; an optional one becomes "T or null", and the nulls
@@ -77,14 +82,14 @@ function createOpenRouterRunner({ getKey, fetchImpl = globalThis.fetch, clock = 
       if (attempt) await sleep(2000);
       try {
         const reply = await fetchJson(fetchImpl, `${OPENROUTER_API}/generation?id=${encodeURIComponent(generationId)}`, { headers: { Authorization: `Bearer ${credential}`, Accept: 'application/json' }, timeoutMs: 15000 });
-        const cost = Number(reply.json?.data?.total_cost);
-        if (reply.ok && Number.isFinite(cost) && cost >= 0) return cost;
+        const cost = reportedCost(reply.json?.data?.total_cost);
+        if (reply.ok && cost != null) return cost;
       } catch (_) { /* try again */ }
     }
     return null;
   }
 
-  async function run({ schema, prompt, cachePrefix = '', model, effort = '', maxBudgetUsd = 1, timeoutMs, signal, onDelta, profile = {}, price = null } = {}) {
+  async function run({ schema, prompt, cachePrefix = '', model, effort = '', maxBudgetUsd = 1, timeoutMs, signal, onDelta, profile = {}, price = null, beforeDispatch } = {}) {
     if (typeof model !== 'string' || !/^[a-z0-9][a-z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._:-]{0,120}$/.test(model)) throw runnerError('Choose an OpenRouter model ID such as anthropic/claude-opus-5.5.', 'AI_BAD_INPUT', { costUsd: 0 });
     if (!isObject(schema)) throw runnerError('A structured answer needs a JSON schema object.', 'AI_BAD_INPUT', { costUsd: 0 });
     if (typeof prompt !== 'string' || !prompt.trim()) throw runnerError('The AI input is empty.', 'AI_BAD_INPUT', { costUsd: 0 });
@@ -123,10 +128,14 @@ function createOpenRouterRunner({ getKey, fetchImpl = globalThis.fetch, clock = 
       if (signal?.aborted) controller.abort(); else signal?.addEventListener?.('abort', cancel, { once: true });
       let started = false; let text = ''; let usage = null; let finish = ''; let generationId = ''; let returnedModel = ''; let streamError = null;
       try {
+        const payload = JSON.stringify(body(structured));
         let response;
         for (let tries = 0; ; tries++) {
-          try { response = await fetchImpl(`${OPENROUTER_API}/chat/completions`, { method: 'POST', headers: headers(credential), body: JSON.stringify(body(structured)), redirect: 'error', signal: controller.signal }); }
-          catch (error) { if (timedOut) throw runnerError(`OpenRouter timed out after ${Math.round(limitMs / 1000)} seconds.`, 'TIMEOUT', { costUsd: 0 }); if (signal?.aborted) throw runnerError('Job cancelled.', 'CANCELLED', { costUsd: 0 }); throw runnerError('Could not reach OpenRouter. Check the internet connection, then retry.', 'AI_NETWORK', { costUsd: 0 }); }
+          if (timedOut) throw runnerError(`OpenRouter timed out after ${Math.round(limitMs / 1000)} seconds.`, 'TIMEOUT', { costUsd: 0 });
+          if (controller.signal.aborted) throw runnerError('Job cancelled.', 'CANCELLED', { costUsd: 0 });
+          beforeDispatch?.();
+          try { response = await fetchImpl(`${OPENROUTER_API}/chat/completions`, { method: 'POST', headers: headers(credential), body: payload, redirect: 'error', signal: controller.signal }); }
+          catch (_) { if (timedOut) throw runnerError(`OpenRouter timed out after ${Math.round(limitMs / 1000)} seconds.`, 'TIMEOUT', { costUsd: null }); if (signal?.aborted) throw runnerError('Job cancelled.', 'CANCELLED', { costUsd: null }); throw runnerError('Could not reach OpenRouter. Check the internet connection, then retry.', 'AI_NETWORK', { costUsd: null }); }
           if (response.status === 429 && tries < 2) {
             const waitSeconds = Number(response.headers?.get?.('retry-after'));
             await sleep(Math.min(30000, Number.isFinite(waitSeconds) && waitSeconds > 0 ? waitSeconds * 1000 : 2000 * (tries + 1)));
@@ -134,7 +143,7 @@ function createOpenRouterRunner({ getKey, fetchImpl = globalThis.fetch, clock = 
           }
           break;
         }
-        if (!response.ok) { let parsed = null; try { parsed = JSON.parse(await response.text()); } catch (_) { parsed = null; } throw statusError(response.status, parsed, model, 0); }
+        if (!response.ok) { let parsed = null; try { parsed = JSON.parse(await response.text()); } catch (_) { parsed = null; } throw statusError(response.status, parsed, model, response.status === 408 || response.status >= 500 ? null : 0); }
         started = true;
         await readSse(response, ({ data }) => {
           if (data === '[DONE]') return;
@@ -157,8 +166,7 @@ function createOpenRouterRunner({ getKey, fetchImpl = globalThis.fetch, clock = 
         throw runnerError(`OpenRouter stopped streaming before the answer finished: ${redact(error?.message || error)}`, 'AI_NETWORK', { costUsd });
       } finally { clearTimeout(timer); signal?.removeEventListener?.('abort', cancel); }
       if (idled && !finish) throw runnerError('OpenRouter went quiet for two minutes before finishing. Retry, or choose another model.', 'TIMEOUT', { costUsd: await recoverCost(credential, generationId) });
-      let costUsd = Number.isFinite(Number(usage?.cost)) ? Number(usage.cost) : await recoverCost(credential, generationId);
-      if (!Number.isFinite(costUsd)) costUsd = null;
+      const costUsd = reportedCost(usage?.cost) ?? await recoverCost(credential, generationId);
       return { text, usage, finish, generationId, returnedModel, streamError, costUsd };
     }
 

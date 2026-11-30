@@ -19,7 +19,7 @@ const INVALID_RESULT = new Set(['CLAUDE_INVALID_RESULT', 'AI_INVALID_RESULT']);
 
 // isCancelled(jobId): true when the call's run or job was cancelled after the call was asked for (index.js). Checked
 // after every wait that comes before the call is sent, so a cancel never misses a call that was still getting ready.
-function createTextRouter({ routing, connections, runners, catalog = null, writeJson, apiRequests = new Map(), maxBudgetUsd: defaultBudget = () => 1, onInvalidResult = null, isCancelled = () => false } = {}) {
+function createTextRouter({ routing, connections, runners, catalog = null, limits = null, writeJson, apiRequests = new Map(), maxBudgetUsd: defaultBudget = () => 1, onInvalidResult = null, isCancelled = () => false } = {}) {
   const stopIfCancelled = (jobId) => { if (jobId && isCancelled(jobId)) throw Object.assign(new Error('Job cancelled.'), { code: 'cancelled', costUsd: 0 }); };
   function invalidResult(error, { taskId, route, model }) {
     if (!error || typeof error !== 'object' || !INVALID_RESULT.has(error.code) || typeof error.rawText !== 'string') return;
@@ -36,18 +36,37 @@ function createTextRouter({ routing, connections, runners, catalog = null, write
   }
 
   async function run(args = {}) {
-    const { schema, prompt, cachePrefix = '', workspaceDir, outputPath, jobId, timeoutMs, onStream, streamField = 'answer', program = null, run: studioRun = null } = args;
+    const { jobId, program = null, run: studioRun = null } = args;
+    limits?.checkBudget(0, { settledOnly: true });
     const resolved = args.task || (args.taskId ? routing.resolve(args.taskId, { program, run: studioRun }) : legacyTask(args));
     if (resolved.kind && resolved.kind !== 'text') throw Object.assign(new Error(`${resolved.label || resolved.taskId} isn’t a writing job.`), { code: 'AI_ROUTING_PROBLEM' });
     if (resolved.problem) throw Object.assign(new Error(`${resolved.problem} Nothing was started.`), { code: 'AI_ROUTING_PROBLEM', costUsd: 0 });
-    const streamer = fieldStreamer(onStream, streamField);
     const route = await connections.require(resolved.route);
     stopIfCancelled(jobId);
     const runner = runners[route];
     if (!runner) throw Object.assign(new Error('That AI connection can’t write answers on this studio. Nothing was started.'), { code: 'AI_NOT_CONNECTED' });
-    streamer?.status(`Writing with ${resolved.modelLabel || resolved.model || 'the default model'} · ${routing.routeLabel(route)}`);
     const budget = args.maxBudgetUsd ?? defaultBudget();
-    const common = { schema, prompt, cachePrefix, model: resolved.model, effort: resolved.effort || undefined, maxBudgetUsd: budget, timeoutMs, workspaceDir, outputPath, jobId, ...(streamer ? { onDelta: streamer.push } : {}) };
+    if (!limits) return runResolved(args, resolved, route, runner, budget);
+    if (route !== 'codex' && (typeof budget === 'boolean' || !Number.isFinite(Number(budget)) || Number(budget) < 0.01 || Number(budget) > 100)) {
+      throw Object.assign(new Error('The AI budget must be between $0.01 and $100.'), { code: 'AI_BAD_INPUT', costUsd: 0 });
+    }
+    return limits.run((allowanceUsd, beforeDispatch) => {
+      args.onLimitStart?.();
+      stopIfCancelled(jobId);
+      return runResolved(args, resolved, route, runner, allowanceUsd, beforeDispatch);
+    }, {
+      reserveUsd: Number(budget), minUsd: 0.01, unmetered: route === 'codex',
+      basis: route === 'openrouter' ? 'observed' : 'estimated', textDispatch: true,
+      register: args.onLimitCancel, onWait: args.onWait,
+    });
+  }
+
+  async function runResolved(args, resolved, route, runner, budget, beforeDispatch) {
+    const { schema, prompt, cachePrefix = '', workspaceDir, outputPath, jobId, timeoutMs, onStream, streamField = 'answer' } = args;
+    const streamer = fieldStreamer(onStream, streamField);
+    streamer?.status(`Writing with ${resolved.modelLabel || resolved.model || 'the default model'} · ${routing.routeLabel(route)}`);
+    const dispatch = beforeDispatch ? { beforeDispatch } : {};
+    const common = { schema, prompt, cachePrefix, model: resolved.model, effort: resolved.effort || undefined, maxBudgetUsd: budget, timeoutMs, workspaceDir, outputPath, jobId, ...dispatch, ...(streamer ? { onDelta: streamer.push } : {}) };
     let result;
     try {
       if (['claude-api', 'openrouter', 'openai'].includes(route)) {
@@ -62,11 +81,13 @@ function createTextRouter({ routing, connections, runners, catalog = null, write
           const known = live?.known ? live : resolved.price?.known ? resolved.price : null;
           const price = known ? { inputUsdPerMTok: known.inputUsdPerMTok, outputUsdPerMTok: known.outputUsdPerMTok, cacheReadUsdPerMTok: known.cacheReadUsdPerMTok } : null;
           const call = route === 'claude-api'
-            ? { schema, prompt, ...(cachePrefix ? { cachePrefix } : {}), model: resolved.model, effort: resolved.effort || undefined, maxBudgetUsd: budget, timeoutMs, signal: controller.signal, ...(streamer ? { onDelta: streamer.push } : {}) }
+            ? { schema, prompt, ...(cachePrefix ? { cachePrefix } : {}), model: resolved.model, effort: resolved.effort || undefined, maxBudgetUsd: budget, timeoutMs, signal: controller.signal, ...dispatch, ...(streamer ? { onDelta: streamer.push } : {}) }
             : { ...common, signal: controller.signal, profile, price };
           stopIfCancelled(jobId);
           const { output, receipt } = await runner.run(call);
-          if (outputPath) writeJson(outputPath, output);
+          if (outputPath) {
+            try { writeJson(outputPath, output); } catch (error) { error.costUsd = receipt?.costUsd; throw error; }
+          }
           result = { output, receipt, stdout: '' };
         } finally { if (jobId && apiRequests.get(jobId) === controller) apiRequests.delete(jobId); }
       } else result = await runner.run(common);

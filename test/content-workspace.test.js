@@ -34,6 +34,24 @@ async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(pro
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it('serves collected program evidence only in its workspace and program scope', async () => {
+    const datasets = [{ id: 'dataset-a', name: 'Test evidence', platform: 'x', itemCount: 5 }];
+    const h = harness({ datasets });
+    const run = await discover(h);
+    Object.assign(datasets[0], { workspaceId: run.workspaceId, researchRunId: run.id });
+    let scopes = new Set([run.programId]);
+    let capabilities = ['dataTools', 'readResearch'];
+    const viewer = createContentWorkspace({ ...h.deps, getCallerRole: () => 'editor', getCallerPrograms: () => scopes, getCallerCapabilities: () => capabilities });
+    expect(await viewer.readProgramDataset('dataset-a')).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: 'source-0' })]) });
+    scopes = new Set(['other-program']);
+    await expect(viewer.readProgramDataset('dataset-a')).rejects.toMatchObject({ status: 404 });
+    scopes = null;
+    const otherWorkspace = h.api.publicState().workspaces.find((row) => row.id !== run.workspaceId);
+    await expect(viewer.withWorkspace(otherWorkspace.id, () => viewer.readProgramDataset('dataset-a'))).rejects.toMatchObject({ status: 404 });
+    capabilities = ['dataTools'];
+    await expect(viewer.readProgramDataset('dataset-a')).rejects.toMatchObject({ status: 403 });
+  });
+
   it('watches repeats, writes sourced follow-ups with prior links, and persists a corroborated breaking story', async () => {
     let day = 20; let editorialKind = '';
     const h = harness({
@@ -236,7 +254,60 @@ describe('persistent content workspace orchestration', () => {
     expect(h.api.publicState().assets).toHaveLength(2); expect(h.api.publicState().assets.some(a => a.id === before[0].id)).toBe(true);
     expect(h.calls.filter(c => c.schema.properties.quotes)).toHaveLength(1);
   });
-  it('tells hooks.onRunEnded when a run fails, with the step it reached and the error, but not when it is cancelled', async () => {
+  it('reconciles an interrupted report allowance once and shares the available cap with a theme that has no report yet', async () => {
+    let restarting; let firstRetryCap;
+    const h = harness({ count: 6, runAI: (request, _calls, output) => {
+      if (stageOf(request) === 'toolkit' && !restarting) throw new Error('Temporary toolkit failure');
+      if (stageOf(request) === 'toolkit' && firstRetryCap === undefined) firstRetryCap = restarting.readStudioRun({ runId: request.runId }).maxBudgetUsd;
+      return output(request);
+    } });
+    const run = await discover(h);
+    const partial = await approveAndContinue(h, run);
+    const firstLink = partial.reportRunIds[0];
+    const statePath = path.join(h.root, 'state.json');
+    const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const parent = state.researchRuns.find(row => row.id === run.id);
+    const child = state.contentRuns.find(row => row.id === firstLink.runId);
+    const savedAsset = child.jobs.find(job => job.id === 'evidence-report').assetId;
+    const otherTheme = { ...parent.themes[0], id: 'theme-second-approved', name: 'Dashboard assembly pain' };
+    parent.themes.push(otherTheme);
+    parent.status = 'running'; parent.reservedUsd = 10;
+    parent.reportRunIds[0].budgetAttempt = { beforeUsd: .25, allocationUsd: 8 };
+    child.status = 'running'; child.reservedUsd = 1.25;
+    child.jobs.find(job => job.id === 'editorial-toolkit').status = 'running';
+    fs.writeFileSync(statePath, JSON.stringify(state));
+    const runFolder = path.join(h.root, 'runs', run.id);
+    for (const filename of fs.readdirSync(runFolder).filter(name => name.endsWith('.validated.json'))) {
+      const file = path.join(runFolder, filename);
+      const cached = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!cached.assignments) continue;
+      for (const [index, assignment] of cached.assignments.entries()) if (index % 2) assignment.themeId = otherTheme.id;
+      fs.writeFileSync(file, JSON.stringify(cached));
+    }
+
+    h.calls.length = 0;
+    restarting = createContentWorkspace(h.deps);
+    restarting.recoverInterrupted(); restarting.recoverInterrupted();
+    expect(h.calls).toHaveLength(0);
+    expect(restarting.readStudioRun({ runId: parent.id })).toMatchObject({ status: 'partial', stopReason: 'restart', maxBudgetUsd: 10, reservedUsd: 3 });
+    const stoppedChild = restarting.readStudioRun({ runId: child.id });
+    expect(stoppedChild).toMatchObject({ status: 'partial', stopReason: 'restart', reservedUsd: 1.25 });
+    for (const maxBudgetUsd of [10, 1.26]) {
+      expect(() => restarting.retryStudioRun({ runId: child.id, maxBudgetUsd, refreshPrompts: true })).toThrow(expect.objectContaining({ status: 409, code: 'parentReportBudget' }));
+    }
+    expect(restarting.readStudioRun({ runId: child.id })).toEqual(stoppedChild);
+    expect(h.calls).toHaveLength(0);
+    expect(restarting.retryStudioRun({ runId: parent.id })).toMatchObject({ status: 'queued', message: 'Resuming from saved progress.' });
+    await restarting.waitForIdle();
+    expect(firstRetryCap).toBe(4.75); // The child's $1.25 already held, plus half of the parent's remaining $7.
+    const done = restarting.readStudioRun({ runId: parent.id });
+    expect(done).toMatchObject({ status: 'succeeded', maxBudgetUsd: 10, reportRunIds: [firstLink, expect.objectContaining({ themeId: otherTheme.id })] });
+    expect(done.stopReason).toBeUndefined();
+    expect(done.reservedUsd).toBeCloseTo(3.003, 6);
+    expect(restarting.readStudioRun({ runId: child.id }).jobs[0].assetId).toBe(savedAsset);
+    expect(h.calls.map(stageOf)).toEqual(['toolkit', 'trend-report', 'toolkit']);
+  });
+  it('tells hooks.onRunEnded about a provider failure, but skips restart interruptions and user cancellations', async () => {
     const ended = [];
     const h = harness({ count: 405, runAI: async (request, calls, output) => { if (stageOf(request) === 'discovery' && calls.filter(c => stageOf(c) === 'discovery').length === 2) throw new Error('Provider down for /app/data/x.json'); return output(request); } });
     const api = createContentWorkspace({ ...h.deps, hooks: { onRunEnded: event => { ended.push(event); throw new Error('an alert never changes the run'); } } });
@@ -245,10 +316,12 @@ describe('persistent content workspace orchestration', () => {
     expect(ended).toHaveLength(1);
     expect(ended[0]).toMatchObject({ run: { id: run.id, status: 'failed', type: 'research', costUsd: expect.any(Number) }, error: 'Provider down for /app/data/x.json' });
     expect(ended[0].reached).toEqual(expect.any(String)); expect(ended[0].reached).not.toBe(ended[0].error);
-    // A restart that finds a run still going marks it failed and says so too.
+    // A restart that finds a run still going saves its distinct stop reason without sending a failure alert.
     const persisted = JSON.parse(fs.readFileSync(path.join(h.root, 'state.json'), 'utf8')); persisted.researchRuns[0].status = 'running'; persisted.researchRuns[0].message = 'Tagging posts · batch 64 of 65'; fs.writeFileSync(path.join(h.root, 'state.json'), JSON.stringify(persisted));
-    createContentWorkspace({ ...h.deps, hooks: { onRunEnded: event => ended.push(event) } }).recoverInterrupted();
-    expect(ended[1]).toMatchObject({ run: { id: run.id, status: 'failed' }, reached: 'Tagging posts · batch 64 of 65', error: expect.stringMatching(/app stopped/) });
+    const restarted = createContentWorkspace({ ...h.deps, hooks: { onRunEnded: event => ended.push(event) } });
+    restarted.recoverInterrupted();
+    expect(restarted.readStudioRun({ runId: run.id })).toMatchObject({ status: 'failed', stopReason: 'restart', message: expect.stringMatching(/app stopped/) });
+    expect(ended).toHaveLength(1);
     // Cancelled mid-call: no alert.
     let release; let started; const ready = new Promise(resolve => { started = resolve; }); const gate = new Promise(resolve => { release = resolve; });
     const c = harness({ runAI: async (request, calls, output) => { started(); await gate; return output(request); } }); const quiet = [];
@@ -256,6 +329,29 @@ describe('persistent content workspace orchestration', () => {
     cancelling.saveResearchProgram(program()); const stopping = cancelling.startResearchRun({ programId: 'program-a', datasetIds: ['dataset-a'] });
     await ready; await cancelling.cancelStudioRun({ runId: stopping.id }); release(); await cancelling.waitForIdle();
     expect(cancelling.readStudioRun({ runId: stopping.id }).status).toBe('cancelled'); expect(quiet).toEqual([]);
+  });
+  it('lets admitted work drain, then checkpoints a still-running request before its abort returns', async () => {
+    let started; let abort;
+    const calling = new Promise(resolve => { started = resolve; });
+    const h = harness({ runAI: () => new Promise((_resolve, reject) => { abort = reject; started(); }) });
+    let draining = false;
+    const api = createContentWorkspace({ ...h.deps, isDraining: () => draining });
+    api.saveResearchProgram(program());
+    const run = api.startResearchRun({ programId: 'program-a', datasetIds: ['dataset-a'] });
+    await calling;
+    try {
+      draining = true;
+      expect(() => api.createContentRun({})).toThrow(expect.objectContaining({ code: 'restarting' }));
+      expect(api.readStudioRun({ runId: run.id }).status).toBe('running');
+      api.interruptActiveWork();
+      const checkpoint = JSON.parse(fs.readFileSync(path.join(h.root, 'state.json'), 'utf8')).researchRuns[0];
+      expect(checkpoint).toMatchObject({ id: run.id, status: 'failed', stopReason: 'restart' });
+      expect(checkpoint.reservedUsd).toBeGreaterThan(0);
+      expect(api.activeWork({ includeInterrupted: true })).toHaveLength(1);
+    } finally { abort(new Error('provider request aborted')); await api.waitForIdle(); }
+    expect(api.readStudioRun({ runId: run.id })).toMatchObject({ stopReason: 'restart', message: expect.stringMatching(/app stopped/) });
+    expect(api.activeWork({ includeInterrupted: true })).toHaveLength(0);
+    expect(h.calls).toHaveLength(1);
   });
   it('cancels while awaiting theme review without discarding discovered evidence', async () => {
     const h = harness(); const run = await discover(h); const callsBefore = h.calls.length;

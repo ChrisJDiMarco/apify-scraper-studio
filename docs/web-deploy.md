@@ -305,7 +305,9 @@ Both answer without signing in, never reveal paths, people or counts, and aren't
 | Endpoint | Answers | Use it for |
 | --- | --- | --- |
 | `GET /healthz` | `200 {"ok":true}` whenever the server process answers | Liveness: restart the container when it fails (Kubernetes `livenessProbe`). |
-| `GET /readyz` | `200` when ready, `503` otherwise, with `{"ready":…,"version":"0.3.0","checks":{"data":"ok"\|"unwritable","disk":"ok"\|"low","lock":"ok"\|"lost","draining":false\|true}}` | Readiness: the data folder takes a write, has `STUDIO_MIN_FREE_MB` free, this process still holds the data-folder lock, and it isn't stopping. Load balancers, Kubernetes `readinessProbe`, uptime monitors. |
+| `GET /readyz` | `200` when ready and `503` otherwise. JSON includes `ready`, `version`, and `checks` with `data`, `disk`, `lock`, `draining`, and `paidWork`. | The data folder accepts writes, has at least `STUDIO_MIN_FREE_MB` free, and remains locked by this process. The process is ready until it starts draining. |
+
+`checks.paidWork` reports `active`, `idle`, or `unknown`. It covers accepted paid requests and background work across workspaces. A busy studio remains ready and continues serving traffic. The response contains no run titles, people, or counts.
 
 The image's `HEALTHCHECK` probes `/readyz` on the bind address every 30 seconds, so `docker ps` shows the container
 unhealthy when the volume fills up or turns read-only. Plain Docker doesn't restart unhealthy containers; alert on
@@ -313,6 +315,14 @@ it. Kubernetes ignores the image's `HEALTHCHECK`: set the probes yourself. Behin
 can let an outside monitor reach both (`deploy/compose/oauth2-proxy.cfg.example`).
 
 ## Stopping and updating
+
+Check the running version immediately before starting a deploy. Use the studio base URL for `STUDIO_URL`.
+
+```sh
+curl -fsS "$STUDIO_URL/readyz" | jq -e '.ready == true and .checks.paidWork == "idle"'
+```
+
+An `active` result means you should wait for work to finish. If the field is missing or `unknown`, check the studio’s Activity page and the running instance logs, then coordinate a quiet release window. The probe reads current activity and a new request can still arrive before the platform sends SIGTERM. Check that your platform forwards SIGTERM and allows at least `STUDIO_DRAIN_SECONDS` plus five seconds for checkpointing and shutdown.
 
 On SIGTERM or SIGINT (`docker stop`, `systemctl stop`, a Kubernetes rollout, Ctrl-C) the server **drains**:
 
@@ -322,9 +332,11 @@ On SIGTERM or SIGINT (`docker stop`, `systemctl stop`, a Kubernetes rollout, Ctr
    making assets, Ask AI, prompt tests, data tools). Reads, saves outside those capabilities, and Stop still work.
 3. Running work (research and content runs, background jobs, AI calls, requests in flight) gets up to
    `STUDIO_DRAIN_SECONDS` to finish.
-4. Whatever is still running is stopped, the schedules stop, and the server exits. Stopped runs show "The app stopped
-   during this run" after the next start, and Retry finishes them.
-5. The data-folder lock is released last, when the process exits, after the stopped work has written its state.
+4. At the deadline the server checkpoints unfinished runs as interrupted by restart and stops local work. Saved stages,
+   completed outputs, provider IDs and reservations stay with the run. A provider job can continue remotely.
+5. After startup, review interrupted runs in Activity. Retry the existing run to resume it when appropriate. Interrupted
+   runs need an explicit retry. Later scheduled occurrences follow their saved cadence.
+6. The data-folder lock is released when the old process exits. Check that the new build reports `ready: true` and the expected `X-Studio-Build` before reopening the release window.
 
 A second signal skips the wait. Give the platform a grace period longer than `STUDIO_DRAIN_SECONDS`, or it kills the
 process mid-drain: Docker's default is 10 seconds (`docker stop -t`, Compose `stop_grace_period`), Kubernetes' 30

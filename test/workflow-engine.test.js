@@ -233,6 +233,17 @@ describe('workflow engine: access, triggers and recovery', () => {
     const taken = h.engine.approveBudget({ workflowId: workflow.id, takeOver: true }, { id: 'member-2', name: 'Second admin' });
     expect(taken).toMatchObject({ owner: { id: 'member-2' }, needsAdmin: false });
   });
+  it('checks the Monday capability before sending a trend at review time', async () => {
+    const denied = [];
+    const h = harness({ denied });
+    const review = steps(h.program.id, { approve: { mode: 'review', rules: [] } });
+    review.find((step) => step.kind === 'monday').alsoAtReview = true;
+    await approvedWorkflow(h, { steps: review });
+    denied.push('syncTrendBoardToMonday');
+    h.setTime(MONDAY); await h.settle();
+    expect(onlyRun(h).status).toBe('waiting-review');
+    expect(h.monday.syncCards).not.toHaveBeenCalled();
+  });
   it('records a skipped run while the program’s own run waits for review', async () => {
     const h = harness();
     await approvedWorkflow(h);
@@ -296,14 +307,30 @@ describe('workflow engine: access, triggers and recovery', () => {
     expect(() => h.engine.save({ workflow: { name: 'Weekly SEO watch', trigger: WEEKLY, steps: steps(h.program.id) } }, riley)).toThrow(expect.objectContaining({ status: 403, message: expect.stringMatching(/Update Monday|Monday/) }));
     expect(h.engine.save({ workflow: { name: 'Weekly SEO watch', trigger: WEEKLY, steps: steps(h.program.id).filter((step) => step.kind !== 'monday') } }, riley)).toMatchObject({ owner: { id: 'member-riley' } });
   });
-  it('rebuilds lost links from the children after a restart', async () => {
+  it('rebuilds a lost child link and its durable commitment once after a restart', async () => {
     const h = harness();
     await approvedWorkflow(h, { approve: { mode: 'review', rules: [] } });
     h.setTime(MONDAY); await h.settle();
     const run = onlyRun(h);
-    h.store.change((data) => { const row = data.runs.find((entry) => entry.id === run.id); row.steps[0].refs = {}; row.steps[0].status = 'pending'; });
+    const child = h.workspace.publicState().researchRuns[0];
+    expect(child.workflow.committedUsd).toBe(run.committedUsd);
+    h.store.change((data) => { const row = data.runs.find((entry) => entry.id === run.id); row.steps[0].refs = {}; row.steps[0].status = 'pending'; row.committedUsd = 0; });
     h.engine.recover();
-    expect(h.engine.readRun({ runId: run.id }).steps[0].refs.researchRunId).toBe(h.workspace.publicState().researchRuns[0].id);
+    h.engine.recover();
+    const recovered = h.engine.readRun({ runId: run.id });
+    expect(recovered.steps[0].refs.researchRunId).toBe(child.id);
+    expect(recovered.committedUsd).toBe(run.committedUsd);
+  });
+  it('holds legacy budget room if recovery finds no recorded child commitment', async () => {
+    const h = harness();
+    await approvedWorkflow(h, { approve: { mode: 'review', rules: [] } });
+    h.setTime(MONDAY); await h.settle();
+    const run = onlyRun(h);
+    const child = h.workspace.publicState().researchRuns[0];
+    h.workspace.linkRunToWorkflow({ runId: child.id, link: { id: run.workflowId, runId: run.id, name: run.workflowName } });
+    h.store.change((data) => { const row = data.runs.find((entry) => entry.id === run.id); row.steps[0].refs = {}; row.steps[0].status = 'pending'; row.committedUsd = 0; });
+    h.engine.recover();
+    expect(h.engine.readRun({ runId: run.id })).toMatchObject({ committedUsd: run.capUsd });
   });
   it('starts nothing new once stopped for a restart', async () => {
     const h = harness();

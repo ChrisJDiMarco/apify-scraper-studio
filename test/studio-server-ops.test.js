@@ -18,14 +18,19 @@ const resources = [];
 afterEach(async () => { for (const r of resources.splice(0)) { r.release?.(); r.server.closeAllConnections?.(); await new Promise((resolve) => r.server.close(resolve)); fs.rmSync(r.root, { recursive: true, force: true }); } });
 
 function fakeRuntime(root, handlers) {
-  const listeners = new Set();
+  const listeners = new Map();
   return {
     settings: { transferDir: path.join(root, 'transfers'), dataDir: path.join(root, 'data') },
     channels: () => Object.keys(handlers),
     provided: () => null,
+    busyWork: () => [],
     async invoke(name, payload, context = {}) { const out = await handlers[name](payload, context); const envelope = out && typeof out === 'object' && 'files' in out; return { result: envelope ? out.result : out, files: envelope ? out.files : [], opens: [] }; },
-    onBroadcast: (_, listener) => { listeners.add(listener); return () => listeners.delete(listener); },
-    broadcast: (state) => { for (const listener of listeners) listener(state); },
+    onBroadcast: (name, listener) => {
+      if (!listeners.has(name)) listeners.set(name, new Set());
+      listeners.get(name).add(listener);
+      return () => listeners.get(name).delete(listener);
+    },
+    broadcast: (state, name = 'state-changed') => { for (const listener of listeners.get(name) || []) listener(state); },
   };
 }
 async function fixture({ handlers = {}, before, ...options } = {}) {
@@ -69,7 +74,7 @@ describe('health checks', () => {
     const live = await h.request('/healthz'); expect(live.status).toBe(200); expect(await live.json()).toEqual({ ok: true });
     expect(live.headers.get('cache-control')).toBe('no-store');
     const ready = await h.request('/readyz'); expect(ready.status).toBe(200);
-    expect(await ready.json()).toEqual({ ready: true, version: expect.any(String), checks: { data: 'ok', disk: 'ok', lock: 'ok', draining: false } });
+    expect(await ready.json()).toEqual({ ready: true, version: expect.any(String), checks: { data: 'ok', disk: 'ok', lock: 'ok', draining: false, paidWork: 'idle' } });
     expect((await h.request('/readyz', { method: 'HEAD' })).status).toBe(200);
     expect((await h.request('/healthz', { method: 'POST', body: {} })).status).toBe(405);
     expect(JSON.stringify(await (await h.request('/readyz')).json())).not.toContain(h.root);
@@ -93,6 +98,26 @@ describe('health checks', () => {
 });
 
 describe('stopping for a deploy', () => {
+  it('reports active paid work during preflight and from the host without exposing job details', async () => {
+    let finish; let entered;
+    const ready = new Promise(resolve => { entered = resolve; });
+    const h = await fixture({ handlers: { [channel('startResearchRun')]: () => new Promise(resolve => { finish = resolve; entered(); }) } });
+    const cookie = await h.login();
+    const pending = h.rpc(cookie, channel('startResearchRun'), {});
+    await ready;
+    try {
+      const preflight = await h.request('/readyz');
+      expect(preflight.status).toBe(200);
+      expect((await preflight.json()).checks.paidWork).toBe('active');
+    } finally { finish({ started: true }); await pending; }
+    h.runtime.busyWork = ({ paidOnly }) => paidOnly ? ['Confidential project name'] : [];
+    const active = await (await h.request('/readyz')).json();
+    expect(active.checks.paidWork).toBe('active');
+    expect(JSON.stringify(active)).not.toContain('Confidential project name');
+    h.runtime.busyWork = () => null;
+    expect((await (await h.request('/readyz')).json()).checks.paidWork).toBe('unknown');
+  });
+
   it('refuses new paid work while draining, keeps reads and Stop working, and tells open tabs', async () => {
     const h = await fixture(); const cookie = await h.login();
     expect(DRAIN_REFUSED.has(channel('startResearchRun'))).toBe(true);
@@ -100,6 +125,7 @@ describe('stopping for a deploy', () => {
     for (const method of roles.readMethods) expect(DRAIN_REFUSED.has(channel(method))).toBe(false);
     const tab = await readStream(h.base, cookie, /event: hello/);
     h.studio.drain();
+    expect(h.runtime.settings.draining).toBe(true);
     await tab.next(/event: restarting/);
     const refused = await h.rpc(cookie, channel('startResearchRun'), {});
     expect(refused.status).toBe(503); expect(await refused.json()).toEqual({ error: 'The studio is restarting for an update. Try again in a minute.', code: 'restarting' });
@@ -163,6 +189,22 @@ describe('live updates', () => {
     expect((await h.rpc(cookie, 'state')).headers.get('x-studio-build')).toBe('index-NEW1.js index-CSS1.css');
     const tab = await readStream(h.base, cookie, /event: hello\ndata: .*\n\n/);
     expect(tab.text).toContain('event: hello\ndata: {"build":"index-NEW1.js index-CSS1.css"}'); tab.abort();
+  });
+
+  it('coalesces research counters and sends only the progress projected for the signed-in viewer', async () => {
+    const h = await fixture(); const cookie = await h.login();
+    h.runtime.provided = (name) => name === 'people' ? {
+      ownerIdentity: () => ({ id: 'owner', role: 'admin', via: 'password' }),
+      viewProgress: (updates, identity) => updates.filter((entry) => entry.owner === identity.id).map(({ runId, completed }) => ({ runId, completed })),
+    } : null;
+    const tab = await readStream(h.base, cookie, /event: hello/);
+    h.runtime.broadcast({ runId: 'visible', completed: 1, owner: 'owner' }, 'research-progress');
+    h.runtime.broadcast({ runId: 'private', completed: 4, owner: 'other' }, 'research-progress');
+    h.runtime.broadcast({ runId: 'visible', completed: 3, owner: 'owner' }, 'research-progress');
+    const update = await tab.next(/event: research-progress\n.*\n\n/);
+    expect(update.text).toContain('event: research-progress\ndata: [{"runId":"visible","completed":3}]');
+    expect(update.text).not.toMatch(/state-changed|private|"owner"/);
+    tab.abort();
   });
 
   it('tells a tab past the server’s stream limit that live updates are paused, and lets the browser ask again', async () => {

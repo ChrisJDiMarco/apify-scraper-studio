@@ -462,11 +462,12 @@ function publicState() {
 }
 // The workflow engine's share of the studio state (empty until the engine exists; roles.js empties it without
 // readWorkflows, and money is stripped without seeCosts like every *Usd field).
-function workflowsInto(studio) {
+function workflowStateFor(studio, scope) {
   const empty = { workflows: [], workflowRuns: [], playbooks: [], workflowSummary: { active: 0, paused: 0, drafts: 0, waiting: 0, monthSpentUsd: 0, monthCapUsd: 0 } };
-  let extra = empty; try { extra = workflowEngine ? workflowEngine.publicState(studio.activeWorkspaceId, { programs: studio.programs }) : empty; } catch (error) { console.warn(`Workflows could not be read: ${error.message}`); }
-  return { ...studio, ...extra };
+  try { return workflowEngine ? workflowEngine.publicState(studio.activeWorkspaceId, { programs: studio.programs, studio, programScope: scope }) : empty; }
+  catch (error) { console.warn(`Workflows could not be read: ${error.message}`); return empty; }
 }
+const workflowsInto = (studio) => ({ ...studio, ...workflowStateFor(studio) });
 
 // { [assetId]: url } of the active workspace's reports the Google Drive folder sync has copied, for Open in Drive, and
 // driveStale, those of them changed since their Doc was written, for Save to Drive's Update in Drive (roles.js empties
@@ -1472,7 +1473,7 @@ function spawnCodex(command, args, cwd, options = {}) {
     if (command === 'claude') Object.assign(environment, CLAUDE_CLI_ENV);
     let child;
     if (options.jobId && cancelledSinceAsked(options.jobId)) { reject(cancelledError()); return; }
-    try { child = spawnCliProcess(command, args, { cwd, env: environment }); } catch (error) { reject(error); return; }
+    try { child = spawnCliProcess(command, args, { cwd, env: environment }); } catch (error) { error.costUsd = 0; reject(error); return; }
     if (options.stdin != null) { child.stdin.on('error', () => {}); child.stdin.end(options.stdin); }
     if (options.jobId) jobProcesses.set(options.jobId, child);
     let stdout = '';
@@ -1504,7 +1505,10 @@ function spawnCodex(command, args, cwd, options = {}) {
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
     });
-    child.on('error', (error) => finish(() => reject(error)));
+    child.on('error', (error) => finish(() => {
+      if (!child.pid) error.costUsd = 0;
+      reject(error);
+    }));
     // A cancelled job reads as cancelled however it ended: taskkill on Windows reports exit code 1 and no signal.
     child.on('close', (code) => {
       finish(() => {
@@ -1701,8 +1705,8 @@ const aiRoutes = createAiRoutes({
   getScope: storageWorkspaceId,
   platform: process.platform, // PowerShell or Terminal in the sign-in hints; index.js's own value, so test harnesses can set it
   shared: WEB_RUNTIME, // the browser studio: "auto" is the API key; the Claude app only when an admin chooses it
-  spawn: async (command, args, { cwd, stdin, timeoutMs, jobId } = {}) => { await loginShellPathReady; return spawnCodex(command, args, cwd || app.getPath('userData'), { stdin, timeoutMs, providerLabel: 'Claude', ...(jobId ? { jobId } : {}) }); },
-  onSpend: (usd) => aiLimits.record(usd), checkBudget: () => aiLimits.checkBudget(),
+  spawn: async (command, args, { cwd, stdin, timeoutMs, jobId } = {}) => { await loginShellPathReady; return spawnCodex(command, args, cwd || app.getPath('userData'), { stdin, timeoutMs, providerLabel: 'Claude', ...(jobId ? { jobId, keepStdoutOnError: true } : {}) }); },
+  runLimited: (task, options) => aiLimits.run(task, options),
   getKey, getSettings: () => loadData().settings, dataDir: () => dataRoot(), describeError: safeServiceError,
   // New API keys sit on low rate limits; large discovery batches can draw a 429, so retry a little more.
   createRunner: ({ apiKey }) => require('../shared/anthropic-runner').createAnthropicRunner({ apiKey, maxRetries: 4 }),
@@ -1723,7 +1727,7 @@ async function checkAi(payload = {}) {
 }
 
 // Optional studio-wide AI limits (src/main/ai-limits.js: STUDIO_AI_CONCURRENCY, STUDIO_DAILY_AI_BUDGET_USD); unset, every
-// call runs at once as before. Pictures go through the same limits (the image provider below).
+// call runs at once as before. Text, pictures and video share the same queue and budget.
 const aiLimits = require('./ai-limits').createAiLimits({ env: process.env, file: dataPath('ai-spend.json') });
 
 // The flags this Codex CLI's `exec` takes (codexExecSupport), read once from its --help; checkAi reads them again.
@@ -1755,6 +1759,7 @@ const callAskedAt = new Map(); // jobId → ms
 const cancelledAt = new Map(); // run or job id → ms
 function noteCancelled(id) { if (!id) return; cancelledAt.set(String(id), Date.now()); if (cancelledAt.size > 500) for (const [key, at] of cancelledAt) if (Date.now() - at > 3600000) cancelledAt.delete(key); }
 function cancelledSinceAsked(jobId) {
+  if (WEB_RUNTIME && require('./web-runtime').settings.stopping) return true;
   const asked = callAskedAt.get(jobId); if (asked === undefined) return false;
   const id = String(jobId); const run = id.includes('::') ? id.slice(0, id.indexOf('::')) : id;
   return [id, run].some((key) => (cancelledAt.get(key) ?? -1) >= asked);
@@ -1766,14 +1771,17 @@ async function generateStructuredOutput(args) {
   try { return await generateStructuredOutputLimited(args); } finally { if (tracked) callAskedAt.delete(tracked); }
 }
 async function generateStructuredOutputLimited(args) {
-  if (!aiLimits.enabled) return generateStructuredOutputNow(args);
+  if (!aiLimits.enabled) return textRouter.run(args);
   const { jobId, onWait, onStart } = args; let waiting = null; let waited = false;
   try {
-    return await aiLimits.run(() => {
-      if (jobId && waiting && apiRequests.get(jobId) === waiting) apiRequests.delete(jobId);
-      if (waited) { try { onStart?.(); } catch (_) { /* a message is a courtesy */ } }
-      return generateStructuredOutputNow(args);
-    }, { reserveUsd: Number.isFinite(Number(args.maxBudgetUsd)) ? Number(args.maxBudgetUsd) : aiRouting.current().maxBudgetUsd, onWait: (position) => { waited = true; onWait?.(position); }, register: (cancel) => { if (jobId && !apiRequests.has(jobId)) { waiting = { abort: cancel }; apiRequests.set(jobId, waiting); } } });
+    return await textRouter.run({ ...args,
+      onWait: (position) => { waited = true; onWait?.(position); },
+      onLimitCancel: (cancel) => { if (jobId && !apiRequests.has(jobId)) { waiting = { abort: cancel }; apiRequests.set(jobId, waiting); } },
+      onLimitStart: () => {
+        if (jobId && waiting && apiRequests.get(jobId) === waiting) apiRequests.delete(jobId);
+        if (waited) { try { onStart?.(); } catch (_) { /* a message is a courtesy */ } }
+      },
+    });
   } finally { if (jobId && waiting && apiRequests.get(jobId) === waiting) apiRequests.delete(jobId); }
 }
 
@@ -1806,7 +1814,7 @@ const cliRunners = require('./cli-runners');
 // paid call.
 const aiDiagnostics = require('./ai-diagnostics').createAiDiagnostics({ dir: () => dataPath('content-studio', 'diagnostics') });
 const textRouter = require('./text-router').createTextRouter({
-  routing: aiRouting, connections: aiConnections, catalog: aiCatalog, writeJson, apiRequests, isCancelled: (jobId) => cancelledSinceAsked(jobId),
+  routing: aiRouting, connections: aiConnections, catalog: aiCatalog, limits: aiLimits.enabled ? aiLimits : null, writeJson, apiRequests, isCancelled: (jobId) => cancelledSinceAsked(jobId),
   maxBudgetUsd: () => aiRouting.current().maxBudgetUsd,
   onInvalidResult: (event) => aiDiagnostics.record(event),
   runners: {
@@ -1817,15 +1825,6 @@ const textRouter = require('./text-router').createTextRouter({
     openai: openAiTextRunner,
   },
 });
-
-// `cachePrefix` (optional) is the stable start of the prompt: the API route caches it in its own system block; the Claude
-// app and Codex take one prompt, so for them it simply leads the prompt. `timeoutMs` applies on every route.
-// `taskId` (or a resolved `task`, from a run's snapshot) chooses the connection, model and effort (ai-routing.js); a call
-// with neither uses the studio's text default with the `model` and `effort` it passes, as before Model routing.
-// `onStream` receives { type: 'text', delta } for the answer field as it is written and { type: 'status', text }.
-async function generateStructuredOutputNow(args) {
-  return textRouter.run(args);
-}
 
 async function askFindings(payload = {}) {
   const question = stringValue(payload.question, 'Question', { required: true, max: 4000 });
@@ -1954,6 +1953,7 @@ const contentWorkspace = createContentWorkspace({
   // Who started a run, decided a trend or edited a report: the person making this call (read once at each method's entry).
   actor: () => actingAs.getStore() || access.actorForCall(),
   root: dataPath('content-studio'), emit: () => { emitStateSoon(); workflowEngine?.poke(); },
+  emitProgress: WEB_RUNTIME ? (progress) => emit('research-progress', progress) : null,
   isWorkflowCall, hooks: {
     onResearchRunStarted: (run) => workflowEngine?.onResearchRunStarted(run), onAssetEdited: (event) => reportDocs?.outsideEdit(event),
     onRunEnded: (event) => runAlerts.runEnded(event),
@@ -2020,7 +2020,7 @@ workspaceService = contentWorkspace;
 // ── Access ────────────────────────────────────────────────────────────────────────────────────────
 // Who is calling and what they may do (src/main/access.js, policy in src/shared/roles.json). On the Mac the one person is
 // an admin, and View as lives in this process; on the web each browser request carries its identity and session.
-const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) } });
+const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor });
 const OWNER_IDENTITY = Object.freeze({ id: 'owner', name: 'Studio admin', email: '', role: 'admin', channelId: null, via: 'password', disabled: false, memberSince: null });
 // The browser studio's sign-in, for studio-server.js: the admin password, a trusted SSO email, Google or a one-time
 // sign-in link becomes an identity, and each live-update stream is written as that person's projection of the state.
@@ -2057,6 +2057,13 @@ if (WEB_RUNTIME) require('./web-runtime').provide('people', {
     await sendEmail('sign-in-link', member.email, emailTemplates.signInLinkEmail({ name: member.name, url: `${emailOrigin(origin)}/#signin=${token}`, minutes: 20 }), { memberId: member.id });
   },
   view: (_base, identity, session) => require('./web-runtime').withContext({ user: identity, session, workspaceId: session?.workspaceId || '' }, () => { const viewer = access.viewerFor(identity, session); return contentWorkspace.withWorkspace(viewer.workspaceId || contentWorkspace.defaultWorkspaceId(), () => JSON.stringify(access.project(publicState(), viewer))); }),
+  viewProgress: (updates, identity, session) => {
+    const viewer = access.viewerFor(identity, session);
+    if (viewer.base !== 'admin' && !viewer.capabilities?.includes('readResearch')) return [];
+    const scope = programScope.scopeOf(viewer);
+    return updates.filter(({ workspaceId, programId }) => workspaceId === viewer.workspaceId && (!scope || scope.has(programId)))
+      .map(({ runId, stage, completed, total, message }) => ({ runId, stage, completed, total, message }));
+  },
   // Uploads follow the role policy (a custom role without imports can't pick a file), and each rendering of the state is
   // keyed on the whole viewer, so a preview of one person or a custom role never shares another view's copy.
   canUpload: (identity, session) => access.canUpload(identity, session),
@@ -2148,7 +2155,7 @@ const programFor = (payload) => contentWorkspace.publicState().programs.find((pr
 const STUDIO_PREFLIGHT = {
   startResearchRun: (payload) => aiRouting.resolveMany(aiRouting.taskIdsFor('startResearchRun'), { program: programFor(payload) }),
   continueResearchRun: (payload) => contentWorkspace.runTasks(payload?.runId),
-  retryStudioRun: (payload) => contentWorkspace.runTasks(payload?.runId),
+  retryStudioRun: (payload) => contentWorkspace.runTasks(payload?.runId, { maxBudgetUsd: payload?.maxBudgetUsd }),
   createContentRun: (payload) => contentWorkspace.contentRunTasks(payload),
   createAssetKit: (payload) => contentWorkspace.kitTasks(payload),
   // A quick scan may override the program's models; check the ones the scan will actually use (and its report).
@@ -2203,19 +2210,29 @@ workflowEngine = createWorkflowEngine({
   describeRoutes: async (workflow, programs) => { const tasks = workflowTasks(workflow, programs); return { models: [...new Set(tasks.map((task) => task.modelLabel || task.model).filter(Boolean))], uncapped: tasks.some((task) => task.metered === false) }; },
   // Monday.com (src/main/monday-engine.js): the workflow's trends go out by key; the board's own cards decide their fields.
   monday: { connected: () => { const state = mondayEngine?.publicState(); return Boolean(state?.connected && state.link?.active); }, syncCards: ({ workspaceId, cards }) => mondayEngine.push(workspaceId, { keys: cards.map((card) => card.key), force: true }) },
-  canIdentityCall: (identityId, method) => access.canIdentityCall(identityId, method),
+  canIdentityCall: (identityId, method, context) => access.canIdentityCall(identityId, method, context),
   logActivity: (kind, workspaceId, detail, by) => { try { teamStore.log(kind, workspaceId, detail, by); } catch (_) { /* the log never stops a workflow */ } },
   runAs: (actor, fn) => actingAs.run(actor, fn),
   isDraining: () => WEB_RUNTIME && Boolean(require('./web-runtime').settings?.draining),
   desktop: !WEB_RUNTIME,
 });
 // Who is calling, for the engine (admins may pause every workflow at once).
-const workflowCaller = () => ({ ...access.actorForCall(), admin: access.currentViewer()?.base === 'admin' });
+const workflowCaller = () => {
+  const viewer = access.currentViewer();
+  return { ...access.actorForCall(), admin: viewer?.base === 'admin', programScope: programScope.scopeOf(viewer) };
+};
 const WORKFLOW_METHODS = { estimateWorkflow: 'estimate', readWorkflowRun: 'readRun', previewPlaybook: 'previewPlaybook', saveWorkflow: 'save', setWorkflowStatus: 'setStatus', deleteWorkflow: 'remove', cancelWorkflowRun: 'cancelRun', approveWorkflowBudget: 'approveBudget', applyPlaybook: 'applyPlaybook', savePlaybook: 'savePlaybook', deletePlaybook: 'deletePlaybook' };
 for (const [method, fn] of Object.entries(WORKFLOW_METHODS)) handle(`studio:${method}`, (_, payload) => workflowEngine[fn](payload || {}, workflowCaller()));
 // Starting work joins a run already started for the same request (a retried click never starts two).
-handle('studio:runWorkflow', (_, payload) => onceForRequest('runWorkflow', payload, () => workflowEngine.run(payload || {}, workflowCaller())));
-handle('studio:retryWorkflowRun', (_, payload) => onceForRequest('retryWorkflowRun', payload, () => workflowEngine.retryRun(payload || {}, workflowCaller())));
+for (const [method, run, assertAccess] of [['runWorkflow', 'run', 'assertWorkflowAccess'], ['retryWorkflowRun', 'retryRun', 'assertRunAccess']]) {
+  handle(`studio:${method}`, async (_, payload = {}) => {
+    const actor = workflowCaller();
+    if (actor.programScope) workflowEngine[assertAccess](payload || {}, actor);
+    const result = await onceForRequest(method, payload, () => workflowEngine[run](payload || {}, actor));
+    if (actor.programScope) workflowEngine.assertRunAccess({ runId: result.id }, actor, result);
+    return result;
+  });
+}
 
 // ── Report editor and notes (wave 3C; src/main/report-docs.js, src/main/report-notes.js) ─────────────────────────
 // One editor for every report: the browser studio merges several people's changes (Yjs) and shows who has the report
@@ -2368,7 +2385,11 @@ handle('workbooks:import', async (_, payload = {}) => {
   return workbookStore.importFile({ filePath: result.filePaths[0], workbookId: payload.workbookId });
 });
 handle('workbooks:pull-google', (_, payload) => workbookStore.pullGoogleSheet(payload));
-handle('workbooks:save-edits', (_, payload) => workbookStore.saveEdits(payload));
+handle('workbooks:save-edits', async (_, payload) => {
+  const scope = programScope.scopeOf(access.currentViewer());
+  const workbook = scope ? await workbookStore.read(payload, { includeEdits: false }) : null;
+  return workbookStore.saveEdits(payload, { workbook: workbook?.kind === 'import' ? null : workbook });
+});
 handle('workbooks:remove', (_, payload) => workbookStore.remove(payload));
 handle('workbooks:rename', (_, payload) => workbookStore.rename(payload));
 // Exports carry the renderer's tabs with edits applied: an .xlsx through the save dialog, or a new Google Sheet.
@@ -2548,8 +2569,8 @@ async function suggestProgramSetup(payload = {}) {
   const prompt = programSetupPrompt(payload);
   const jobId = `setup-${randomUUID()}`; const dir = dataPath('help', 'calls', jobId); fs.mkdirSync(dir, { recursive: true });
   try {
-    const result = await generateStructuredOutputNow({ taskId: 'assistant.program-setup', schema: programSetup.SETUP_SCHEMA, prompt, workspaceDir: dir, outputPath: path.join(dir, 'answer.json'), jobId, maxBudgetUsd: 2, timeoutMs: 180000 });
-    return { ...programSetup.cleanSetup(result.output), costUsd: Number.isFinite(Number(result.receipt?.costUsd)) ? Number(result.receipt.costUsd) : null };
+    const result = await generateStructuredOutput({ taskId: 'assistant.program-setup', schema: programSetup.SETUP_SCHEMA, prompt, workspaceDir: dir, outputPath: path.join(dir, 'answer.json'), jobId, maxBudgetUsd: 2, timeoutMs: 180000 });
+    return { ...programSetup.cleanSetup(result.output), costUsd: Number.isFinite(result.receipt?.costUsd) ? result.receipt.costUsd : null };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 async function suggestWebsiteSetup(payload) {
@@ -4225,7 +4246,13 @@ handle('delete-recipe', (_, recipeId) => {
 handle('save-asset', (_, payload) => saveAsset(payload));
 // recipeId, or { recipeId, requestId } so a retried request joins the run already going (onceForRequest).
 handle('run-recipe', (_, payload) => { const input = typeof payload === 'string' ? { recipeId: payload } : payload || {}; return onceForRequest('runRecipe', input, () => runRecipe(validateId(input.recipeId, 'Recipe ID'))); });
-handle('read-dataset', (_, datasetId) => readDatasetPayload(validateId(datasetId, 'Dataset ID')));
+handle('read-dataset', (_, datasetId) => {
+  const id = validateId(datasetId, 'Dataset ID');
+  if (!loadData().datasets.some((dataset) => dataset.id === id) && studioHost.getDatasets().some((dataset) => dataset.id === id)) {
+    return contentWorkspace.readProgramDataset(id);
+  }
+  return readDatasetPayload(id);
+});
 handle('export-dataset', (_, payload) => exportDataset(payload));
 handle('test-sheets-bridge', () => testSheetsBridge());
 // Monday.com (monday-engine.js): setup is Settings (admins); Sync now and the log are Export and publish; an item's
@@ -4372,13 +4399,20 @@ app.whenReady().then(() => {
 
 // What would be lost by quitting now: research/content runs, background jobs (chat, analyses, scraper
 // runs) and any AI process still running.
-function activeWorkSummary() {
+function activeWorkSummary({ paidOnly = false, includeInterrupted = false } = {}) {
   const lines = [];
-  for (const run of contentWorkspace.activeWork?.() || []) lines.push(`${run.kind === 'research' ? 'Research run' : 'Content run'}: ${run.title}${run.stage ? ` (${run.stage})` : ''}`);
-  for (const job of jobs.values()) if (job.status === 'running') lines.push(job.kind === 'monday' || job.kind === 'drive' ? job.title : `${({ chat: 'Chat answer', run: 'Scraper run', assets: 'Asset generation', intent: 'Search' })[job.kind] || 'Analysis'}: ${job.title || 'in progress'}`);
-  const monday = mondayEngine?.activeLine(); if (monday) lines.push(monday); // an automatic Monday.com sync (Sync now is a job above)
-  const drive = driveSync?.activeLine(); if (drive) lines.push(drive); // reports going to Google Drive (Copy existing reports is a job above)
-  const requests = jobProcesses.size + apiRequests.size;
+  for (const run of contentWorkspace.activeWork({ includeInterrupted })) lines.push(`${run.kind === 'research' ? 'Research run' : 'Content run'}: ${run.title}${run.stage ? ` (${run.stage})` : ''}`);
+  for (const job of jobs.values()) if (job.status === 'running') {
+    if (['monday', 'drive'].includes(job.kind)) { if (!paidOnly) lines.push(job.title); }
+    else lines.push(`${({ chat: 'Chat answer', run: 'Scraper run', assets: 'Asset generation', intent: 'Search' })[job.kind] || 'Analysis'}: ${job.title || 'in progress'}`);
+  }
+  if (!paidOnly) {
+    const monday = mondayEngine?.activeLine(); if (monday) lines.push(monday);
+    const drive = driveSync?.activeLine(); if (drive) lines.push(drive);
+  }
+  if (workflowEngine?.hasActiveWork()) lines.push('Workflow in progress');
+  if (apifyRunControllers.size) lines.push('Scraper work in progress');
+  const requests = Math.max(jobProcesses.size + apiRequests.size, callAskedAt.size);
   if (!lines.length && requests) lines.push(`${requests} AI request${requests === 1 ? '' : 's'} in progress`);
   return lines;
 }
@@ -4391,7 +4425,14 @@ function stopAllWork() {
   for (const run of apifyRunControllers.values()) Promise.resolve().then(() => run.abort?.()).catch(() => { /* already settled */ });
 }
 // The browser studio stops with its server process (no quit dialog there): stop schedules and in-flight AI work.
-if (WEB_RUNTIME) app.once('quit', () => { contentWorkspace.stopResearchScheduler(); workflowEngine?.stop(); mondayEngine?.stop(); driveSync?.stop(); stopAllWork(); contentWorkspace.flushSave(); });
+if (WEB_RUNTIME) {
+  require('./web-runtime').provide('work', { active: ({ paidOnly }) => activeWorkSummary({ paidOnly, includeInterrupted: true }) });
+  app.once('quit', () => {
+    contentWorkspace.stopResearchScheduler(); workflowEngine?.stop(); mondayEngine?.stop(); driveSync?.stop();
+    try { contentWorkspace.interruptActiveWork(); }
+    finally { stopAllWork(); contentWorkspace.flushSave(); }
+  });
+}
 // Asks before quitting stops the work in `busy` (activeWorkSummary). True to quit anyway. The title is the Windows
 // caption (the Mac shows none), which would otherwise be the internal app name.
 function confirmQuitDuringWork(busy, parent) {

@@ -56,6 +56,21 @@ describe('a person invited to Weekly only', () => {
     expect(Object.keys(seen.adoptionsByTheme)).toEqual(['t-local']);
   });
 
+  it('keeps the last permitted observation of a trend shared by two programs', () => {
+    const shared = {
+      ...studio,
+      researchRuns: [
+        { id: 'weekly-observation', programId: 'weekly', createdAt: '2026-10-10', themes: [{ id: 'shared', name: 'Allowed wording', description: 'Allowed details', evidenceCount: 4 }] },
+        { id: 'pulse-observation', programId: 'pulse', createdAt: '2026-10-20', themes: [{ id: 'shared', name: 'Private wording' }] },
+      ],
+      themes: [{ id: 'shared', name: 'Private wording', description: 'Private details', status: 'active', lastRunId: 'pulse-observation', approvedRunId: 'pulse-observation', detectionCount: 2, aliases: ['Private alias'], history: { snapshot: { runId: 'pulse-observation', matchedCount: 99 } } }],
+    };
+    const result = scope.scopeStudio(shared, weekly);
+    expect(result.themes).toMatchObject([{ id: 'shared', name: 'Allowed wording', description: 'Allowed details', evidenceCount: 4, lastRunId: 'weekly-observation', detectionCount: 1 }]);
+    expect(JSON.stringify(result.themes)).not.toMatch(/Private|pulse-observation|matchedCount/);
+    expect(scope.scopeStudio(shared, null).themes[0].history.snapshot.matchedCount).toBe(99);
+  });
+
   it('can’t name Pulse’s run, file, trend or program in a call', () => {
     const index = scope.indexStudio(studio);
     for (const payload of [{ programId: 'pulse' }, { runId: 'r-pulse' }, { runId: 'c-kit' }, { assetId: 'a-report' }, { source: { kind: 'report', assetId: 'a-draft' } }, { themeId: 't-aio' }, { workbookId: 'r-pulse' }, 'a-report']) {

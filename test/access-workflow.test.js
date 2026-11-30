@@ -46,6 +46,22 @@ describe('a workflow owner’s access (canIdentityCall)', () => {
     expect(access.canIdentityCall(sam.id, 'startResearchRun')).toBe(false);
     expect(access.canIdentityCall('member-nobody', 'startResearchRun')).toBe(false);
   });
+  it('checks the owner’s program grant in the workflow’s workspace', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'access-workflow-')); roots.push(root);
+    const store = createTeamStore({ root, defaultWorkspaceId: 'semrush', workspaceId: () => 'semrush' });
+    const access = createAccess({ teamStore: store, workspace: { ...workspace, activeWorkspaceId: () => 'semrush', listWorkspaces: () => [{ id: 'semrush' }, { id: 'adobe' }, { id: 'unused' }] }, web: true });
+    const editor = store.saveMember({ name: 'Riley Editor', email: 'riley@example.com', role: 'editor', programIds: ['seo'] }, ADMIN);
+    store.assignWorkspaceMember({ memberId: editor.id, workspaceId: 'adobe', role: 'editor' }, ADMIN);
+    store.inWorkspace('adobe', () => store.saveMember({ id: editor.id, programIds: ['firefly'] }, ADMIN));
+    const mayStart = (workspaceId, program) => access.canIdentityCall(editor.id, 'startResearchRun', { workspaceId, programs: [program] });
+    expect(mayStart('semrush', 'seo')).toBe(true);
+    expect(mayStart('adobe', 'firefly')).toBe(true);
+    expect(mayStart('adobe', 'seo')).toBe(false);
+    expect(mayStart('unused', 'seo')).toBe(false);
+    store.inWorkspace('adobe', () => store.saveMember({ id: editor.id, programIds: ['other'] }, ADMIN));
+    expect(mayStart('adobe', 'firefly')).toBe(false);
+    expect(mayStart('semrush', 'seo')).toBe(true);
+  });
 });
 
 describe('workflows in the state each person receives', () => {

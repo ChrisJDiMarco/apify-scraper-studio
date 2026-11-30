@@ -584,6 +584,11 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
       const candidates = [...list(studio.researchRuns), ...list(studio.contentRuns)].filter(mine).filter((row) => ['failed', 'partial', 'cancelled'].includes(row.status)).sort(newestFirst);
       const failed = (request.runId && candidates.find((row) => row.id === request.runId)) || titled(candidates, request.target, runName);
       if (!failed) throw new Error(`I couldn’t find a stopped or failed run called “${request.target || 'that'}”.`);
+      if (failed.themeId && failed.researchRunId) {
+        if (typeof nav?.openTarget !== 'function') throw new Error('Open the research run to retry its unfinished reports.');
+        nav.openTarget({ kind: 'run', id: failed.researchRunId, page: 'research' });
+        return 'Opened the research run with the retry controls for its unfinished reports.';
+      }
       const unfinished = list(failed.jobs).filter((job) => job.status !== 'succeeded').length;
       const { ok, cap } = await confirmRetry(failed, { unfinished });
       if (!ok) return false;

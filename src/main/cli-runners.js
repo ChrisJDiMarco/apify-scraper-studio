@@ -48,19 +48,26 @@ function lineReader(onLine) {
 
 // cliInfo() (optional, async) → { streaming: boolean } for the installed Claude Code (ai-routes detectClaudeCli).
 function createClaudeCliRunner({ spawnCli, writeJson, cliInfo = async () => ({}) }) {
-  async function run({ schema, prompt, cachePrefix = '', model, effort, maxBudgetUsd = 1, timeoutMs, workspaceDir, outputPath, jobId, onDelta }) {
+  async function run({ schema, prompt, cachePrefix = '', model, effort, maxBudgetUsd = 1, timeoutMs, workspaceDir, outputPath, jobId, onDelta, beforeDispatch }) {
     const requestedModel = model || DEFAULT_CLAUDE_MODEL;
     const text = cachePrefix ? cachePrefix + prompt : prompt;
     let stream = false;
     if (typeof onDelta === 'function') { try { stream = Boolean((await cliInfo())?.streaming); } catch (_) { stream = false; } }
-    const invocation = buildClaudeCommand({ model: requestedModel, maxBudgetUsd, schema, prompt: text, effort, stream });
+    let invocation;
+    try { invocation = buildClaudeCommand({ model: requestedModel, maxBudgetUsd, schema, prompt: text, effort, stream }); }
+    catch (error) { error.costUsd = 0; throw error; }
     const onStdout = stream ? lineReader((line) => { const piece = claudeStreamText(line); if (piece) { try { onDelta(piece); } catch (_) { /* courtesy */ } } }) : undefined;
     let result;
+    beforeDispatch?.();
     try { result = await spawnCli(invocation.command, invocation.args, workspaceDir, { jobId, stdin: invocation.stdin, providerLabel: 'Claude', ...(timeoutMs ? { timeoutMs } : {}), keepStdoutOnError: true, ...(onStdout ? { onStdout } : {}) }); }
     catch (error) { if (error.stdout) { const costUsd = readClaudeCost(error.stdout); try { parseClaudeResult(error.stdout); } catch (detail) { detail.costUsd = costUsd; throw detail; } error.costUsd = costUsd; } throw error; }
-    const parsed = parseClaudeResult(result.stdout);
+    let parsed;
+    try { parsed = parseClaudeResult(result.stdout); }
+    catch (error) { error.costUsd = readClaudeCost(result.stdout); throw error; }
     if (!modelMatches(requestedModel, parsed.actualModels)) throw Object.assign(new Error(`Claude returned an unverified or different model (${parsed.actualModels.join(', ') || 'not reported'}). No fallback answer was saved.`), { code: 'AI_MODEL_MISMATCH', costUsd: parsed.costUsd });
-    if (outputPath) writeJson(outputPath, parsed.output);
+    if (outputPath) {
+      try { writeJson(outputPath, parsed.output); } catch (error) { error.costUsd = parsed.costUsd; throw error; }
+    }
     return { ...result, output: parsed.output, receipt: { provider: 'claude', requestedModel, actualModel: parsed.actualModel, actualModels: parsed.actualModels, effort: effort || '', costUsd: parsed.costUsd, usage: parsed.usage, durationMs: parsed.durationMs, costBasis: 'CLI-reported list cost; subscription billing may differ' } };
   }
   return { run };

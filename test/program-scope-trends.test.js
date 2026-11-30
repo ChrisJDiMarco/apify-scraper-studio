@@ -14,7 +14,7 @@ afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursiv
 const theme = (id, name) => ({ id, name, description: `${name}.`, matchingKeywords: [], taxonomyCategory: 'AI Search', evidenceCount: 10, platforms: ['x'] });
 const run = (id, programId, day, themes) => ({ id, workspaceId: 'general', programId, type: 'research', title: `Run ${id}`, status: 'succeeded', stage: 'reports', createdAt: `2026-10-${day}T10:00:00Z`, updatedAt: `2026-10-${day}T11:00:00Z`, counts: { retained: 100, discoveryEligible: 100, platforms: { x: 100 } }, discoveredThemes: themes, themes, decisions: {}, jobs: [] });
 
-function studio() {
+function studio({ shared = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'program-scope-trends-')); roots.push(root);
   let scope = null;
   const deps = { root, runAI: async () => ({ output: {}, receipt: {} }), clock: () => new Date('2026-10-20T12:00:00Z'), getCallerPrograms: () => scope };
@@ -25,6 +25,36 @@ function studio() {
     run('run-mine', 'program-mine', '10', [theme('t-mine', 'Agentic checkout')]),
     run('run-theirs', 'program-theirs', '12', [theme('t-theirs', 'Firefly licensing leak')]),
   ];
+  if (shared) {
+    state.researchRuns[0].themes.push(theme('t-shared', 'Allowed shared trend'));
+    state.researchRuns[1].themes.push(theme('t-shared', 'Private shared trend'));
+    state.themes = [
+      { ...theme('t-shared', 'Private shared trend'), workspaceId: 'general', lastRunId: 'run-theirs', detectionCount: 2, aliases: ['Private alias'] },
+      { ...theme('t-theirs', 'Private standalone trend'), workspaceId: 'general', lastRunId: 'run-theirs', detectionCount: 1 },
+    ];
+    state.history = [
+      { workspaceId: 'general', runId: 'run-mine', themeId: 't-shared', matchedCount: 5 },
+      { workspaceId: 'general', runId: 'run-theirs', themeId: 't-shared', matchedCount: 99 },
+    ];
+    state.detections = state.researchRuns.map(({ id }) => ({ workspaceId: 'general', runId: id, themeId: 't-shared', name: id === 'run-mine' ? 'Allowed shared trend' : 'Private shared trend' }));
+    for (const [index, observation] of state.researchRuns.entries()) {
+      const side = index === 0 ? 'allowed' : 'private';
+      const reportRunId = `report-${side}`; const reportId = `asset-${side}`; const kitRunId = `kit-${side}`; const pictureId = `picture-${side}`;
+      fs.mkdirSync(path.join(root, 'runs', observation.id), { recursive: true });
+      fs.writeFileSync(path.join(root, 'runs', observation.id, 'evidence.json'), JSON.stringify({ items: [] }));
+      fs.writeFileSync(path.join(root, 'runs', observation.id, 'input.json'), JSON.stringify({ program: {}, datasetIds: [] }));
+      observation.reportRunIds = [{ themeId: 't-shared', runId: reportRunId }];
+      observation.googleDelivery = { assets: [{ assetId: reportId, files: [{ url: `https://docs.google.com/document/d/${side}-report` }] }] };
+      state.contentRuns.push(
+        { id: reportRunId, workspaceId: 'general', type: 'content', status: 'succeeded', researchRunId: observation.id },
+        { id: kitRunId, workspaceId: 'general', type: 'content', status: 'succeeded', createdAt: observation.createdAt, kit: { themeId: 't-shared', reportAssetId: reportId } },
+      );
+      state.assets.push(
+        { id: reportId, runId: reportRunId, workspaceId: 'general', kind: 'text', deliverableId: 'evidence-report', title: `${side} report`, createdAt: observation.createdAt },
+        { id: pictureId, runId: kitRunId, workspaceId: 'general', kind: 'image', deliverableId: 'brand-image', title: `${side} picture`, createdAt: observation.createdAt },
+      );
+    }
+  }
   fs.writeFileSync(file, JSON.stringify(state));
   const workspace = createContentWorkspace(deps);
   const workbooks = createWorkbookStore({ root: path.join(root, 'workbooks'), contentWorkspace: workspace, activeWorkspaceId: () => workspace.publicState().activeWorkspaceId, clock: () => new Date('2026-10-20T12:00:00Z') });
@@ -59,6 +89,17 @@ describe('trend reads follow the caller’s research programs', () => {
     expect(h.workspace.readTrendRecord({ name: 'Firefly licensing leak' })).toMatchObject({ name: 'Firefly licensing leak' });
   });
 
+  it('uses scoped observations and snapshots for a trend that another program also found', () => {
+    const h = studio({ shared: true });
+    h.as(['program-mine']);
+    const source = h.workspace.readTrendHistorySource();
+    expect(source.repository).toMatchObject([{ id: 't-shared', name: 'Allowed shared trend', lastRunId: 'run-mine', detectionCount: 1 }]);
+    expect(source.history).toMatchObject([{ runId: 'run-mine', matchedCount: 5 }]);
+    expect(JSON.stringify(source)).not.toMatch(/Private|run-theirs/);
+    h.as(null);
+    expect(h.workspace.readTrendHistorySource().history).toHaveLength(2);
+  });
+
   it('someone invited to a program with no runs gets an empty history, not everyone’s', () => {
     const h = studio(); h.as(['program-empty']);
     expect(h.workspace.readTrendHistory({}).trends).toEqual([]);
@@ -77,5 +118,26 @@ describe('trend reads follow the caller’s research programs', () => {
     expect(JSON.stringify(scoped)).toMatch(/Agentic checkout/);
     h.as(null);
     expect(JSON.stringify(await h.workbooks.read({ workbookId: 'trend-tracker' }))).toMatch(/SECRET NOTE/);
+  });
+
+  it('scopes the research workbook and saved edits after the admin view has populated the cache', async () => {
+    const h = studio({ shared: true });
+    const target = { workbookId: 'run-mine' };
+    const whole = await h.workbooks.read(target);
+    expect(JSON.stringify(whole)).toMatch(/private picture|Private standalone trend/);
+    h.workbooks.saveEdits({ ...target, changes: [{ sheetId: 'velocity', rowKey: 't-theirs', columnKey: 'Description', value: 'Private edit', base: null }] });
+    h.as(['program-mine']);
+    expect(h.workspace.listResearchWorkbookSources().map((row) => row.runId)).toEqual(['run-mine']);
+    await expect(h.workspace.readResearchWorkbookSource({ runId: 'run-theirs' })).rejects.toMatchObject({ code: 'outOfProgram' });
+    const scoped = await h.workbooks.read(target);
+    expect(JSON.stringify(scoped)).not.toMatch(/Private|private|run-theirs/);
+    expect(JSON.stringify(scoped)).toContain('allowed picture');
+    expect(JSON.stringify(scoped)).toContain('https://docs.google.com/document/d/allowed-report');
+    const source = await h.workspace.readResearchWorkbookSource({ runId: 'run-mine' });
+    expect(source).toMatchObject({ trendRuns: 1, runs: [{ id: 'run-mine' }], detections: [{ runId: 'run-mine' }], repositoryReports: { 't-shared': [{ title: 'allowed report' }] } });
+    const reply = h.workbooks.saveEdits({ ...target, changes: [{ sheetId: 'velocity', rowKey: 't-theirs', columnKey: 'Description', value: 'Guessed edit', base: null }] }, { workbook: scoped });
+    expect(reply).toMatchObject({ conflicts: [], edits: { sheets: {} } });
+    h.as(null);
+    expect(JSON.stringify(await h.workbooks.read(target))).toContain('Private edit');
   });
 });

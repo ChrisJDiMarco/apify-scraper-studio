@@ -108,7 +108,8 @@ async function call(method, channel, payload) {
 // change, and the stream reopens the next time the page reads the state. A server at its stream limit says `busy` in
 // its hello: the browser asks again every 30 s, and each time this tab fetches the state once, so it falls behind by 30 s
 // at most.
-const stateListeners = new Set(); let events = null; let parked = false; let retryMs = 0;
+const stateListeners = new Set();
+const researchProgressListeners = new Set(); let events = null; let parked = false; let retryMs = 0;
 const notify = (next) => { for (const fn of stateListeners) fn(next); };
 // Ask AI's streamed answers and follow-ups ride the same stream as `event: ask` (only this person's). A stream that
 // dropped or stalled can't say what it missed, so its listeners hear { type: 'resync' } and read the answers back.
@@ -134,6 +135,10 @@ function openEvents(catchUp = false) {
     dropped = false;
   });
   source.addEventListener('state-changed', (event) => { let next; try { next = JSON.parse(event.data); } catch { return; } setLive(true); notify(next); });
+  source.addEventListener('research-progress', (event) => {
+    let updates; try { updates = JSON.parse(event.data); } catch { return; }
+    if (Array.isArray(updates)) for (const listener of researchProgressListeners) listener(updates);
+  });
   source.addEventListener('ask', (event) => { let next; try { next = JSON.parse(event.data); } catch { return; } if (next && typeof next === 'object') notifyAsk(next); });
   source.addEventListener('ask-resync', () => notifyAsk({ type: 'resync' }));
   source.addEventListener('person', (event) => { let next; try { next = JSON.parse(event.data); } catch { return; } if (next && typeof next === 'object') notifyPerson(next); });
@@ -198,6 +203,10 @@ export function createWebApi() {
         : (...args) => call(method, channel, Object.fromEntries(entry.args.map((name, index) => [name, args[index]])));
   }
   api.onStateChanged = onStateChanged;
+  api.onResearchProgress = (listener) => {
+    researchProgressListeners.add(listener);
+    return () => researchProgressListeners.delete(listener);
+  };
   api.onAskStream = onAskStream;
   api.onPersonEvent = onPersonEvent;
   api.signOut = async () => { await postJson('/api/logout', {}).catch(() => {}); window.location.reload(); };

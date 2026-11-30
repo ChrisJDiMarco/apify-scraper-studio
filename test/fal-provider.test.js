@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { picture } from './helpers/pictures.js';
 const { createFalProvider, falInput, appOf, MAX_INLINE_REFERENCE_BYTES } = require('../src/main/fal-provider.js');
+const { createAiLimits } = require('../src/main/ai-limits.js');
 const { json, bytes, fakeFetch } = require('./helpers/fetch-fixtures.js');
 
 // fal.ai pictures and videos through its queue (src/main/fal-provider.js), with fetch fixtures and a fake clock: submit,
@@ -80,6 +81,49 @@ describe('fal.ai pictures', () => {
 });
 
 describe('fal.ai videos', () => {
+  it('holds the shared slot through download and counts a provider request only once when resumed', async () => {
+    const limits = createAiLimits({ env: { STUDIO_AI_CONCURRENCY: '1', STUDIO_DAILY_AI_BUDGET_USD: '1' }, log: () => {} });
+    let finishDownload;
+    let markDownloading;
+    const downloading = new Promise((resolve) => { markDownloading = resolve; });
+    let deferDownload = true;
+    const h = provider((call) => {
+      if (call.method === 'POST') return json(queue('fal-ai/fixture', 'vid-shared'));
+      if (call.url.includes('/status')) return json({ status: 'COMPLETED' });
+      if (!call.url.includes('fal.media')) return json({ video: { url: 'https://fal.media/clip.mp4' } });
+      if (!deferDownload) return bytes(MP4);
+      return new Promise((resolve) => { finishDownload = () => resolve(bytes(MP4)); markDownloading(); });
+    }, { limits });
+    const options = { model: 'fal-ai/fixture/video', price: { unitUsd: 0.6, unit: 'clip' }, prompt: 'p', durationSeconds: 8, onRequest: async () => {} };
+    const first = h.fal.generateVideo(options);
+    await downloading;
+    const text = vi.fn(async () => ({ receipt: { costUsd: 0.1 } }));
+    const next = limits.run(text, { reserveUsd: 0.5, minUsd: 0.01, basis: 'observed' });
+    expect(limits.status()).toMatchObject({ running: 1, waiting: 1, inProgressUsd: 0.6, spentTodayUsd: 0 });
+    expect(text).not.toHaveBeenCalled();
+    finishDownload();
+    await Promise.all([first, next]);
+    expect(text).toHaveBeenCalledWith(0.4);
+
+    deferDownload = false;
+    const resumed = await h.fal.generateVideo({ ...options, resume: { requestId: 'vid-shared' } });
+    expect(resumed.receipt).toMatchObject({ requestId: 'vid-shared', status: 'succeeded', costUsd: 0.6 });
+    expect(h.calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+    expect(limits.status()).toMatchObject({ running: 0, inProgressUsd: 0, estimatedTodayUsd: 0.6, observedTodayUsd: 0.1, unknownTodayCalls: 0 });
+  });
+
+  it('leaves a lost submit acknowledgement unresolved and refuses a new fixed price that cannot fit', async () => {
+    const limits = createAiLimits({ env: { STUDIO_DAILY_AI_BUDGET_USD: '1' }, log: () => {} });
+    const h = provider(() => { throw new Error('connection dropped after sending'); }, { limits });
+    const checkpoint = vi.fn();
+    const options = { model: 'fal-ai/fixture/video', price: { unitUsd: 0.6, unit: 'clip' }, prompt: 'p', durationSeconds: 8, onRequest: checkpoint };
+    await expect(h.fal.generateVideo(options)).rejects.toMatchObject({ code: 'FAL_NETWORK', receipt: { requestId: null, status: 'unknown', costUsd: null } });
+    await expect(h.fal.generateVideo(options)).rejects.toMatchObject({ code: 'FAL_DAILY_BUDGET', beforeDispatch: true });
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(h.calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+    expect(limits.status()).toMatchObject({ unknownTodayUsd: 0.6, estimatedTodayUsd: 0, observedTodayUsd: 0, spentTodayUsd: 0 });
+  });
+
   it('checkpoints before submitting, reports progress, checks the MP4 and costs unit price × seconds', async () => {
     const states = [{ status: 'IN_QUEUE', queue_position: 3 }, { status: 'IN_PROGRESS' }, { status: 'IN_PROGRESS' }, { status: 'COMPLETED' }];
     const h = provider((call) => {

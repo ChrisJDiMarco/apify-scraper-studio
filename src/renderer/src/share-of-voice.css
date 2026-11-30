@@ -170,5 +170,6 @@
 @media (max-width: 600px) {
   .voice-roll-card { padding: 14px; }
   .voice-roll-header button { min-height: 44px; }
+  .voice-roll-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--s-card); box-shadow: 1px 0 var(--s-line); }
 }
 .voice-review input[type="text"] { border: 1px solid var(--s-line-strong); border-radius: 8px; color: var(--s-ink); background: var(--s-card); padding: 8px 10px; font: inherit; }

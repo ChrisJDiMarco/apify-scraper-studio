@@ -10,7 +10,7 @@ export const DATASET_TABS = [
   { id: 'conversations', label: 'Conversations' },
   { id: 'topics', label: 'Topics' },
   { id: 'coverage', label: 'Coverage' },
-  { id: 'reports', label: 'Reports' },
+  { id: 'reports', label: 'Dataset reports' },
   { id: 'compare', label: 'Compare' },
 ];
 const PAGE = 40;
@@ -32,11 +32,11 @@ export function DatasetHub({ state, tab, onTabChange, selectedDataset, payload, 
   const shown = tabs.some((item) => item.id === tab) ? tab : 'explorer';
   return <section className="ws ws-datasets">
     <header className="ws-page-head">
-      <div><h2>Research data</h2><p>Collect, explore, and compare the source data behind your research.</p></div>
+      <div><h2>Evidence library</h2><p>Browse the source posts behind trends and the datasets you collect or import separately.</p></div>
       <div className="ws-head-actions">
         {datasets.length > 0 && !['explorer', 'reports', 'compare'].includes(shown) && <label className="ws-select"><span className="sr-only">Dataset</span><select aria-label="Dataset" value={selectedDataset?.id || ''} onChange={(event) => onDatasetSelect(event.target.value)}>{datasets.map((dataset) => <option key={dataset.id} value={dataset.id}>{datasetLabel(dataset, { rows: true })}</option>)}</select></label>}
         {onAsk && datasets.length > 0 && !['compare', 'reports'].includes(shown) && <Button className="ghost" onClick={() => onAsk(selectedDataset?.id)}><Sparkles size={15} aria-hidden="true" />Ask AI about data</Button>}
-        {(pageAllowed('search') || pageAllowed('automation')) && <details className="ws-collect"><summary className="ghost">Collect data <ChevronDown size={14} aria-hidden="true" /></summary><div>{pageAllowed('search') && <button type="button" onClick={() => onNavigate('search')}>Search platforms</button>}{pageAllowed('automation') && <button type="button" onClick={() => onNavigate('automation')}>Saved scrapers</button>}</div></details>}
+        {(pageAllowed('search') || pageAllowed('automation')) && <details className="ws-collect"><summary className="ghost">Collect one-off data <ChevronDown size={14} aria-hidden="true" /></summary><div>{pageAllowed('search') && <button type="button" onClick={() => onNavigate('search')}>Search platforms</button>}{pageAllowed('automation') && <button type="button" onClick={() => onNavigate('automation')}>Saved scrapers</button>}</div></details>}
         {pageAllowed('imports') && <Button className="ghost" onClick={() => onNavigate('imports')}><Upload size={15} aria-hidden="true" />Import</Button>}
         {shown === 'reports' && pageAllowed('templates') && <Button className="ghost" onClick={() => onNavigate('templates')}>Brief starters</Button>}
       </div>

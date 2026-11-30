@@ -28,11 +28,20 @@ function useOverview(api, programs, scopeKey) {
   return { ...result, retry: () => setAttempt((value) => value + 1) };
 }
 
-function OverviewStatus({ data, error, retry }) {
+function OverviewStatus({ data, error, retry, onSetup }) {
   if (error) return <p className="voice-roll-note" role="alert">Share of Voice couldn’t load. <button type="button" className="studio-link" onClick={retry}>Try again</button></p>;
   if (!data) return <p className="voice-roll-note" role="status">Reading Share of Voice…</p>;
-  if (data.score === null) return <p className="voice-roll-note">{data.total ? 'Waiting for enough competitive mentions to score.' : 'No research programs are available.'}</p>;
-  return null;
+  if (!data.total) return <p className="voice-roll-note">No research programs are available.</p>;
+  const setup = data.rows.find((row) => row.status === 'setup' || row.status === 'conversation');
+  const counts = new Map();
+  for (const row of data.rows) {
+    if (statusLabel[row.status]) counts.set(row.status, (counts.get(row.status) || 0) + 1);
+  }
+  return <p className="voice-roll-note">
+    {data.measured} of {data.total} programs measured.
+    {counts.size > 0 && <> {Array.from(counts, ([status, total]) => `${statusLabel[status]} (${total})`).join(' · ')}.</>}
+    {setup && onSetup && <> <button type="button" className="studio-link" onClick={() => onSetup(setup.id)}>{setup.status === 'conversation' ? 'Review competitors' : 'Set up tracking'}</button></>}
+  </p>;
 }
 
 function IndexNumbers({ score, label, detail }) {
@@ -42,18 +51,18 @@ function IndexNumbers({ score, label, detail }) {
   </dl>;
 }
 
-export function ShareOfVoiceHome({ api, programs = [], scopeKey, onOpen }) {
+export function ShareOfVoiceHome({ api, programs = [], scopeKey, onOpen, onSetup }) {
   const status = useOverview(api, programs, scopeKey);
   const { data } = status;
   return <section className="voice-roll-card wb-card" aria-label="Share of Voice summary">
     <header className="voice-roll-header"><div><h2><ChartNoAxesCombined size={20} aria-hidden="true" />Share of Voice</h2><p>All programs · Last 30 days</p></div>
       <button type="button" className="simple-quiet" onClick={onOpen}>View dashboard <ArrowRight size={16} aria-hidden="true" /></button></header>
     {data?.score != null && <IndexNumbers score={data.score} label="Programs leading" detail={`${data.leading} of ${data.measured} measured`} />}
-    <OverviewStatus {...status} />
+    <OverviewStatus {...status} onSetup={onSetup} />
   </section>;
 }
 
-export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, onBack, editable, brand }) {
+export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, onBack, editable, brand, onSetup }) {
   const status = useOverview(api, programs, scopeKey);
   const { data } = status;
   const [selected, setSelected] = useState('');
@@ -66,11 +75,11 @@ export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, on
     </header>
     {data && (program ? row?.score != null && <section className="voice-roll-card wb-card" aria-label="30-day program summary"><p className="voice-roll-note">Last 30 days</p><IndexNumbers score={Math.round(row.score)} label="Competitive rank" detail={`${row.rank} of ${row.brandCount} tracked brands`} /></section>
       : data.score != null && <section className="voice-roll-card wb-card" aria-label="All programs summary"><IndexNumbers score={data.score} label="Programs leading" detail={`${data.leading} of ${data.measured} measured`} /></section>)}
-    {(!program || !data) && <OverviewStatus {...status} />}
+    {(!program || !data) && <OverviewStatus {...status} onSetup={onSetup} />}
     {program && data && <ShareOfVoice key={`${program.id}:${data.end}`} api={api} program={program} viewer={viewer} editable={editable} brand={brand} initialRange={{ start: data.start, end: data.end }} />}
     {!program && data?.rows.length > 0 && <section className="voice-roll-card wb-card" aria-labelledby="voice-compare-title">
       <h2 id="voice-compare-title">Research program comparison</h2>
-      <div className="voice-roll-table-wrap"><table className="voice-roll-table">
+      <div className="voice-roll-table-wrap" role="region" aria-label="Research program comparison table" tabIndex={0}><table className="voice-roll-table">
         <thead><tr><th scope="col">Program</th><th scope="col">Index</th><th scope="col">Competitive share</th><th scope="col">Share of conversation</th><th scope="col">Strongest competitor</th></tr></thead>
         <tbody>{data.rows.map((entry) => <tr key={entry.id}>
           <th scope="row"><button type="button" className="studio-link" onClick={() => setSelected(entry.id)}>{entry.name}</button>{entry.partial && <small>Partial coverage</small>}</th>

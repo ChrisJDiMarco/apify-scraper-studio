@@ -29,13 +29,13 @@ async function openApp() {
 // One Main nav in every layout (studio-sidebar.jsx); names can carry a badge's words, so match the start.
 function nav(name) { return within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: typeof name === 'string' ? new RegExp(`^${name}`) : name }); }
 async function researchData() {
-  if (!screen.queryByRole('button', { name: /Open research data/ })) fireEvent.click(nav('Home'));
-  fireEvent.click(await screen.findByRole('button', { name: /Open research data/ }));
-  return screen.findByRole('heading', { level: 2, name: 'Research data' });
+  if (!screen.queryByRole('button', { name: /Open evidence library/ })) fireEvent.click(nav('Home'));
+  fireEvent.click(await screen.findByRole('button', { name: /Open evidence library/ }));
+  return screen.findByRole('heading', { level: 2, name: 'Evidence library' });
 }
 async function collect(command) {
   await researchData();
-  fireEvent.click(screen.getByText('Collect data', { selector: 'summary' }));
+  fireEvent.click(screen.getByText('Collect one-off data', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('button', { name: command, exact: true }));
 }
 const navLabels = () => within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('button').filter((button) => !button.classList.contains('sb-stage-toggle')).map((button) => button.querySelector('.sb-text')?.textContent || button.textContent);
@@ -44,7 +44,7 @@ describe('workspace navigation', () => {
   it('lists Home, the pipeline and Settings in the compact sidebar', async () => {
     await openApp();
     expect(navLabels()).toEqual(['Home', 'Trends', 'Assets', 'Calendar', 'Settings']);
-    expect(screen.getByRole('button', { name: /Open research data/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Open evidence library/ })).toBeVisible();
     expect(screen.queryByRole('radiogroup', { name: 'Layout' })).not.toBeInTheDocument();
     // Search and Ask AI moved from the top bar into the sidebar.
     expect(screen.getByRole('button', { name: 'Search reports, trends and pages' })).toHaveAttribute('data-spot', 'nav.find');

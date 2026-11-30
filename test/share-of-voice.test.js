@@ -113,7 +113,8 @@ describe('program share of voice', () => {
       attached: [post('imported-in-run', 'AI search', 'reddit')],
     };
     const opened = [];
-    const reopened = workspace.createContentWorkspace({ ...base, getDatasets: () => datasets, readDataset: (id) => { opened.push(id); return { items: rows[id] || [] }; } });
+    let caps = ['*'];
+    const reopened = workspace.createContentWorkspace({ ...base, getCallerCapabilities: () => caps, getDatasets: () => datasets, readDataset: (id) => { opened.push(id); return { items: rows[id] || [] }; } });
     expect(() => reopened.startResearchRun({ programId: 'ai-search', datasetIds: ['data-other-run'] })).toThrow('from this program');
     expect(reopened.publicState().availableDatasets.find((row) => row.id === 'data-other-run')).toMatchObject({ programId: 'other' });
     const result = await reopened.readShareOfVoice({ programId: 'ai-search' });
@@ -126,6 +127,11 @@ describe('program share of voice', () => {
     expect(opened).toHaveLength(4);
     const fixed = await reopened.readShareOfVoice({ programId: 'ai-search', platform: 'x', start: '2026-11-25', end: '2026-11-25' });
     expect(fixed.comparison).toMatchObject({ start: '2026-11-24', end: '2026-11-24', brandCounts: [0, 0] });
+    expect(result).toMatchObject({ canReadPosts: true, posts: expect.arrayContaining([expect.objectContaining({ author: 'Reader', url: 'https://example.com/once' })]) });
+    caps = ['core', 'readAssets'];
+    const aggregate = await reopened.readShareOfVoice({ programId: 'ai-search', collectionSample: true, candidate: track });
+    expect(aggregate).toMatchObject({ canReadPosts: false, postsCount: result.postsCount, brandCounts: result.brandCounts, series: result.series, posts: [] });
+    expect(JSON.stringify(aggregate)).not.toMatch(/Reader|example\.com|Semrush on AI search/);
   });
 
   it('persists imported history and settings through ordinary saves and scopes reads to the assigned program and workspace', async () => {
@@ -137,7 +143,7 @@ describe('program share of voice', () => {
     let service = create();
     service.saveResearchProgram({ id: 'ai-search', name: 'AI Search', workspaceId: 'semrush' });
     const config = service.saveShareOfVoice({ programId: 'ai-search', config: { ...track, source: 'import' } });
-    const csv = 'post_id,platform,published_at,text\n1,x,2026-11-25,Semrush on AI search\n2,reddit,2026-11-25,Moz on AI search\n3,linkedin,2026-11-25,AI search discussion';
+    const csv = 'post_id,platform,published_at,text,author,url\n1,x,2026-11-25,Semrush on AI search,Fixture Author,https://example.com/private\n2,reddit,2026-11-25,Moz on AI search,,\n3,linkedin,2026-11-25,AI search discussion,,';
     expect(service.importShareOfVoice({ programId: 'ai-search', csv }).added).toBe(3);
     expect(service.importShareOfVoice({ programId: 'ai-search', csv }).added).toBe(0);
     service.saveResearchProgram({ id: 'ai-search', name: 'AI Search market', workspaceId: 'semrush' });
@@ -154,6 +160,14 @@ describe('program share of voice', () => {
     expect(assigned.postsCount).toBe(3);
     expect(assigned.brandCounts).toEqual([1, 1]);
     expect(assigned.settings.brands[0]).toEqual({ name: 'Semrush' });
+    expect(assigned).toMatchObject({ canReadPosts: false, posts: [] });
+    expect(JSON.stringify(assigned)).not.toMatch(/Fixture Author|example\.com|Semrush on AI search/);
+    expect(await service.readShareOfVoiceOverview()).toMatchObject({ rows: [{ id: 'ai-search', posts: 3 }] });
+    caps = ['readResearch'];
+    expect(await service.readShareOfVoice({ programId: 'ai-search' })).toMatchObject({
+      canReadPosts: true,
+      posts: expect.arrayContaining([expect.objectContaining({ author: 'Fixture Author', text: 'Semrush on AI search', url: 'https://example.com/private' })]),
+    });
     scope.clear();
     await expect(service.readShareOfVoice({ programId: 'ai-search' })).rejects.toThrow('unavailable');
     scope = null;

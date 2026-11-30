@@ -58,7 +58,7 @@ import { requestNoteFocus } from './report-editor/events.js';
 import { LOCAL_ADMIN_FALLBACK, PREVIEW_TITLE, ViewerContext, adminNames, can as canCall, canRun as canRunCall, roleLabel } from './viewer.js';
 import { Button, StatusBanner, number, withViewTransition } from './ui.jsx';
 import { isMac } from './platform.js';
-import { shareState } from './state-share.js';
+import { applyResearchProgress, shareState } from './state-share.js';
 import './studio-frame.css';
 
 // What disconnecting each credential stops, so the confirmation says what is at stake.
@@ -331,7 +331,6 @@ function StudioApp({ api }) {
   const [payloadAttempt, setPayloadAttempt] = useState(0);
   const [background, setBackground] = useState({});
   const backgroundRef = useRef({});
-  const datasetKey = state.datasets.map((dataset) => `${dataset.id}:${dataset.itemCount}:${dataset.createdAt}`).join('|');
 
   // What this role may open, from the same nav model the sidebar draws (nav-model.js): its Simple pages, the Studio
   // pages, and Advanced pages not hidden from it. These shapes carry no counts; the sidebar's model (below, once the
@@ -394,7 +393,9 @@ function StudioApp({ api }) {
   useEffect(() => {
     refresh().catch((err) => setError(err.message || String(err))).finally(() => setLoading(false));
     // Unchanged parts keep their identity (state-share.js), so a progress tick re-renders only what reads the part that moved.
-    return api.onStateChanged((next) => setState((previous) => shareState(previous, { ...EMPTY_STATE, ...next })));
+    const stopState = api.onStateChanged((next) => setState((previous) => shareState(previous, { ...EMPTY_STATE, ...next })));
+    const stopProgress = api.onResearchProgress?.((updates) => setState((previous) => applyResearchProgress(previous, updates)));
+    return () => { stopState?.(); stopProgress?.(); };
   }, []);
 
   // One keyboard handler for every layout (keysRef is filled in below, once the nav model is known): ⌘1–9 open pages in
@@ -455,12 +456,21 @@ function StudioApp({ api }) {
     return () => clearTimeout(timeout);
   }, [notice, error, noticeHeld]);
 
+  const evidenceCollections = useMemo(() => {
+    const programEvidence = can('readStudioRun') ? list(state.contentStudio?.availableDatasets).filter((row) => row.programId) : [];
+    const known = new Set(programEvidence.map((row) => row.id));
+    const byDate = (left, right) => String(right.createdAt || '').localeCompare(String(left.createdAt || ''));
+    return [...programEvidence.sort(byDate), ...state.datasets.filter((row) => !known.has(row.id)).sort(byDate)];
+  }, [state.datasets, state.contentStudio?.availableDatasets, viewer]);
+  const selectedEvidence = evidenceCollections.find((row) => row.id === selectedDatasetId) || evidenceCollections[0] || null;
+  const datasetKey = JSON.stringify([state.contentStudio?.activeWorkspaceId, selectedEvidence?.id, selectedEvidence?.itemCount, selectedEvidence?.createdAt]);
+
   // A dataset's full rows are read only while the Datasets page (the one page that shows them) is open in Advanced;
   // leaving it drops them, and opening it again reads them fresh.
   const needsPayload = mode === 'classic' && active === 'datasets';
   useEffect(() => {
     let cancelled = false;
-    const datasetId = state.datasets.find((item) => item.id === selectedDatasetId)?.id || state.datasets[0]?.id || '';
+    const datasetId = selectedEvidence?.id || '';
     setPayload(null);
     setPayloadDatasetId('');
     setPayloadError('');
@@ -468,7 +478,6 @@ function StudioApp({ api }) {
       setPayload(null);
       return;
     }
-    if (datasetId !== selectedDatasetId) setSelectedDatasetId(datasetId);
     api.readDataset(datasetId).then((nextPayload) => {
       if (!cancelled) { setPayload(nextPayload); setPayloadDatasetId(datasetId); }
     }).catch((err) => {
@@ -478,7 +487,7 @@ function StudioApp({ api }) {
     return () => {
       cancelled = true;
     };
-  }, [selectedDatasetId, datasetKey, payloadAttempt, needsPayload]);
+  }, [datasetKey, payloadAttempt, needsPayload]);
 
   async function runAction(action, successMessage = '', throwOnError = false) {
     setPendingActions((count) => count + 1);
@@ -630,7 +639,7 @@ function StudioApp({ api }) {
   // `focus` is a trend to jump to in My assets, once: any other way there (the nav, ⌘2) starts at the top.
   // 'ask' is the channel owner's Ask AI page (the sidebar's Ask AI, ⌘J), which remembers the page it was opened from.
   function goChannel(next, focus = '') {
-    if (!channelAllowed(next)) return;
+    if (!channelAllowed(next) || (next !== channelTab && !guard.confirmLeave())) return;
     if (next === 'ask' && channelTab !== 'ask') setChannelLastTab(channelTab);
     setChannelFocus(typeof focus === 'string' ? focus : ''); setChannelTrendFocus('');
     if (next === 'programs') showChannelProgram('');
@@ -678,6 +687,7 @@ function StudioApp({ api }) {
     else navigate(row.target);
   }
   function openTourPage(page, section) {
+    if (!guard.confirmLeave()) return false;
     setTourChannelTab(section ? { section } : null);
     setDrawerOpen(false);
     if (page === 'ask') openAskAi('');
@@ -1422,7 +1432,7 @@ function StudioApp({ api }) {
           initialTemplateId={creation.templateId}
           creationKey={creation.key}
           onSaveRecipe={(recipe) => runAction(() => api.saveRecipe(recipe), 'Scraper saved.')}
-          onRunRecipe={(recipeId) => runBackground(`recipe:${recipeId}`, 'Scraper run', () => api.runRecipe(recipeId), 'Scraper run complete. New rows are in Datasets.')}
+          onRunRecipe={(recipeId) => runBackground(`recipe:${recipeId}`, 'Scraper run', () => api.runRecipe(recipeId), 'Scraper run complete. New rows are in the Evidence library.')}
           onDeleteRecipe={can('deleteRecipe') ? (recipeId) => runAction(() => api.deleteRecipe(recipeId), 'Scraper deleted.') : undefined}
           onDiscoverApifyResource={(payload) => api.discoverApifyResource(payload)}
           onTestRecipe={(recipe) => api.testRecipe(recipe)}
@@ -1431,7 +1441,7 @@ function StudioApp({ api }) {
         />
       );
     }
-    if (active === 'runs') return <ActivityView {...common} onRunRecipe={(recipeId) => runBackground(`recipe:${recipeId}`, 'Scraper run', () => api.runRecipe(recipeId), 'Scraper run complete. New rows are in Datasets.')} onDatasetSelect={setSelectedDatasetId} onNavigate={navigate} onOpenStudio={(view, runId) => (runId && (view === 'research' || view === 'create') ? openTargetRef.current({ kind: 'run', id: String(runId), page: view }) : navigateStudio(view))} onCancelJob={async (jobId) => ((await confirm(CANCEL_JOB)) ? runAction(() => api.cancelJob(jobId), 'Job cancelled.') : null)} />;
+    if (active === 'runs') return <ActivityView {...common} onRunRecipe={(recipeId) => runBackground(`recipe:${recipeId}`, 'Scraper run', () => api.runRecipe(recipeId), 'Scraper run complete. New rows are in the Evidence library.')} onDatasetSelect={setSelectedDatasetId} onNavigate={navigate} onOpenStudio={(view, runId) => (runId && (view === 'research' || view === 'create') ? openTargetRef.current({ kind: 'run', id: String(runId), page: view }) : navigateStudio(view))} onCancelJob={async (jobId) => ((await confirm(CANCEL_JOB)) ? runAction(() => api.cancelJob(jobId), 'Job cancelled.') : null)} />;
     const renderDatasetReports = () => (
         <ReportsView
           {...common}
@@ -1450,17 +1460,26 @@ function StudioApp({ api }) {
         />
     );
     if (active === 'datasets') {
-      const datasetPayload = payloadDatasetId === selectedDataset?.id ? payload : null;
-      return <DatasetHub state={state} tab={datasetTab} onTabChange={(next) => { if (next === 'reports') navigate('reports'); else setDatasetTab(next); }} selectedDataset={selectedDataset} payload={datasetPayload} payloadError={payloadError} onDatasetSelect={setSelectedDatasetId} onNavigate={navigate} pageAllowed={pageAllowed} onOpenSourceUrl={(url) => api.openSourceUrl(url)}
-        onAsk={navCan('askFindings') ? openDatasetAsk : undefined}
+      const datasetPayload = payloadDatasetId === selectedEvidence?.id ? payload : null;
+      const libraryState = { ...state, datasets: evidenceCollections };
+      return <DatasetHub state={libraryState} tab={datasetTab} onTabChange={(next) => { if (next === 'reports') navigate('reports'); else setDatasetTab(next); }} selectedDataset={selectedEvidence} payload={datasetPayload} payloadError={payloadError} onDatasetSelect={setSelectedDatasetId} onNavigate={navigate} pageAllowed={pageAllowed} onOpenSourceUrl={(url) => api.openSourceUrl(url)}
+        onAsk={!selectedEvidence?.programId && navCan('askFindings') ? openDatasetAsk : undefined}
         renderReports={renderDatasetReports}
         renderCompare={() => <CompareView key={selectedDataset?.id} {...common} currentDatasetId={selectedDataset?.id} onCompare={(request) => runAction(() => api.compareDatasets(request), '', true)} onSaveMonitor={can('saveMonitor') && !viewer.preview ? (request) => runAction(() => api.saveMonitor(request), '', true) : undefined} onNavigate={navigate} />}
         renderExplorer={() => (
         <DatasetsView
           {...common}
-          selectedDatasetId={selectedDatasetId}
+          state={libraryState}
+          selectedDatasetId={selectedEvidence?.id}
+          programs={list(state.contentStudio?.programs)}
+          onOpenPrograms={pageAllowed('research') && can('readStudioRun') ? () => openTarget({ kind: 'page', page: 'research' }) : undefined}
+          onOpenRun={(id) => openTarget({ kind: 'run', id, page: 'research' })}
+          onUseDataset={canRun('startResearchRun') && list(state.contentStudio?.availableDatasets).some((row) => row.id === selectedEvidence?.id) ? (programId, datasetId) => openStudioWith('research', () => {
+            setProgramSection(''); setProgramRouteId(programId);
+            setProgramRequest({ key: requestKey(), kind: 'open', programId, datasetId });
+          }) : undefined}
           onDatasetSelect={setSelectedDatasetId}
-          payload={payloadDatasetId === selectedDataset?.id ? payload : null}
+          payload={payloadDatasetId === selectedEvidence?.id ? payload : null}
           payloadError={payloadError}
           onRetryPayload={() => setPayloadAttempt((value) => value + 1)}
           onNavigate={navigate}
@@ -1469,7 +1488,7 @@ function StudioApp({ api }) {
           onExportDataset={(datasetId, format) => runAction(() => api.exportDataset({ datasetId, format }), (result) => `Exported ${result.itemCount} rows to ${result.format.toUpperCase()}.`)}
           onExportDatasetToSheets={(datasetId) => runBackground(`sheets-export:${datasetId}`, 'Sending rows to Google Sheets', () => api.exportDatasetToSheets({ datasetId }), (result) => `Wrote ${number(result.rowCount || 0)} rows to ${result.tabName || 'Sheets'}.`)}
         />)}
-        renderConversations={() => <ThreadsView {...common} payload={datasetPayload} selectedDataset={selectedDataset} onReadAnalysis={(analysisId) => api.readAnalysis(analysisId)} onOpenAnalysisOutput={(analysisId) => runAction(() => api.openAnalysisOutput(analysisId), fileNotice('Analysis output opened.'))} onRevealAnalysisOutput={(analysisId) => runAction(() => api.revealAnalysisOutput(analysisId), fileNotice(`Analysis output ${revealed}.`))} onAnalyze={(datasetId, kind) => runBackground(`analyze:${datasetId}:${kind}`, 'Conversation summary', () => api.analyzeDataset({ datasetId, kind }), 'Conversation summary complete.')} />} />;
+        renderConversations={() => <ThreadsView {...common} payload={datasetPayload} selectedDataset={selectedEvidence} onReadAnalysis={(analysisId) => api.readAnalysis(analysisId)} onOpenAnalysisOutput={(analysisId) => runAction(() => api.openAnalysisOutput(analysisId), fileNotice('Analysis output opened.'))} onRevealAnalysisOutput={(analysisId) => runAction(() => api.revealAnalysisOutput(analysisId), fileNotice(`Analysis output ${revealed}.`))} onAnalyze={selectedEvidence?.programId ? undefined : (datasetId, kind) => runBackground(`analyze:${datasetId}:${kind}`, 'Conversation summary', () => api.analyzeDataset({ datasetId, kind }), 'Conversation summary complete.')} />} />;
     }
     if (active === 'settings') return renderSettings();
     if (active === 'inbox' || active === 'calendar') return renderSharedPage(active);
@@ -1479,7 +1498,7 @@ function StudioApp({ api }) {
     if (active === 'playbooks') return <PlaybooksView state={state} api={api} viewer={viewer} can={can} confirm={confirm} action={runAction} onSetUp={(id) => openPlaybook(id)} onOpenWorkflow={(id) => navigate('workflows', { workflowId: id })} edition={semrushShell ? 'semrush' : 'general'} />;
     // Home, and where an unknown or retired page id lands.
     return <HomeView state={state} busy={busy} web={web} onNavigate={navigate} />;
-  }, [workflowRequest, active, state, meta, busy, web, selectedDatasetId, payload, payloadError, selectedDataset, payloadDatasetId, creation, studioView, createWorkspaceKey, semrushShell, contentWorkspace, datasetTab, knowledgeTab, sheetRequest, libraryRequest, runRequest, createRequest, askAllowed, viewer, peopleRequest, programRequest, promptRequest, linkOrigin, inboxSeen, classicBoard, settingsRequest]);
+  }, [workflowRequest, active, state, meta, busy, web, selectedDatasetId, evidenceCollections, selectedEvidence, payload, payloadError, selectedDataset, payloadDatasetId, creation, studioView, createWorkspaceKey, semrushShell, contentWorkspace, datasetTab, knowledgeTab, sheetRequest, libraryRequest, runRequest, createRequest, askAllowed, viewer, peopleRequest, programRequest, promptRequest, linkOrigin, inboxSeen, classicBoard, settingsRequest]);
 
   // The palette's items, built only while it is open: this layout's pages from the nav model (in Simple, the Advanced
   // pages too, as peeks), the Create group from the New menu, this workspace's trends, reports and programs, actions.
@@ -1622,7 +1641,7 @@ function StudioApp({ api }) {
     ];
   const quickWork = backgroundLabels.length === 1 ? `${backgroundLabels[0]}…` : backgroundLabels.length > 1 ? `${backgroundLabels.length} tasks running` : mode !== 'classic' && busy ? 'Working…' : '';
   const working = { label: liveRows.length ? `${new Intl.NumberFormat().format(liveRows.length)} running` : quickWork, runs: liveRows };
-  const classicTitle = active === 'datasets' ? 'Research data' : active === 'workflows' ? 'Automations' : active === 'playbooks' ? 'Workflow templates' : active === 'runs' ? 'Run history' : active === 'content-studio' ? (semrushShell ? PAGE_LABELS[studioView] || 'Home' : 'Content studio') : semrushShell && active === 'dashboard' ? 'Collection overview' : PAGE_LABELS[active] || 'Overview';
+  const classicTitle = active === 'datasets' ? 'Evidence library' : active === 'workflows' ? 'Automations' : active === 'playbooks' ? 'Workflow templates' : active === 'runs' ? 'Run history' : active === 'content-studio' ? (semrushShell ? PAGE_LABELS[studioView] || 'Home' : 'Content studio') : semrushShell && active === 'dashboard' ? 'Collection overview' : PAGE_LABELS[active] || 'Overview';
   const pageTitle = mode === 'channel' ? (channelTab === 'home' ? 'Home' : channelTab === 'share-of-voice' ? 'Share of Voice' : viewer.channelName || 'Your channel')
     : mode === 'simple' ? (navPages(nav).find((row) => row.id === simpleTab)?.label || (simpleTab === 'share-of-voice' ? 'Share of Voice' : simpleTab === 'briefing' ? 'Briefing' : simpleTab === 'ask' ? 'Ask AI' : simpleTab === 'settings' ? 'Settings' : ''))
     : classicTitle;
@@ -1647,7 +1666,7 @@ function StudioApp({ api }) {
   // From a Simple "Show me" step: below 860px the sidebar is a drawer, so open it for nav.* spots and close it after.
   const revealNav = (open, spotId) => { if (narrow && mode !== 'channel') setDrawerOpen(Boolean(open)); if (open && spotId) revealNavSpot(spotId); };
 
-  const voiceProps = { api, programs: list(studioState.programs), viewer, scopeKey: `${workspaceKey}:${roleKey}` };
+  const voiceProps = { api, programs: list(studioState.programs), viewer, scopeKey: `${workspaceKey}:${roleKey}`, onSetup: navCan('saveShareOfVoice') ? (id) => openProgramPage(id, 'share-of-voice') : undefined };
   const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={voiceProps.scopeKey} {...voiceProps} editable={navCan('saveShareOfVoice')} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
   const voiceHome = voiceAllowed && <ShareOfVoiceHome {...voiceProps} onOpen={() => (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} />;
   const channelNext = channelTab === 'home' && mode === 'channel' ? channelNeeds(state, can).filter(({ request }) => channelAllowed(request.kind === 'finish-assets' ? 'assets' : request.target)) : [];
@@ -1683,7 +1702,7 @@ function StudioApp({ api }) {
       : <main className="workspace" key={`classic-${roleEpoch}`}>
         <Header title={classicTitle} workspaceName={contentWorkspace?.name || (web ? 'Shared studio' : 'Workspace')} busy={busy} background={backgroundLabels} onRefresh={() => runAction(refresh)} />
         <div className={`content${active === 'sheets' ? ' content-fill' : active === 'chat' ? ' content-fit' : ''}`} ref={contentRef}>
-          {['search', 'automation', 'imports', 'marketing-template'].includes(active) && <button type="button" className="simple-back tool-parent" onClick={() => navigate('datasets', { tab: 'explorer' })}><ArrowLeft size={15} aria-hidden="true" />Research data</button>}
+          {['search', 'automation', 'imports', 'marketing-template'].includes(active) && <button type="button" className="simple-back tool-parent" onClick={() => navigate('datasets', { tab: 'explorer' })}><ArrowLeft size={15} aria-hidden="true" />Evidence library</button>}
           {active === 'playbooks' && <button type="button" className="simple-back tool-parent" onClick={() => navigate('workflows')}><ArrowLeft size={15} aria-hidden="true" />Automations</button>}
           {active === 'runs' && simpleAllowed('home') && <button type="button" className="simple-back tool-parent" onClick={() => goSimple('home')}><ArrowLeft size={15} aria-hidden="true" />Home</button>}
           {(error || notice) && <div className="feedback" onMouseEnter={() => setNoticeHeld(true)} onMouseLeave={() => setNoticeHeld(false)}><StatusBanner error={error} notice={notice} /><Button className="ghost icon-button" aria-label="Dismiss notification" onClick={dismiss}><X size={16} /></Button></div>}

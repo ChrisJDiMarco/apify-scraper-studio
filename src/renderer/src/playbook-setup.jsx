@@ -128,6 +128,7 @@ export function PlaybookSetup({ playbookId, onClose, api = {}, state = {}, viewe
       {stepOf('quick-scan') && <div className="wf-grid">
         <label className="wf-field">Depth<select value={stepOf('quick-scan').scan?.depth || 'standard'} onChange={(event) => setStepAt('quick-scan', { scan: { ...stepOf('quick-scan').scan, depth: event.target.value } })}><option value="lite">Small and cheap</option><option value="standard">Balanced</option><option value="deep">Thorough</option></select></label>
         <label className="wf-field">Look back (hours)<input type="number" min="1" max="168" value={stepOf('quick-scan').scan?.lookbackHours || 6} onChange={(event) => setStepAt('quick-scan', { scan: { ...stepOf('quick-scan').scan, lookbackHours: Number(event.target.value) } })} /></label>
+        <label className="wf-check"><input type="checkbox" checked={stepOf('quick-scan').scan?.breakingNews === true} onChange={(event) => setStepAt('quick-scan', { scan: { ...stepOf('quick-scan').scan, breakingNews: event.target.checked } })} />Check for possible breaking news and notify admins and editors</label>
       </div>}
     </div>,
     // 3. Approval

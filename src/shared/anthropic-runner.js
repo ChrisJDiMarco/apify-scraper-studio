@@ -193,6 +193,7 @@ const cacheReadRate = (model) => /^claude-(fable|mythos)-5-[12](-|$)/.test(model
 // Haiku 5.5 bills a request whose prompt passes 100K tokens at its higher tier (modelPrice(model).tiers), for the whole request.
 function usageCost(model, usage) {
   if (!isObject(usage)) return null;
+  if (![usage.input_tokens, usage.output_tokens].every((value) => Number.isFinite(value) && value >= 0)) return null;
   const count = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
   const base = modelPrice(model); const split = isObject(usage.cache_creation) ? usage.cache_creation : {};
   const promptTokens = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens);
@@ -323,8 +324,11 @@ function createAnthropicRunner({ apiKey, Client = Anthropic, clock = Date.now, m
 
   // onDelta(text) (optional): each piece of the structured answer's JSON text as it streams (Ask AI shows its answer field
   // as it arrives, src/shared/structured-stream.js). price (optional): the routed task's resolved price for the spend guard.
-  async function run({ schema, prompt, cachePrefix = '', model = DEFAULT_CLAUDE_MODEL, effort, maxBudgetUsd = DEFAULT_AI_MAX_BUDGET_USD, timeoutMs, signal, onDelta, price } = {}) {
-    const { budget, schemaText } = validateRequest({ schema, prompt, model, effort, maxBudgetUsd, cachePrefix });
+  async function run({ schema, prompt, cachePrefix = '', model = DEFAULT_CLAUDE_MODEL, effort, maxBudgetUsd = DEFAULT_AI_MAX_BUDGET_USD, timeoutMs, signal, onDelta, price, beforeDispatch } = {}) {
+    let request;
+    try { request = validateRequest({ schema, prompt, model, effort, maxBudgetUsd, cachePrefix }); }
+    catch (error) { error.costUsd = 0; throw error; }
+    const { budget, schemaText } = request;
     const apiSchema = toApiSchema(schema);
     // The guard prices a cached prefix at the full input rate: a cold cache costs that much (more, with the write).
     const { budgetTokens } = planBudget({ model, maxBudgetUsd: budget, inputCharacters: CLAUDE_SYSTEM_PROMPT.length + cachePrefix.length + prompt.length + schemaText.length, price });
@@ -332,13 +336,13 @@ function createAnthropicRunner({ apiKey, Client = Anthropic, clock = Date.now, m
     // setTimeout fires at once past 2^31-1 ms, so clamp rather than time out immediately.
     const limitMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.min(timeoutMs, 2 ** 31 - 1) : DEFAULT_TIMEOUT_MS;
     const controller = new AbortController(); const cancel = () => controller.abort();
-    let timedOut = false; let stream = null;
+    let timedOut = false; let stream = null; let dispatched = false;
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, limitMs);
     signal?.addEventListener('abort', cancel, { once: true });
     const startedAt = clock();
-    // Billing starts once the model begins its answer (message_start); an interrupted call after that has an unknown cost.
     const failure = (error) => {
-      const costUsd = stream?.currentMessage ? null : 0;
+      const rejected = (error?.status >= 400 && error.status < 500 && error.status !== 408) || error?.status === 529;
+      const costUsd = dispatched && (stream?.currentMessage || !rejected) ? null : 0;
       if (timedOut) return runnerError(`Claude timed out after ${Math.round(limitMs / 1000)} seconds.`, 'TIMEOUT', { costUsd });
       if (signal?.aborted) return runnerError('Job cancelled.', 'CANCELLED', { costUsd });
       return describeApiError(error, { model, costUsd });
@@ -353,13 +357,18 @@ function createAnthropicRunner({ apiKey, Client = Anthropic, clock = Date.now, m
       let message; let schemaInPrompt = false;
       // Streamed so long thinking-plus-answer calls never hit HTTP idle timeouts; finalMessage() gathers the reply.
       const listen = (active) => { if (typeof onDelta === 'function' && typeof active?.on === 'function') active.on('text', (delta) => { try { onDelta(String(delta ?? '')); } catch (_) { /* a display courtesy */ } }); return active; };
+      if (controller.signal.aborted) throw failure(new Error('Request cancelled before dispatch.'));
+      beforeDispatch?.();
+      dispatched = true;
       try { stream = listen(client.messages.stream(params, { signal: controller.signal })); message = await stream.finalMessage(); }
       catch (error) {
         const refused = failure(error);
         // A schema the API won't compile is refused before any answer starts (nothing billed). Ask once more with the
         // schema written into the prompt; the caller's checks (cleanReply, the stage validators) still decide what's kept.
-        if (refused.code !== 'ANTHROPIC_BAD_REQUEST' || !GRAMMAR_REFUSED.test(refused.message)) throw refused;
+        if (refused.code !== 'ANTHROPIC_BAD_REQUEST' || refused.costUsd !== 0 || !GRAMMAR_REFUSED.test(refused.message)) throw refused;
         const loose = buildMessageParams({ model, prompt: prompt + answerFormat(schemaText), schema: null, maxTokens, effort: chosen.effort, adaptiveThinking: profile.adaptiveThinking, cachePrefix });
+        if (controller.signal.aborted) { dispatched = false; throw failure(new Error('Request cancelled before dispatch.')); }
+        beforeDispatch?.();
         try { stream = listen(client.messages.stream(loose, { signal: controller.signal })); message = await stream.finalMessage(); schemaInPrompt = true; } catch (retryError) { throw failure(retryError); }
       }
       return settle(message, { model, budget, maxTokens, capSource: budgetTokens < profile.maxOutputTokens ? 'budget' : 'model', effort: chosen, requestedEffort: effort, requestId: stream.request_id ?? null, durationMs: Math.max(0, clock() - startedAt), schemaInPrompt, accept: schemaAccept(schema) });

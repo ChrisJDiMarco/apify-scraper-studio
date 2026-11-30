@@ -22,7 +22,7 @@ describe('program summaries', () => {
       { id: 'live', programId: 'p1', status: 'awaiting-review', createdAt: '2026-10-15T00:00:00Z' },
     ];
     const [row] = programSummaries({ programs, researchRuns });
-    expect(row.lastRun).toEqual({ id: 'last', status: 'partial', at: '2026-10-13T00:00:00Z', costUsd: 3.2, route: 'codex' });
+    expect(row.lastRun).toEqual({ id: 'last', status: 'partial', at: '2026-10-13T00:00:00Z', costUsd: 3.2, route: 'codex', costLines: [['Collection', 'Cost unavailable'], ['AI', '$3.20 recorded · partial']] });
     expect(row.activeRun).toEqual({ id: 'live', status: 'awaiting-review' });
     expect(row.schedule).toMatchObject({ recurring: true, enabled: true, nextRunAt: '2026-10-19T09:00:00.000Z', summary: scheduleSummary(weekly()), skipped: 'The previous run is still active.', problem: '' });
     expect(row.schedule.next).toMatch(/Oct/);

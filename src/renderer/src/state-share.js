@@ -40,3 +40,21 @@ export function shareState(previous, next) {
   try { return shareKeys(previous, next, (before, after) => shareKeys(before, after, null)); }
   catch { return next; } // something that isn't plain JSON (a cycle): take the push as it is
 }
+
+export function applyResearchProgress(state, updates) {
+  if (!Array.isArray(state.contentStudio?.researchRuns)) return state;
+  const byRun = new Map(updates.map((update) => [update.runId, update]));
+  let changed = false;
+  const researchRuns = state.contentStudio.researchRuns.map((run) => {
+    const update = byRun.get(run.id);
+    if (!update || run.status !== 'running' || run.stage !== update.stage) return run;
+    const key = { discovery: 'discoveryProgress', classification: 'assignmentProgress' }[run.stage];
+    if (!key || !Number.isInteger(update.total) || !Number.isInteger(update.completed) || update.completed > update.total
+      || update.completed < (run[key]?.completed ?? 0) || run[key]?.total !== update.total) return run;
+    const message = typeof update.message === 'string' && update.message ? update.message : run.message;
+    if (update.completed === run[key].completed && message === run.message) return run;
+    changed = true;
+    return { ...run, message, [key]: { completed: update.completed, total: update.total } };
+  });
+  return changed ? { ...state, contentStudio: { ...state.contentStudio, researchRuns } } : state;
+}

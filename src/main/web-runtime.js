@@ -20,8 +20,8 @@ const broadcasts = new EventEmitter(); broadcasts.setMaxListeners(0);
 // session }; studio-server.js writes each to that person's own live-update streams (and, for people who share the admin
 // password, only to the browser session that asked, when one is named).
 const personal = new EventEmitter(); personal.setMaxListeners(0);
-// draining: the server is stopping (SIGTERM): readiness answers 503 and new paid work is refused (studio-server.js).
-const settings = { dataDir: '', secretKey: '', transferDir: '', passwordSignIn: false, googleSignIn: false, draining: false, emailSecrets: {} };
+// Draining refuses new paid work. Stopping means the grace period ended and active work is being interrupted.
+const settings = { dataDir: '', secretKey: '', transferDir: '', passwordSignIn: false, googleSignIn: false, draining: false, stopping: false, emailSecrets: {} };
 const MIN_SECRET_LENGTH = 32;
 const CIPHER_TAG = Buffer.from('sw1');
 
@@ -41,22 +41,18 @@ function configure({ dataDir, secretKey, transferDir, passwordSignIn = false, go
   if (!dataDir) throw new Error('Set STUDIO_DATA_DIR to the folder that holds the studio data.');
   if (typeof secretKey !== 'string' || secretKey.length < MIN_SECRET_LENGTH) throw new Error(`Set STUDIO_SECRET_KEY to a random value of at least ${MIN_SECRET_LENGTH} characters; it encrypts saved keys.`);
   settings.dataDir = path.resolve(dataDir); settings.secretKey = secretKey; settings.transferDir = path.resolve(transferDir || path.join(settings.dataDir, 'web-transfers')); settings.passwordSignIn = Boolean(passwordSignIn); settings.googleSignIn = Boolean(googleSignIn); settings.draining = false;
+  settings.stopping = false;
   settings.emailSecrets = Object.fromEntries(['RESEND_API_KEY', 'SMTP_PASSWORD', 'MAILGUN_API_KEY'].filter((name) => typeof emailSecrets?.[name] === 'string' && emailSecrets[name]).map((name) => [name, emailSecrets[name]]));
   privateFolder(settings.dataDir); privateFolder(settings.transferDir);
   const { secretKey: _secret, emailSecrets: _email, ...visible } = settings;
   return { ...visible };
 }
 
-// What is still running (research and content runs, background jobs, AI processes), for the drain on SIGTERM. The main
-// process answers through Electron's before-quit contract: a listener that calls preventDefault() has work to lose
-// (src/main/index.js activeWorkSummary). With nothing running, its listener stops the schedules and leftover work, which
-// is what a stopping server wants anyway. A `work` provider ({ active: () => [lines] }) takes over when one is offered.
-function busyWork() {
+// A read-only snapshot used by readiness probes and the signal drain. An unavailable provider means status is unknown.
+function busyWork({ paidOnly = false } = {}) {
   const work = provisions.get('work');
-  if (typeof work?.active === 'function') { try { return work.active() || []; } catch (_) { return ['work in progress']; } }
-  let prevented = false;
-  try { app.emit('before-quit', { preventDefault: () => { prevented = true; } }); } catch (_) { return ['work in progress']; }
-  return prevented ? ['work in progress'] : [];
+  try { const lines = work?.active({ paidOnly }); return Array.isArray(lines) ? lines : null; }
+  catch (_) { return null; }
 }
 
 // ── app ──────────────────────────────────────────────────────────────────────────────────────────

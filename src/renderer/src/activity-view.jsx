@@ -1,3 +1,4 @@
+import { researchRunCost } from './run-cost.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, CircleDashed, Clock3, Database, FileText, Globe2, Hourglass, LoaderCircle, RotateCcw, Search, Sparkles, Square, SquareKanban, Workflow } from 'lucide-react';
 import { ACTIVITY_KINDS, activitySummary, buildActivity, dayLabel, filterActivity, formatDuration } from '../../shared/activity-feed.js';
@@ -92,7 +93,7 @@ export function ActivityView({ state, busy, onRunRecipe, onDatasetSelect, onNavi
             <div><dt>Started</dt><dd>{selected.startedAt ? formatDate(selected.startedAt) : '—'}</dd></div>
             <div><dt>{selected.state === 'active' ? 'Running for' : 'Took'}</dt><dd>{liveDuration(selected) || '—'}</dd></div>
             {selected.itemCount != null && <div><dt>Rows</dt><dd>{number(selected.itemCount)}</dd></div>}
-            {Number(selected.costUsd) > 0 && <div><dt>Recorded cost</dt><dd>{money(Number(selected.costUsd))}</dd></div>}
+            {seeCosts && (selected.kind === 'research' ? researchRunCost(selected.raw).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>) : Number(selected.costUsd) > 0 && <div><dt>Recorded cost</dt><dd>{money(Number(selected.costUsd))}</dd></div>)}
             {selected.subtitle && <div className="wide"><dt>Details</dt><dd>{selected.subtitle}</dd></div>}
           </dl>
           <div className="ws-detail-actions">

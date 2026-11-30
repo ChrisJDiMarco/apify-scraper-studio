@@ -16,6 +16,7 @@
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const text = (value) => (typeof value === 'string' ? value : '');
+const themesOf = (run) => [...list(run?.discoveredThemes), ...list(run?.themes)];
 
 function scopeOf(viewer) {
   if (!viewer || typeof viewer !== 'object') return null;
@@ -32,7 +33,7 @@ function indexStudio(studio = {}) {
   const themePrograms = new Map(); // theme id → Set of program ids
   for (const run of research.values()) {
     if (!run.programId) continue;
-    for (const theme of [...list(run.discoveredThemes), ...list(run.themes)]) if (theme?.id) (themePrograms.get(theme.id) || themePrograms.set(theme.id, new Set()).get(theme.id)).add(run.programId);
+    for (const theme of themesOf(run)) if (theme?.id) (themePrograms.get(theme.id) || themePrograms.set(theme.id, new Set()).get(theme.id)).add(run.programId);
   }
   const memo = new Map();
   function ofRun(runId, depth = 0) {
@@ -58,8 +59,60 @@ function indexStudio(studio = {}) {
 }
 
 // Allowed: belongs to no program, or to one in the scope.
-const allowed = (scope, programId) => !programId || scope.has(programId);
+const allowed = (scope, programId) => !scope || !programId || scope.has(programId);
 const anyAllowed = (scope, programIds) => !programIds.length || programIds.some((id) => scope.has(id));
+
+function workflowPrograms(workflow) {
+  return [workflow?.trigger?.programId, ...list(workflow?.steps).map((step) => step?.programId)].filter(Boolean);
+}
+
+function workflowRunPrograms(run, index) {
+  return [
+    ...workflowPrograms({ steps: run?.plan }),
+    ...list(run?.steps).flatMap((step) => {
+      const refs = step?.refs;
+      return [
+        index.ofRun(refs?.researchRunId), index.ofRun(refs?.quickScanRunId), index.ofAsset(refs?.scanReportAssetId),
+        ...[...list(refs?.reportRuns), ...list(refs?.kitRuns)].flatMap((row) => [index.ofRun(row?.contentRunId), index.ofAsset(row?.reportAssetId)]),
+      ];
+    }),
+  ].filter(Boolean);
+}
+
+// The repository's latest row can contain another program's wording, counts, dates and classified history.
+function scopeThemes(themes, researchRuns, index, scope) {
+  const seen = new Map();
+  const visible = new Set(researchRuns.map((run) => run.id));
+  for (const run of researchRuns) {
+    for (const theme of new Map(themesOf(run).filter((theme) => theme?.id).map((theme) => [theme.id, theme])).values()) {
+      if (!seen.has(theme.id)) seen.set(theme.id, []);
+      seen.get(theme.id).push({ theme, run, at: run.createdAt || run.updatedAt || '' });
+    }
+  }
+  return list(themes).flatMap((row) => {
+    const programs = index.ofTheme(row.id);
+    const snapshotId = row.history?.snapshot?.runId;
+    const baselineId = row.history?.growth?.baselineRunId;
+    const foreign = programs.some((id) => !scope.has(id)) ||
+      [row.lastRunId, row.approvedRunId, snapshotId, baselineId].some((id) => id && !visible.has(id));
+    if (!foreign) return [row];
+    const observations = seen.get(row.id)?.sort((a, b) => a.at.localeCompare(b.at));
+    if (!observations?.length) return [];
+    const { theme, run, at } = observations.at(-1);
+    const fields = ['id', 'name', 'description', 'summary', 'matchingKeywords', 'matchingCriteria', 'negativeCriteria', 'evidenceCount', 'platforms', 'taxonomyCategory', 'novelty'];
+    return [{
+      ...Object.fromEntries(fields.filter((field) => theme[field] !== undefined).map((field) => [field, theme[field]])),
+      workspaceId: run.workspaceId, status: row.status, lastRunId: run.id,
+      firstDetectedAt: observations[0].at, lastDetectedAt: at, updatedAt: run.updatedAt || at,
+      detectionCount: observations.length, aliases: [...new Set(observations.map(({ theme }) => theme.name).filter((name) => name && name !== theme.name))],
+      ...(visible.has(row.approvedRunId) ? { approvedRunId: row.approvedRunId } : {}),
+      ...(visible.has(snapshotId) ? { history: {
+        snapshot: row.history.snapshot,
+        ...((!baselineId || visible.has(baselineId)) && row.history.growth ? { growth: row.history.growth } : {}),
+      } } : {}),
+    }];
+  });
+}
 
 function scopeStudio(studio, scope) {
   if (!scope || !studio || typeof studio !== 'object') return studio;
@@ -67,14 +120,28 @@ function scopeStudio(studio, scope) {
   const researchRuns = list(studio.researchRuns).filter((run) => allowed(scope, run?.programId || ''));
   const contentRuns = list(studio.contentRuns).filter((run) => allowed(scope, index.ofRun(run?.id)));
   const assets = list(studio.assets).filter((asset) => allowed(scope, index.ofAsset(asset?.id)));
-  const keptThemes = new Set([...researchRuns.flatMap((run) => [...list(run.discoveredThemes), ...list(run.themes)].map((theme) => theme?.id))].filter(Boolean));
-  const themes = list(studio.themes).filter((theme) => keptThemes.has(theme?.id) || !index.ofTheme(theme?.id).length);
+  const themes = scopeThemes(studio.themes, researchRuns, index, scope);
+  const workflows = list(studio.workflows).filter((flow) => workflowPrograms(flow).every((id) => scope.has(id)));
+  const visibleWorkflows = new Set(workflows.map((workflow) => workflow.id));
+  const workflowRuns = list(studio.workflowRuns).filter((run) => visibleWorkflows.has(run.workflowId) && workflowRunPrograms(run, index).every((id) => scope.has(id)));
   return {
     ...studio,
     programs: list(studio.programs).filter((program) => scope.has(program?.id)),
     researchRuns, contentRuns, assets, themes,
     ...(Array.isArray(studio.availableDatasets) ? { availableDatasets: studio.availableDatasets.filter((row) => allowed(scope, row.programId)) } : {}),
-    ...(Array.isArray(studio.workflows) ? { workflows: studio.workflows.filter((flow) => allowed(scope, flow?.steps?.[0]?.programId || '')) } : {}),
+    ...(Array.isArray(studio.workflows) ? { workflows: workflows.map(({ lastRun, liveRunId, monthSpentUsd: _spend, consecutiveFailures: _failures, ...flow }) => {
+      const hadLastRun = workflowRuns.some((run) => run.id === lastRun?.id);
+      const stillRunning = workflowRuns.some((run) => run.id === liveRunId);
+      return { ...flow, lastRun: hadLastRun ? lastRun : null, liveRunId: stillRunning ? liveRunId : '', running: stillRunning };
+    }) } : {}),
+    ...(Array.isArray(studio.workflowRuns) ? { workflowRuns } : {}),
+    ...(Array.isArray(studio.playbooks) ? { playbooks: studio.playbooks.filter((flow) => workflowPrograms(flow).every((id) => scope.has(id))) } : {}),
+    ...(studio.workflowSummary ? { workflowSummary: {
+      active: workflows.filter((flow) => flow.status === 'active').length,
+      paused: workflows.filter((flow) => flow.status === 'paused').length,
+      drafts: workflows.filter((flow) => flow.status === 'draft').length,
+      waiting: workflowRuns.filter((run) => ['waiting-review', 'waiting-budget'].includes(run.status)).length,
+    } } : {}),
     // The report picker (Create content) and maps keyed by a report's or run's id: note counts, Drive links.
     ...(Array.isArray(studio.availableReports) ? { availableReports: studio.availableReports.filter((row) => allowed(scope, index.ofAsset(row?.assetId || row?.id))) } : {}),
     ...Object.fromEntries(['noteCounts', 'driveLinks'].filter((field) => studio[field] && typeof studio[field] === 'object' && !Array.isArray(studio[field]))
@@ -117,6 +184,7 @@ function keepRow(row, index, scope) {
 function scopeResult(result, index, scope) {
   if (!scope || !result || typeof result !== 'object') return result;
   if (Array.isArray(result)) return result.filter((row) => keepRow(row, index, scope));
+  if (Array.isArray(result.researchRuns) && Array.isArray(result.contentRuns) && Array.isArray(result.programs)) return scopeStudio(result, scope);
   let changed = false; const out = { ...result };
   for (const field of LIST_FIELDS) if (Array.isArray(result[field])) { out[field] = result[field].filter((row) => keepRow(row, index, scope)); changed = true; }
   return changed ? out : result;
@@ -129,4 +197,4 @@ function scopeAdoptions(byTheme, rawStudio, scope) {
   return Object.fromEntries(Object.entries(byTheme).filter(([themeId]) => anyAllowed(scope, index.ofTheme(themeId))));
 }
 
-module.exports = { scopeOf, indexStudio, scopeStudio, scopeAdoptions, outOfScope, scopeResult };
+module.exports = { scopeOf, indexStudio, scopeStudio, scopeAdoptions, scopeThemes, outOfScope, scopeResult, workflowPrograms, workflowRunPrograms };

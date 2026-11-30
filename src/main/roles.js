@@ -383,6 +383,7 @@ function withoutUnheld(state, viewer) {
   if (!automation) for (const key of ['workflows', 'workflowRuns', 'playbooks']) if (own(studio, key)) studio[key] = [];
   if (!automation && own(studio, 'workflowSummary')) studio.workflowSummary = { active: 0, paused: 0, drafts: 0, waiting: 0 };
   if (!research) {
+    if (Array.isArray(studio.availableDatasets)) studio.availableDatasets = studio.availableDatasets.filter((dataset) => !dataset.programId);
     if (Array.isArray(studio.researchRuns)) studio.researchRuns = studio.researchRuns.map(runOutline);
     if (Array.isArray(studio.themes)) studio.themes = studio.themes.filter(isRecord).map((theme) => pick(theme, ['id', 'workspaceId', 'name', 'status']));
     for (const key of RESEARCH_LISTS) if (Array.isArray(out[key])) out[key] = [];
@@ -438,13 +439,13 @@ function driveLinksView(studio, viewer) {
 // The state a viewer receives. Always a new object; never writes `key: undefined`. Admin and editor bases get the full
 // base plus where each trend is used, less what a read capability the role lacks covers (withoutUnheld) and without
 // money when the role lacks See costs; a channel base gets only its channel's view; someone without a role gets nothing.
-function projectState(base, viewer, { adoptions = [], admins = [], memberCount = 0, editionId, noteInbox = null } = {}) {
+function projectState(base, viewer, { adoptions = [], admins = [], memberCount = 0, editionId, noteInbox = null, scopedWorkflows = null } = {}) {
   const state = base && typeof base === 'object' ? base : {};
   const role = BASES.includes(viewer?.base) ? viewer.base : isRole(viewer?.role) ? viewer.role : null;
   // Research programs this person wasn't invited to leave the studio they receive (program-scope.js); admins see all.
   const scope = role === 'admin' ? null : programScope.scopeOf(viewer);
   const rawStudio = state.contentStudio && typeof state.contentStudio === 'object' ? state.contentStudio : {};
-  const studio = scope ? programScope.scopeStudio(rawStudio, scope) : rawStudio;
+  const studio = scope ? { ...programScope.scopeStudio(rawStudio, scope), ...scopedWorkflows } : rawStudio;
   const team = { admins: list(admins).filter((admin) => admin?.name).map((admin) => ({ name: String(admin.name) })) };
   if (role === 'admin') team.memberCount = Number(memberCount) || 0;
   const active = list(studio.workspaces).find((workspace) => workspace.id === studio.activeWorkspaceId);

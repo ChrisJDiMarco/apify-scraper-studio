@@ -68,15 +68,14 @@ function createWorkbookStore({ root, contentWorkspace, activeWorkspaceId = () =>
   const callerOf = () => { let value = null; try { value = caller(); } catch (_) { value = null; } return { id: String(value?.id || 'local').slice(0, 320), name: String(value?.name || '').slice(0, 120) }; };
   const seenKey = (id) => `${callerOf().id}|${editsKey(id)}`;
   function remember(key, sheets) { seen.delete(key); seen.set(key, sheets); while (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value); }
-  // The edits a page receives: the cells only (who changed each cell stays on the server, for conflict messages).
-  // `workbook` (the Trend tracker, which each person receives built from the programs they were invited to): only the
-  // edits on rows that workbook has, so a note on another program's trend never travels with it.
+  const workbookRows = (workbook) => workbook && new Map((workbook.sheets || []).map((sheet) => [sheet.id, new Set(sheet.rowKeys || [])]));
+  function visibleSheets(sheets, rowsOf) {
+    if (!rowsOf) return sheets;
+    return Object.fromEntries(Object.entries(sheets).map(([sheetId, rows]) => [sheetId, Object.fromEntries(Object.entries(rows || {}).filter(([rowKey]) => rowsOf.get(sheetId)?.has(rowKey)))]).filter(([, rows]) => Object.keys(rows).length));
+  }
+  // Project saved edits onto the rows each research or tracker workbook shows.
   function editsForPage(id, workbook = null) {
-    const stored = readEdits(id); let sheets = stored.sheets || {};
-    if (workbook) {
-      const rowsOf = new Map((workbook.sheets || []).map((sheet) => [sheet.id, new Set(sheet.rowKeys || [])]));
-      sheets = Object.fromEntries(Object.entries(sheets).map(([sheetId, rows]) => [sheetId, Object.fromEntries(Object.entries(rows || {}).filter(([rowKey]) => rowsOf.get(sheetId)?.has(rowKey)))]).filter(([, rows]) => Object.keys(rows).length));
-    }
+    const stored = readEdits(id); const sheets = visibleSheets(stored.sheets || {}, workbookRows(workbook));
     const edits = { version: 1, sheets, ...(stored.savedAt ? { savedAt: stored.savedAt } : {}) }; remember(seenKey(id), edits.sheets); return edits;
   }
   const importedMeta = (id) => readIndex().workbooks.find((row) => row.id === id && row.workspaceId === activeWorkspaceId());
@@ -93,26 +92,27 @@ function createWorkbookStore({ root, contentWorkspace, activeWorkspaceId = () =>
     return [...trackers, ...[...research, ...imported].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))];
   }
 
-  async function read({ workbookId } = {}) {
+  async function read({ workbookId } = {}, { includeEdits = true } = {}) {
     const id = safeId(workbookId);
+    const withEdits = (workbook, project = true) => includeEdits ? { ...workbook, edits: editsForPage(id, project ? workbook : null) } : workbook;
     if (id === TREND_TRACKER_ID) {
       const tracker = trackerListing(); if (!tracker) fail('The Trend tracker isn’t available on this studio host yet.');
       const key = `${activeWorkspaceId()}|${tracker.version}`;
       if (trackerCache?.key !== key) trackerCache = { key, workbook: trendHistory().buildTrendTrackerWorkbook(await contentWorkspace.readTrendHistorySource(), { now: clock() }) };
-      return { ...trackerCache.workbook, edits: editsForPage(id, trackerCache.workbook) };
+      return withEdits(trackerCache.workbook);
     }
     const meta = importedMeta(id);
-    if (meta) { const workbook = readJson(workbookFile(id), null); if (!workbook) fail('This imported workbook is missing its data. Import the file again.'); return { ...workbook, kind: 'import', source: meta.source, edits: editsForPage(id) }; }
+    if (meta) { const workbook = readJson(workbookFile(id), null); if (!workbook) fail('This imported workbook is missing its data. Import the file again.'); return withEdits({ ...workbook, kind: 'import', source: meta.source }, false); }
     const listing = contentWorkspace.listResearchWorkbookSources().find((row) => row.runId === id);
     if (!listing) fail('This workbook is not in the selected workspace.');
     // Trend Velocity counts runs across the workspace, so a newer run refreshes older runs' workbooks too.
     const version = `${listing.version}|${trackerListing()?.version || ''}`;
     const cached = researchCache.get(id);
-    if (cached?.version === version) return { ...cached.workbook, edits: editsForPage(id) };
+    if (cached?.version === version) return withEdits(cached.workbook);
     const workbook = buildResearchWorkbook(await contentWorkspace.readResearchWorkbookSource({ runId: id }));
     researchCache.set(id, { version, workbook });
     while (researchCache.size > 3) researchCache.delete(researchCache.keys().next().value);
-    return { ...workbook, edits: editsForPage(id) };
+    return withEdits(workbook);
   }
 
   function store({ parsed, source, workbookId }) {
@@ -169,16 +169,16 @@ function createWorkbookStore({ root, contentWorkspace, activeWorkspaceId = () =>
   //     reported as an error after the other cells are saved, because that page only shows errors.
   // Each cell remembers who wrote it last (meta, kept on the server), for conflict messages.
   // Node runs this read-modify-write without interruption, so no lock is needed.
-  function saveEdits({ workbookId, edits, base, changes } = {}) {
+  function saveEdits({ workbookId, edits, base, changes } = {}, { workbook = null } = {}) {
     const id = safeId(workbookId);
     const tracker = id === TREND_TRACKER_ID && Boolean(trackerListing());
     if (!tracker && !importedMeta(id) && !contentWorkspace.listResearchWorkbookSources().some((row) => row.runId === id)) fail('This workbook is not in the selected workspace.');
-    const who = callerOf(); const key = seenKey(id);
+    const who = callerOf(); const key = seenKey(id); const rowsOf = workbookRows(workbook);
     let list; let snapshot = null; let older = false;
     if (Array.isArray(changes)) list = cleanChanges(changes);
     else {
       if (!edits || typeof edits !== 'object' || Array.isArray(edits) || typeof edits.sheets !== 'object') fail('Edits must be grouped by sheet.');
-      snapshot = cleanSheets(edits.sheets);
+      snapshot = visibleSheets(cleanSheets(edits.sheets), rowsOf);
       const known = base && typeof base === 'object' && !Array.isArray(base) && base.sheets && typeof base.sheets === 'object' ? cleanSheets(base.sheets) : seen.get(key);
       older = !base;
       // With no known base (the server restarted under an open page) nothing is removed: only the cells the page holds are written.
@@ -187,6 +187,7 @@ function createWorkbookStore({ root, contentWorkspace, activeWorkspaceId = () =>
     const current = readEdits(id); const sheets = current.sheets && typeof current.sheets === 'object' ? current.sheets : {}; const meta = current.meta && typeof current.meta === 'object' ? current.meta : {};
     const conflicts = []; let changed = 0; const at = stamp();
     for (const change of list) {
+      if (rowsOf && !rowsOf.get(change.sheetId)?.has(change.rowKey)) continue;
       const stored = own(own(own(sheets, change.sheetId), change.rowKey), change.columnKey) ?? null;
       if (stored === change.value) continue;
       const writer = own(own(own(meta, change.sheetId), change.rowKey), change.columnKey) || null;
@@ -208,7 +209,7 @@ function createWorkbookStore({ root, contentWorkspace, activeWorkspaceId = () =>
       if (conflicts.length) throw conflictError(conflicts);
       return { workbookId: id, savedAt: saved.savedAt || at };
     }
-    return { workbookId: id, savedAt: saved.savedAt || at, edits: { version: 1, sheets }, conflicts };
+    return { workbookId: id, savedAt: saved.savedAt || at, edits: { version: 1, sheets: visibleSheets(sheets, rowsOf) }, conflicts };
   }
 
   function remove({ workbookId } = {}) {

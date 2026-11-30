@@ -71,7 +71,7 @@ export const PIPELINE = Object.freeze([
 // Data tools: three labelled sets, then Activity on its own. Ids are App's page ids; spots keep their old names.
 export const DATA_TOOLS = Object.freeze([
   { id: 'collect', label: 'Collect', items: [{ id: 'search', label: 'Search platforms', icon: 'ScanSearch', spot: 'nav.search' }, { id: 'automation', label: 'Scrapers', icon: 'Globe', spot: 'nav.scrapers' }, { id: 'imports', label: 'Import research', icon: 'FileUp', spot: 'nav.imports' }, { id: 'templates', label: 'Brief starters', icon: 'FileStack', spot: 'nav.brief-starters' }] },
-  { id: 'analyze', label: 'Analyze', items: [{ id: 'datasets', label: 'Datasets', icon: 'Database', spot: 'nav.datasets' }, { id: 'reports', label: 'Dataset reports', icon: 'FileChartColumn', spot: 'nav.dataset-reports' }, { id: 'compare', label: 'Compare snapshots', icon: 'GitCompareArrows', spot: 'nav.compare' }, { id: 'chat', label: 'Ask your datasets', icon: 'MessagesSquare', spot: 'nav.ask-datasets' }] },
+  { id: 'analyze', label: 'Analyze', items: [{ id: 'datasets', label: 'Evidence library', icon: 'Database', spot: 'nav.datasets' }, { id: 'reports', label: 'Dataset reports', icon: 'FileChartColumn', spot: 'nav.dataset-reports' }, { id: 'compare', label: 'Compare snapshots', icon: 'GitCompareArrows', spot: 'nav.compare' }, { id: 'chat', label: 'Ask your datasets', icon: 'MessagesSquare', spot: 'nav.ask-datasets' }] },
   { id: 'activity', label: '', items: [{ id: 'runs', label: 'Activity', icon: 'Activity', spot: 'nav.activity' }] },
 ]);
 export const DATA_TOOL_IDS = Object.freeze(DATA_TOOLS.flatMap((set) => set.items.map((item) => item.id)));
@@ -279,7 +279,7 @@ export function buildNav({ viewer: given, layout = 'simple', state = {}, counts 
     });
     if (stages.length) groups.push({ id: 'pipeline', label: 'Pipeline', collapsible: false, open: true, pipeline: true, items: stages });
     const tools = [
-      { id: 'datasets', label: 'Research data', icon: 'Database', data: true, method: 'readDataset' },
+      { id: 'datasets', label: 'Evidence library', icon: 'Database', data: true, method: 'readDataset' },
       { id: 'sheets', label: 'Sheets', icon: 'Sheet', method: 'readWorkbook' },
       { id: 'workflows', label: 'Automations', icon: 'Workflow', method: 'estimateWorkflow' },
       { id: 'runs', label: 'Run history', icon: 'Activity', data: true, method: 'readDataset' },

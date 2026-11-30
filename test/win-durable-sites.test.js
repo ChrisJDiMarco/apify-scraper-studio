@@ -20,7 +20,8 @@ describe('atomic saves on Windows', () => {
 
   it('covers each of the studio’s save helpers', () => {
     for (const file of ['src/main/content-workspace.js', 'src/main/team-store.js', 'src/main/prompt-store.js', 'src/main/ask-store.js', 'src/main/monday-store.js']) expect(read(file), file).toMatch(/writeFileDurable\(/);
-    for (const file of ['src/main/drive-sync.js', 'src/main/report-docs.js', 'src/main/report-notes.js', 'src/main/workflow-store.js', 'src/main/workbooks.js', 'src/main/ai-limits.js']) expect(read(file), file).toMatch(/renameDurable\(/);
+    for (const file of ['src/main/drive-sync.js', 'src/main/report-docs.js', 'src/main/report-notes.js', 'src/main/workflow-store.js', 'src/main/workbooks.js']) expect(read(file), file).toMatch(/renameDurable\(/);
+    expect(read('src/main/ai-limits.js')).toMatch(/writeFileDurable\(/);
     const main = read('src/main/index.js');
     const writeJson = main.slice(main.indexOf('function writeJson('), main.indexOf('\n}\n', main.indexOf('function writeJson(')));
     // index.js passes its own platform and fs down: test harnesses run it with a fake process and fs.

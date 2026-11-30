@@ -7,6 +7,7 @@ import { Badge, Button, Empty, datasetLabel, datasetTitle, formatDate, JsonBlock
 import './data-workspace.css';
 import { MarkdownContent } from './markdown-content.jsx';
 import { CoverageReviewPanel } from './report-review-view.jsx';
+import { Dialog } from './role-screens.jsx';
 import { revealLabel } from './platform.js';
 
 function selectRowFromKeyboard(event, select) {
@@ -15,8 +16,11 @@ function selectRowFromKeyboard(event, select) {
   select();
 }
 
-export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payload, payloadError = '', onRetryPayload, busy, onAnalyze, onExportDataset, onExportDatasetToSheets, onSearchEvidence, onNavigate }) {
+export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payload, payloadError = '', onRetryPayload, busy, onAnalyze, onExportDataset, onExportDatasetToSheets, onSearchEvidence, onNavigate, programs = [], onOpenPrograms, onOpenRun, onUseDataset }) {
   const selected = state.datasets.find((dataset) => dataset.id === selectedDatasetId) || state.datasets[0];
+  const fromProgram = Boolean(selected?.programId);
+  const eligiblePrograms = onUseDataset ? programs.filter((program) => !selected?.programId || selected.programId === program.id) : [];
+  const [useProgram, setUseProgram] = useState('');
   const [rawMode, setRawMode] = useState(false);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -111,33 +115,41 @@ export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payloa
   if (!selected) return (
     <section className="panel data-welcome">
       <span className="data-welcome-icon"><Database size={28} aria-hidden="true" /></span>
-      <span className="data-eyebrow">YOUR DATA, IN ONE PLACE</span>
-      <h2>Good insights start with good data.</h2>
-      <p>Run your first scraper to collect posts, conversations, or leads. Then explore the results, export a spreadsheet, or turn them into a dataset report.</p>
-      <div className="button-row"><Button onClick={() => onNavigate('automation')}>Start a scraper <ArrowRight size={16} aria-hidden="true" /></Button><Button className="ghost" onClick={() => onNavigate('imports')}>Import data</Button></div>
-      <div className="data-welcome-steps"><span><b>1</b> Choose a scraper</span><span><b>2</b> Collect your data</span><span><b>3</b> Find the insight</span></div>
+      <h2>No collections yet</h2>
+      <p>Evidence from your research programs will appear here after collection. You can also collect one-off data or import an existing dataset.</p>
+      {onOpenPrograms && <Button onClick={onOpenPrograms}>Open research programs <ArrowRight size={16} aria-hidden="true" /></Button>}
     </section>
   );
 
+  function useCollection() {
+    if (eligiblePrograms.length === 1) onUseDataset(eligiblePrograms[0].id, selected.id);
+    else if (eligiblePrograms.length > 1) setUseProgram(eligiblePrograms[0].id);
+  }
+
+  const groups = [
+    { id: 'program', title: 'From research programs', entries: state.datasets.filter((dataset) => dataset.programId) },
+    { id: 'standalone', title: 'Standalone collections', entries: state.datasets.filter((dataset) => !dataset.programId) },
+  ];
   return (
     <section className="view-grid datasets-view data-workspace">
-      <div className="panel side-panel">
-        <div className="panel-head"><h3>Saved datasets</h3><Badge>{number(state.datasets.length)}</Badge></div>
-        <div className="stack">
-          {state.datasets.map((dataset) => (
+      <aside className="panel side-panel" aria-label="Evidence collections">
+        {groups.map(({ id, title, entries }) => <section className="data-collection-group" key={id}>
+          <div className="panel-head"><h3>{title}</h3><Badge>{number(entries.length)}</Badge></div>
+          {entries.length > 0 ? <div className="stack">{entries.map((dataset) => (
             <button type="button" aria-pressed={selected.id === dataset.id} className={`dataset-button ${selected.id === dataset.id ? 'active' : ''}`} key={dataset.id} onClick={() => onDatasetSelect(dataset.id)}>
               <strong>{datasetTitle(dataset)}</strong>
               <small>{label(dataset.platform)} · {number(dataset.itemCount)} rows · {formatDate(dataset.createdAt)}</small>
             </button>
-          ))}
-        </div>
-      </div>
+          ))}</div> : <p className="data-collection-empty">{id === 'program' ? 'No program evidence yet.' : 'No one-off or imported datasets yet.'}</p>}
+        </section>)}
+      </aside>
       <div className="panel data-main-panel">
         <div className="panel-head">
-          <div><span className="data-eyebrow">DATA EXPLORER</span><h3>{datasetTitle(selected)}</h3><p>{number(sourceItems.length)} rows · {label(selected.platform)}</p></div>
+          <div><h3>{datasetTitle(selected)}</h3><p>{number(selected.itemCount ?? sourceItems.length)} rows · {label(selected.platform)}</p></div>
           <div className="button-row">
-            <Button className="ghost" disabled={busy} onClick={() => onNavigate('imports')}>Import data</Button>
-            <details className="data-export-menu">
+            {selected.researchRunId && onOpenRun && <Button className="ghost" onClick={() => onOpenRun(selected.researchRunId)}>Open research run</Button>}
+            {eligiblePrograms.length > 0 && <Button disabled={busy || selected.itemCount === 0} onClick={useCollection}>Use in a research run <ArrowRight size={16} aria-hidden="true" /></Button>}
+            {!fromProgram && <><details className="data-export-menu">
               <summary><ArrowDownToLine size={15} aria-hidden="true" /> Export <ChevronDown size={14} aria-hidden="true" /></summary>
               <div className="data-export-options">
                 <Button className="ghost" disabled={busy || !sourceItems.length} onClick={() => onExportDataset(selected.id, 'csv')}>CSV spreadsheet</Button>
@@ -146,7 +158,7 @@ export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payloa
                 {!state.keys?.GOOGLE_SHEETS_WEBHOOK_URL && <small>Connect Google Sheets in Settings to enable it.</small>}
               </div>
             </details>
-            <Button disabled={busy || !items.length} onClick={() => onAnalyze(selected.id, 'report')}><Sparkles size={15} aria-hidden="true" /> Generate report</Button>
+            <Button disabled={busy || !items.length} onClick={() => onAnalyze(selected.id, 'report')}><Sparkles size={15} aria-hidden="true" /> Generate dataset report</Button></>}
           </div>
         </div>
         {items.length > 0 || rawItems.length > 0 ? <>
@@ -169,10 +181,10 @@ export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payloa
               </div></div>
               <div className="button-row">
                 <Button className="ghost" disabled={!query.trim() && typeFilter === 'all'} onClick={saveCurrentFilter}>Save filter</Button>
-                <Button className="ghost" disabled={!query.trim() || busy || evidenceStatus === 'searching' || !onSearchEvidence} onClick={searchAllEvidence}>{evidenceStatus === 'searching' ? 'Searching…' : 'Search all runs'}</Button>
+                {!fromProgram && <Button className="ghost" disabled={!query.trim() || busy || evidenceStatus === 'searching' || !onSearchEvidence} onClick={searchAllEvidence}>{evidenceStatus === 'searching' ? 'Searching…' : 'Search all runs'}</Button>}
                 <Button aria-pressed={compareMode} className={compareMode ? '' : 'ghost'} disabled={rawMode} onClick={() => setCompareMode((value) => !value)}>Compare raw</Button>
-                <Button className="ghost" disabled={busy || !items.length} onClick={() => onAnalyze(selected.id, 'tag')}>Add AI tags</Button>
-                <Button className="ghost" disabled={busy || !items.length} onClick={() => onAnalyze(selected.id, 'thread')}>Summarize threads</Button>
+                {!fromProgram && <><Button className="ghost" disabled={busy || !items.length} onClick={() => onAnalyze(selected.id, 'tag')}>Add AI tags</Button>
+                <Button className="ghost" disabled={busy || !items.length} onClick={() => onAnalyze(selected.id, 'thread')}>Summarize threads</Button></>}
               </div>
               {savedFilters.length > 0 && <div className="dataset-saved-filters">{savedFilters.map((filter) => <button type="button" className="ghost" key={filter.id} onClick={() => { setQuery(filter.query); setTypeFilter(filter.typeFilter); setRawMode(filter.rawMode); }}>{filter.label}</button>)}</div>}
               {evidenceError && <p className="error-line" role="alert">{evidenceError}</p>}
@@ -201,8 +213,24 @@ export function DatasetsView({ state, selectedDatasetId, onDatasetSelect, payloa
           </details>}
         </> : payloadError ? <Empty title="This dataset didn’t open" detail={payloadError} action={onRetryPayload ? 'Try again' : undefined} onAction={onRetryPayload} />
           : selected && !payload ? <div className="ws-skeleton-list" aria-busy="true" aria-label="Loading rows">{[0, 1, 2, 3].map((i) => <div key={i} className="ws-skeleton" />)}</div>
-            : <Empty title="Dataset is empty" detail="This run didn’t return any rows. Adjust the scraper’s inputs and run it again." action="Open scrapers" onAction={() => onNavigate('automation')} />}
+            : <Empty title="Dataset is empty" detail="This collection returned zero rows." action={fromProgram && selected.researchRunId && onOpenRun ? 'Open research run' : fromProgram ? undefined : 'Open scrapers'} onAction={() => fromProgram ? onOpenRun?.(selected.researchRunId) : onNavigate('automation')} />}
       </div>
+      {useProgram && eligiblePrograms.length > 1 && <Dialog labelledBy="evidence-use-title" onClose={() => setUseProgram('')}>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (!eligiblePrograms.some((program) => program.id === useProgram)) return;
+          setUseProgram('');
+          onUseDataset(useProgram, selected.id);
+        }}>
+          <header className="studio-dialog-head"><h2 id="evidence-use-title">Use saved evidence</h2></header>
+          <div className="studio-dialog-body"><p>Choose a program to analyze “{datasetTitle(selected)}”. You’ll review the run before starting it.</p>
+            <label className="studio-field">Research program<select value={useProgram} onChange={(event) => setUseProgram(event.target.value)}>
+              {eligiblePrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+            </select></label>
+          </div>
+          <footer className="studio-dialog-foot"><Button className="ghost" type="button" onClick={() => setUseProgram('')}>Cancel</Button><Button type="submit">Continue</Button></footer>
+        </form>
+      </Dialog>}
     </section>
   );
 }
@@ -251,7 +279,7 @@ export function ReportsView({ state, selectedDatasetId, initialReportPresetId, i
       <span className="data-eyebrow">FROM DATA TO DIRECTION</span>
       <h2>Your next insight is waiting.</h2>
       <p>Collect a dataset, then let your AI assistant find trends, leads, and opportunities inside it. Every report stays connected to the data behind it.</p>
-      <Button onClick={() => onNavigate?.('automation')}>Start a scraper <ArrowRight size={16} aria-hidden="true" /></Button>
+      <Button onClick={() => onNavigate?.('automation')}>Collect one-off data <ArrowRight size={16} aria-hidden="true" /></Button>
       <div className="data-welcome-steps"><span><b>1</b> Collect a dataset</span><span><b>2</b> Choose your question</span><span><b>3</b> Get a dataset report</span></div>
     </section>
   );

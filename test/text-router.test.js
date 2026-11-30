@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 const { createTextRouter } = require('../src/main/text-router.js');
+const { createAiLimits } = require('../src/main/ai-limits.js');
 const { createAiRouting } = require('../src/main/ai-routing.js');
 const { createAiCatalog } = require('../src/main/ai-catalog.js');
 
@@ -15,18 +16,29 @@ const catalog = createAiCatalog({ dataDir: '', codexHome: '/nonexistent-codex-ho
 // A streaming runner sends the raw JSON in pieces; a final-only runner (Codex, an older Claude Code) just answers.
 const streaming = (provider) => ({ run: vi.fn(async ({ onDelta }) => { for (const piece of pieces(text)) onDelta?.(piece); return { output: ANSWER, receipt: { provider, costUsd: 0.01 } }; }) });
 const finalOnly = (provider) => ({ run: vi.fn(async () => ({ output: ANSWER, receipt: { provider, costUsd: provider === 'codex' ? null : 0.02 }, stdout: '' })) });
-function harness(routing = {}, { ready = () => true, openrouterPrice = true } = {}) {
+function harness(routing = {}, { ready = () => true, openrouterPrice = true, limits = null } = {}) {
   const settings = { aiRouting: { version: 1, defaults: { text: { route: 'auto', model: 'claude-opus-5-5' } }, tasks: {}, ...routing } };
   const routes = createAiRouting({ getSettings: () => settings, catalog: { ...catalog, profile: (route, model, kind) => (route === 'openrouter' ? { id: model, structured: 'native', reasoning: true, efforts: ['low', 'medium', 'high'], contextTokens: 200000 } : catalog.profile(route, model, kind)), priceFor: (route, model, kind, options) => (route === 'openrouter' ? (openrouterPrice ? { basis: 'tokens', inputUsdPerMTok: 3, outputUsdPerMTok: 15, known: true, source: 'openrouter' } : { basis: 'tokens', known: false }) : catalog.priceFor(route, model, kind, options)) } });
   const connections = { require: vi.fn(async (route) => { if (!ready(route)) throw Object.assign(new Error('Add an OpenRouter key in Settings, AI connections. Nothing was started.'), { code: 'AI_NOT_CONNECTED' }); return route === 'auto' ? 'claude-api' : route; }) };
   const runners = { 'claude-api': streaming('anthropic'), openrouter: streaming('openrouter'), openai: streaming('openai'), codex: finalOnly('codex'), claude: finalOnly('claude') };
   const written = {}; const apiRequests = new Map();
-  const router = createTextRouter({ routing: routes, connections, runners, catalog: { ...catalog, profile: routes ? (route, model) => (route === 'openrouter' ? { structured: 'native', reasoning: true } : null) : null, priceFor: (route) => (route === 'openrouter' && openrouterPrice ? { known: true, inputUsdPerMTok: 3, outputUsdPerMTok: 15 } : { known: false }) }, writeJson: (target, value) => { written[target] = value; }, apiRequests, maxBudgetUsd: () => 1 });
+  const router = createTextRouter({ routing: routes, connections, runners, catalog: { ...catalog, profile: routes ? (route, model) => (route === 'openrouter' ? { structured: 'native', reasoning: true } : null) : null, priceFor: (route) => (route === 'openrouter' && openrouterPrice ? { known: true, inputUsdPerMTok: 3, outputUsdPerMTok: 15 } : { known: false }) }, writeJson: (target, value) => { written[target] = value; }, apiRequests, limits, maxBudgetUsd: () => 1 });
   return { router, runners, connections, written, apiRequests };
 }
 const collect = () => { const events = []; return { events, onStream: (event) => events.push(event), deltas: () => events.filter((event) => event.type === 'text').map((event) => event.delta) }; };
 
 describe('text router streaming contract', () => {
+  it('passes the amount the studio can actually cover to the routed runner and leaves Codex unmetered', async () => {
+    const limits = createAiLimits({ env: { STUDIO_DAILY_AI_BUDGET_USD: '0.4' }, log: () => {} });
+    limits.record(0.15, 'observed');
+    const { router, runners } = harness({}, { limits });
+    const request = { taskId: 'assistant.ask-ai', schema, prompt: 'Q', maxBudgetUsd: 1 };
+    await router.run(request);
+    expect(runners['claude-api'].run).toHaveBeenCalledWith(expect.objectContaining({ maxBudgetUsd: 0.25 }));
+    await router.run({ ...request, task: { taskId: request.taskId, kind: 'text', route: 'codex', metered: false } });
+    expect(limits.status()).toMatchObject({ observedTodayUsd: 0.15, estimatedTodayUsd: 0.01, unknownTodayCalls: 0 });
+  });
+
   it.each([
     ['the Anthropic API key', {}, 'claude-api', 'Writing with Claude Opus 5.5 · Anthropic API key'],
     ['OpenRouter', { tasks: { 'assistant.ask-ai': { route: 'openrouter', model: 'anthropic/claude-opus-5.5' } } }, 'openrouter', 'Writing with anthropic/claude-opus-5.5 · OpenRouter'],

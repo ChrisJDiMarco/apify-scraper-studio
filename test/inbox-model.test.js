@@ -86,8 +86,12 @@ describe('the inbox', () => {
     studio.contentStudio.researchRuns = [row, { ...row, id: 'another-run', programId: 'program-other', discoveredThemes: [{ id: 'another-theme', breakingNews: { ...news, key: 'another-headline', detectedAt: at('16', '09:00:00') } }] }];
     const breaking = (viewer) => buildInbox({ state: studio, viewer, now: NOW }).items.filter((item) => item.kind === 'breaking-news');
     for (const viewer of [riley, { id: 'member-alex', role: 'admin', allowed: null }]) {
-      expect(breaking(viewer)).toEqual([expect.objectContaining({ title: 'Breaking news · Reporting rollout expands', unread: true, target: { kind: 'trend', id: 'breaking-theme', runId: 'breaking-run', tab: 'overview', page: 'trends' } })]);
+      expect(breaking(viewer)).toEqual([expect.objectContaining({ title: 'Possible breaking news · Reporting rollout expands', unread: true, target: { kind: 'trend', id: 'breaking-theme', runId: 'breaking-run', tab: 'overview', page: 'trends' } })]);
     }
+    studio.contentStudio.researchRuns = [{ ...row, origin: 'quick-scan' }];
+    expect(breaking({ role: 'admin', allowed: ['readTrendHistory'] })).toEqual([expect.objectContaining({
+      target: { kind: 'run', id: 'breaking-run', page: 'research' },
+    })]);
     expect(breaking({ role: 'channel', allowed: ['readTrendHistory'] })).toEqual([]);
     expect(breaking({ role: 'editor', allowed: [] })).toEqual([]);
   });

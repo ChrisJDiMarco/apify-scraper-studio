@@ -36,6 +36,17 @@ describe('OpenAI images host adapter', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it('reserves only the daily amount left for a picture and keeps missing usage out of estimated and observed spend', async () => {
+    const limits = aiLimits.createAiLimits({ env: { STUDIO_DAILY_AI_BUDGET_USD: '0.5' }, log: () => {} });
+    const fetchImpl = vi.fn(async () => response({ usage: null }));
+    const provider = adapter(fetchImpl, { limits });
+    const [image] = await provider.generateImage(request(1));
+    expect(image.receipt).toMatchObject({ allowanceUsd: 0.5, costUsd: null, estimatedCostUsd: null });
+    expect(limits.status()).toMatchObject({ spentTodayUsd: 0, estimatedTodayUsd: 0, observedTodayUsd: 0, unknownTodayUsd: 0.5, unknownTodayCalls: 1 });
+    await expect(provider.generateImage(request(1))).rejects.toMatchObject({ code: 'IMAGE_DAILY_BUDGET', beforeDispatch: true });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
   it('dispatches distinct directions sequentially after durable checkpoints and returns real validated PNGs', async () => {
     const events = []; let fetching = false;
     const provider = adapter(async (url, options) => {

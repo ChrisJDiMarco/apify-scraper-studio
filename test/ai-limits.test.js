@@ -42,7 +42,7 @@ describe('studio-wide AI limits', () => {
     let now = Date.parse('2026-10-17T10:00:00Z');
     const limits = createAiLimits({ env: { STUDIO_DAILY_AI_BUDGET_USD: '1.00' }, file, now: () => now, log: quiet });
     await limits.run(async () => ({ receipt: { costUsd: 0.6 } }));
-    await limits.run(async () => ({ receipt: { costUsd: null } })); // Codex reports no cost: nothing is counted
+    await limits.run(async () => ({ receipt: { costUsd: null } }), { unmetered: true });
     expect(limits.status().spentTodayUsd).toBe(0.6);
     // A failed call's reported cost counts too.
     await expect(limits.run(async () => { throw Object.assign(new Error('Claude stopped'), { costUsd: 0.45 }); })).rejects.toThrow('Claude stopped');
@@ -58,19 +58,48 @@ describe('studio-wide AI limits', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('sets a running call’s allowance aside, so a burst can’t overshoot the day’s budget by everything in flight', async () => {
+  it('clamps a flexible call to the actual remainder and refuses a fixed call that cannot fit', async () => {
     const limits = createAiLimits({ env: { STUDIO_DAILY_AI_BUDGET_USD: '10' }, log: quiet });
     const finish = {};
-    const call = (name, reserveUsd, costUsd) => limits.run(() => new Promise((resolve) => { finish[name] = () => resolve({ receipt: { costUsd } }); }), { reserveUsd });
+    const allowances = [];
+    const call = (name, reserveUsd, costUsd) => limits.run((allowance) => new Promise((resolve) => { allowances.push(allowance); finish[name] = () => resolve({ receipt: { costUsd } }); }), { reserveUsd, minUsd: 0.01 });
     const first = call('first', 6, 2); await tick();
-    const second = call('second', 6, 1); await tick(); // $0 spent, $6 in progress: still under the cap, so it starts
-    expect(limits.status()).toMatchObject({ spentTodayUsd: 0, inProgressUsd: 12 });
-    // Nothing has finished, but what is in flight could already use the whole day: the third call is refused.
+    let dispatched = false;
+    await expect(limits.run(async () => { dispatched = true; }, { reserveUsd: 5 })).rejects.toMatchObject({ code: 'dailyAiBudget' });
+    expect(dispatched).toBe(false);
+    const second = call('second', 6, 1); await tick();
+    expect(allowances).toEqual([6, 4]);
+    expect(limits.status()).toMatchObject({ spentTodayUsd: 0, inProgressUsd: 10 });
     await expect(limits.run(async () => ({ receipt: { costUsd: 1 } }), { reserveUsd: 1 })).rejects.toMatchObject({ code: 'dailyAiBudget', message: expect.stringMatching(/already in progress/) });
     finish.first(); await first; finish.second(); await second;
     // They cost $3 between them, so the reservations are gone and work can start again.
     expect(limits.status()).toMatchObject({ spentTodayUsd: 3, inProgressUsd: 0 });
     await expect(limits.run(async () => ({ receipt: { costUsd: 1 } }), { reserveUsd: 5 })).resolves.toBeTruthy();
+  });
+
+  it('keeps unresolved media out of spend, recovers it after restart, and settles a request ID once', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-media-limits-'));
+    const file = path.join(dir, 'ai-spend.json');
+    const options = { env: { STUDIO_DAILY_AI_BUDGET_USD: '1' }, file, now: () => Date.parse('2026-10-17T10:00:00Z'), log: quiet };
+    try {
+      const first = createAiLimits(options);
+      await first.run(async () => ({ receipt: { costUsd: 0.1 } }), { reserveUsd: 0.2, basis: 'observed' });
+      const pending = await first.begin({ mediaId: 'fal:attempt-1', reserveUsd: 0.8 });
+      pending.markDispatched();
+      pending.rememberMediaId('fal-request:request-1');
+      expect(first.status()).toMatchObject({ spentTodayUsd: 0.1, observedTodayUsd: 0.1, unknownTodayUsd: 0, inProgressUsd: 0.8 });
+
+      const restarted = createAiLimits(options);
+      expect(restarted.status()).toMatchObject({ spentTodayUsd: 0.1, observedTodayUsd: 0.1, estimatedTodayUsd: 0, unknownTodayUsd: 0.8, unknownTodayCalls: 1 });
+      await expect(restarted.begin({ reserveUsd: 0.15 })).rejects.toMatchObject({ code: 'dailyAiBudget', message: expect.stringContaining('unknown charges') });
+      for (let i = 0; i < 2; i++) {
+        const resumed = await restarted.begin({ mediaId: 'fal-request:request-1', requestMediaId: 'fal-request:request-1', resume: true, reserveUsd: 0.8 });
+        resumed.markDispatched();
+        resumed.finish({ costUsd: 0.75, basis: 'estimated' });
+      }
+      expect(createAiLimits(options).status()).toMatchObject({ spentTodayUsd: 0.85, observedTodayUsd: 0.1, estimatedTodayUsd: 0.75, unknownTodayUsd: 0, unknownTodayCalls: 0 });
+      pending.finish();
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
   it('gives a reservation back when the call fails, and holds none without a daily budget', async () => {
     const limits = createAiLimits({ env: { STUDIO_DAILY_AI_BUDGET_USD: '10' }, log: quiet });

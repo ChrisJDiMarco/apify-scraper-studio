@@ -1,5 +1,7 @@
 // Research programs at a glance: schedule words, next and last run, sources and budgets. Pure ESM, shared by the
 // Research programs page (content-studio-view.jsx), Home's Research programs panel and the program drawer.
+import { researchRunCost } from './run-cost.js';
+
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 export const emptySchedule = () => ({ frequency: 'manual', enabled: false, time: '09:00', timeZone: localTimeZone(), weekday: 1, dayOfMonth: 1, lookbackDays: 7 });
@@ -44,7 +46,7 @@ export function programSummaries({ programs = [], researchRuns = [] } = {}) {
       id: program.id, name: program.name || 'Untitled program', query: program.query || '', program,
       sources: sourceCounts(program),
       schedule: { recurring, enabled: recurring && Boolean(schedule.enabled), summary: scheduleSummary(schedule), nextRunAt: recurring && schedule.enabled ? schedule.nextRunAt || '' : '', next: recurring && schedule.enabled ? scheduledDate(schedule.nextRunAt, schedule.timeZone) : '', problem, skipped: String(schedule.skippedReason || '') },
-      lastRun: last ? { id: last.id, status: last.status, at: last.createdAt || '', costUsd: Number.isFinite(Number(last.costUsd)) ? Number(last.costUsd) : null, route: last.ai?.route || '' } : null,
+      lastRun: last ? { id: last.id, status: last.status, at: last.createdAt || '', costUsd: Number.isFinite(Number(last.costUsd)) ? Number(last.costUsd) : null, route: last.ai?.route || '', costLines: researchRunCost(last) } : null,
       activeRun: active ? { id: active.id, status: active.status, ...(active.message ? { message: String(active.message) } : {}) } : null,
       budgets: { collectionUsd: Number(program.budgets?.collectionUsd) || 0, aiUsd: Number(program.budgets?.aiUsd) || 0 },
       attention: Boolean(problem || last?.status === 'failed'),

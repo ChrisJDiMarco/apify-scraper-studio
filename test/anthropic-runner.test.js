@@ -154,10 +154,10 @@ describe('Anthropic API failures', () => {
     ['ANTHROPIC_BAD_REQUEST', apiError(400, 'invalid_request_error', 'prompt is too long: 1200000 tokens > 1000000 maximum'), /rejected this request: prompt is too long/],
     ['ANTHROPIC_BILLING', apiError(402, 'billing_error', 'Your credit balance is too low.'), /billing problem \(Your credit balance is too low\.\)/],
     ['ANTHROPIC_CONNECTION', new Anthropic.APIConnectionError({ message: 'Connection error.' }), /Could not reach the Anthropic API/],
-  ])('maps a rejected request to %s with no cost and no key in the message', async (code, error, message) => {
+  ])('maps provider errors to %s and keeps the key out of the message', async (code, error, message) => {
     const { runner: api } = setup({ answer: { error } });
     const result = await failure(api.run({ schema, prompt: 'x' }));
-    expect(result).toMatchObject({ code, costUsd: 0 });
+    expect(result).toMatchObject({ code, costUsd: ['ANTHROPIC_SERVER_ERROR', 'ANTHROPIC_CONNECTION'].includes(code) ? null : 0 });
     expect(result.message).toMatch(message);
     expect(result.message).not.toContain(KEY);
     if (error.status) expect(result).toMatchObject({ status: error.status, requestId: `req_${error.status}` });

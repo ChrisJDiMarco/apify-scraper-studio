@@ -120,7 +120,7 @@ function previousTrackingWindow({ start, span }) {
   return { start: utcDay(first - (span + 1) * DAY), end: utcDay(first - DAY) };
 }
 
-function trackingSummary(config, posts, query = {}, now = new Date(), dates = postDateRange(posts), { overview = false } = {}) {
+function trackingSummary(config, posts, query = {}, now = new Date(), dates = postDateRange(posts), { overview = false, includePosts = true } = {}) {
   const { start, end, span } = trackingWindow(query, dates.lastDate, now);
   const topic = matcher(config.terms);
   const checks = config.brands.map((brand) => matcher(brand.aliases));
@@ -187,6 +187,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
     platformCounts[post.platform]++;
     if ((!postPlatform || post.platform === postPlatform) && (selectedBrand < 0 || brands.includes(selectedBrand)) && (selectedTopic < 0 || matchedTopics.includes(selectedTopic))) {
       matching++;
+      if (!includePosts) continue;
       matches.push({ post, brands });
       if (matches.length >= visibleCount + 500) {
         matches.sort((a, b) => byNewest(a.post, b.post));

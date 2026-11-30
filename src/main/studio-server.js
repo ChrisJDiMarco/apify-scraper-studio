@@ -173,7 +173,7 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
   }
   let saveTimer = null;
   const saveSoon = () => { if (!saveTimer) { saveTimer = setTimeout(() => { saveTimer = null; saveSessions(); }, 200); saveTimer.unref?.(); } };
-  let draining = false; let inFlight = 0;
+  let draining = false; let inFlight = 0; let paidInFlight = 0;
   const hookWindow = { minute: 0, count: 0 };
   const people = () => (typeof runtime.provided === 'function' && runtime.provided('people')) || null;
   // Whether a person has a live-update stream open: the report editor keeps them listed as having a report open while
@@ -296,13 +296,15 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     req.studioChannel = typeof channel === 'string' ? channel.slice(0, 80) : '';
     if (!allowed(channel)) return send(res, 400, { error: 'Unknown studio action.', code: 'unknownAction' });
     if (noAccess(who) && !NO_ACCESS_CHANNELS.has(channel)) return send(res, 403, { error: noAccessMessage(who.identity) });
-    if (draining && DRAIN_REFUSED.has(channel)) return send(res, 503, { error: 'The studio is restarting for an update. Try again in a minute.', code: 'restarting' }, { 'Retry-After': '60' });
+    const paid = DRAIN_REFUSED.has(channel);
+    if (draining && paid) return send(res, 503, { error: 'The studio is restarting for an update. Try again in a minute.', code: 'restarting' }, { 'Retry-After': '60' });
     if (!Array.isArray(uploadIds) || uploadIds.length > 5) return send(res, 400, { error: 'Attach up to five files.' });
     const entries = uploadIds.map((id) => uploads.get(String(id)));
     if (entries.some((entry) => entry && entry.owner !== ownerOf(who))) return send(res, 404, { error: 'That upload expired. Choose the file again.' });
     const files = entries.filter(Boolean);
     if (files.length !== uploadIds.length) return send(res, 410, { error: 'That upload expired. Choose the file again.' });
     const saveDir = fs.mkdtempSync(path.join(transfers, 'saves', 'call-'));
+    if (paid) paidInFlight++;
     try {
       // The origin check already passed, so the Origin header is the studio page's own address (sign-in links use it).
       const outcome = await runtime.invoke(channel, payload, { uploads: files, saveDir, user: who.identity, session: who.session, origin: new URL(req.headers.origin).origin });
@@ -310,7 +312,10 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
       if (![...downloads.values()].some((entry) => entry.temporary === saveDir)) removeLater(saveDir);
       return send(res, 200, { result: outcome.result === undefined ? null : outcome.result, downloads: offered, opens: (outcome.opens || []).filter((url) => /^https?:\/\//i.test(url)) }, {}, req);
     } catch (error) { removeLater(saveDir); throw error; }
-    finally { for (const id of uploadIds) { const entry = uploads.get(String(id)); if (entry) { uploads.delete(String(id)); removeLater(path.dirname(entry.path)); } } }
+    finally {
+      if (paid) paidInFlight--;
+      for (const id of uploadIds) { const entry = uploads.get(String(id)); if (entry) { uploads.delete(String(id)); removeLater(path.dirname(entry.path)); } }
+    }
   }
   const pendingUploadBytes = () => [...uploads.values()].reduce((sum, entry) => sum + (entry.size || 0), 0);
   async function upload(req, res, who) {
@@ -395,23 +400,36 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     write('retry: 3000\n\n');
     // Which build the server runs (an older tab offers a reload), and whether it is stopping for a restart.
     write(`event: hello\ndata: ${JSON.stringify({ build, ...(draining ? { restarting: true } : {}) })}\n\n`);
-    let pending = null; let timer = null;
+    let pending = null; let timer = null; const progress = new Map();
     // The person is looked up again at every flush: a stream whose session ended or whose access was removed closes,
     // and the browser's reconnect then meets the sign-in or no-access answer.
+    const needsFlush = () => pending !== null || progress.size > 0;
+    const scheduleFlush = (delay) => {
+      if (!closed && !waiting && !timer) timer = setTimeout(flush, delay);
+    };
     const flush = () => {
-      timer = null; if (closed || pending === null) return;
+      timer = null; if (closed || !needsFlush()) return;
       if (stalled()) {
-        if (!closed && !waiting) { waiting = true; (gzip || res).once('drain', () => { waiting = false; if (!closed && !timer && pending !== null) timer = setTimeout(flush, 0); }); }
+        if (!closed && !waiting) { waiting = true; (gzip || res).once('drain', () => { waiting = false; if (needsFlush()) scheduleFlush(0); }); }
         return;
       }
       const base = pending; pending = null;
+      const updates = [...progress.values()]; progress.clear();
       try {
         const current = identify(req);
         if (!current || noAccess(current)) return entry.stop();
-        write(`event: state-changed\ndata: ${render(base, current)}\n\n`);
+        if (base !== null) write(`event: state-changed\ndata: ${render(base, current)}\n\n`);
+        else {
+          const visible = people()?.viewProgress?.(updates, current.identity, current.session) || [];
+          if (visible.length) write(`event: research-progress\ndata: ${JSON.stringify(visible)}\n\n`);
+        }
       } catch (error) { log({ event: 'stream-failed', error: redact(error.message) }); entry.stop(); } // a timer: never let it take the server down
     };
-    const stop = runtime.onBroadcast('state-changed', (state) => { pending = state; if (!timer && !closed) timer = setTimeout(flush, coalesceMs); });
+    const stop = runtime.onBroadcast('state-changed', (state) => { pending = state; scheduleFlush(coalesceMs); });
+    const stopProgress = runtime.onBroadcast('research-progress', (update) => {
+      progress.set(update.runId, update);
+      scheduleFlush(Math.max(coalesceMs, 400));
+    });
     // Ask AI's streamed answers and follow-ups for this person (web-runtime sendTo, index.js pushAskEvent): written at
     // once, never coalesced like the state. Everyone who signs in with the admin password shares one identity, so for
     // them an answer goes only to the browser session that asked (a follow-up, which names no session, goes to all).
@@ -445,7 +463,7 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     const entry = {
       token: who.token, // the cookie session this stream belongs to ('' for SSO)
       owner, identityId: who.identity?.id || '',
-      close: () => { if (closed) return; closed = true; stop(); offAsk(); offPerson(); clearInterval(heartbeat); clearTimeout(timer); streams.delete(entry); },
+      close: () => { if (closed) return; closed = true; stop(); stopProgress(); offAsk(); offPerson(); clearInterval(heartbeat); clearTimeout(timer); streams.delete(entry); },
       // A dead socket never drains, so ending it would only queue more: its buffers are freed at once instead.
       drop: () => { const open = !closed; entry.close(); if (open) slog.log('info', 'stream-dropped', { reason: 'stalled', identity: logIdentity(who) }); if (gzip) gzip.destroy(); res.destroy(); },
       stop: () => { if (backlog() > backlogBytes) return entry.drop(); const open = !closed; entry.close(); if (open) { if (gzip) gzip.end(); else res.end(); } },
@@ -482,7 +500,9 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
   // Readiness: the data folder takes writes and has room, this process still owns it, and it isn't stopping. The answer
   // names which check failed, never a path, an identity or a count.
   function readiness() {
-    const checks = { data: 'ok', disk: 'ok', lock: 'ok', draining };
+    const work = runtime.busyWork?.({ paidOnly: true });
+    const paidWork = paidInFlight || work?.length ? 'active' : Array.isArray(work) ? 'idle' : 'unknown';
+    const checks = { data: 'ok', disk: 'ok', lock: 'ok', draining, paidWork };
     const dir = runtime.settings?.dataDir;
     if (dir) {
       const probe = path.join(dir, `.studio-ready-${process.pid}`);
@@ -661,6 +681,7 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
       if (url.pathname === '/healthz' || url.pathname === '/readyz') {
         if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Unsupported method.' });
         if (url.pathname === '/healthz') return send(res, 200, { ok: true });
+        if (build) res.setHeader('X-Studio-Build', build);
         const state = readiness(); return send(res, state.ready ? 200 : 503, state);
       }
       // Monday.com webhooks (monday-engine.js receiveHook), before the same-origin check (Monday sends no Origin) and before
@@ -678,8 +699,12 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
         if (++hookWindow.count > HOOK_LIMITS.hookEventsPerMinute) return send(res, 429, { error: 'Too many events.' }, { 'Retry-After': '60' });
         let body;
         try { body = await json(req, HOOK_LIMITS.hookBodyBytes); } catch (error) { return send(res, error.status === 413 ? 413 : 400, { error: error.status === 413 ? 'Request too large.' : 'Send JSON.' }); }
-        const answer = await hooks.receive(secret, body);
-        return send(res, Number.isInteger(answer?.status) ? answer.status : 200, answer?.body && typeof answer.body === 'object' ? answer.body : {});
+        if (draining) return send(res, 503, { error: 'The studio is restarting. Try again in a minute.' }, { 'Retry-After': '60' });
+        inFlight++;
+        try {
+          const answer = await hooks.receive(secret, body);
+          return send(res, Number.isInteger(answer?.status) ? answer.status : 200, answer?.body && typeof answer.body === 'object' ? answer.body : {});
+        } finally { inFlight--; }
       }
       if (url.pathname.startsWith('/api/')) {
         req.studioRoute = url.pathname.replace(/^\/api\/download\/.*/, '/api/download/:id').slice(0, 80);
@@ -727,7 +752,7 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     server,
     // The stop sequence (scripts/studio-web.cjs): drain() refuses new paid work and tells every tab the studio is
     // restarting; inFlight() counts calls and uploads still running; closeStreams() ends the live updates so close() can finish.
-    drain: () => { draining = true; for (const entry of [...streams]) entry.restarting(); },
+    drain: () => { if (draining) return; draining = true; if (runtime.settings) runtime.settings.draining = true; for (const entry of [...streams]) entry.restarting(); },
     inFlight: () => inFlight,
     closeStreams: () => { for (const entry of [...streams]) entry.stop(); },
     readiness,

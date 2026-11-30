@@ -253,7 +253,7 @@ describe('buildNav: unified', () => {
     const nav = unified(admin(), { dataToolsOpen: true });
     expect(labels(nav)).toEqual([
       ['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']],
-      ['data', ['Research data', 'Sheets', 'Automations', 'Run history']], ['studio', ['Studio setup']],
+      ['data', ['Evidence library', 'Sheets', 'Automations', 'Run history']], ['studio', ['Studio setup']],
     ]);
     // Studio setup's sections are pages of their own: its section menu lists them, and the palette and addresses find them.
     expect(nav.setup.map((row) => row.label)).toEqual(['Brand knowledge', 'Prompts', 'Channels', 'Analytics', 'People & access', 'Settings']);

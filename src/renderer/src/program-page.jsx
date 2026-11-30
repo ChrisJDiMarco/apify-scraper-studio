@@ -1,3 +1,5 @@
+import { researchRunCost } from './run-cost.js';
+import { moveTab } from './tab-keys.js';
 // A research program's one page: its name, schedule and Run now in the header, then tabs. Runs lists what it has found;
 // the other tabs are the program's settings, one group per tab (program-editor.jsx's groups, the same fields as the
 // quick-edit drawer). The whole program is one draft with one Save bar, whichever tab an edit was made on: a save sends
@@ -38,8 +40,8 @@ export function runRows(runs) {
     const found = list(run.discoveredThemes).length || list(run.themes).length;
     const waiting = run.status === 'awaiting-review';
     return { id: run.id, at: run.createdAt || '', status: run.status || '', label: RUN_STATUS[run.status] || String(run.status || ''), tone: RUN_TONE[run.status] || 'muted', found,
-      approved: waiting ? Object.values(run.decisions || {}).filter((value) => value === 'approved').length : list(run.themes).length, reports: list(run.reportRunIds).length,
-      costUsd: Number.isFinite(Number(run.costUsd)) && run.costUsd !== null && run.costUsd !== '' ? Number(run.costUsd) : null, by: run.startedByName || run.byName || (run.scheduled ? 'Schedule' : ''), message: typeof run.error === 'string' ? run.error : run.error?.message || '' };
+      approved: waiting ? Object.values(run.decisions || {}).filter((value) => value === 'approved').length : list(run.themes).length, reports: run.completedReportCount ?? list(run.reportRunIds).length,
+      costLines: researchRunCost(run), costUsd: Number.isFinite(Number(run.costUsd)) && run.costUsd !== null && run.costUsd !== '' ? Number(run.costUsd) : null, by: run.startedByName || run.byName || (run.scheduled ? 'Schedule' : ''), message: typeof run.error === 'string' ? run.error : run.error?.message || '' };
   });
 }
 
@@ -61,8 +63,8 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
   const setDraft = (update) => { setDraftState(update); setNote(''); };
   const preview = Boolean(viewer.preview);
   const mayEdit = can('saveResearchProgram') && typeof api.saveResearchProgram === 'function';
-  const codex = state.contentStudio?.capabilities?.aiProvider === 'codex';
   const seeCosts = hasCapability(viewer, 'seeCosts');
+  const codex = state.contentStudio?.capabilities?.aiProvider === 'codex';
   // Spending caps are for roles that see costs, here as in the header and on Research programs.
   const hasVoice = typeof api.readShareOfVoice === 'function' && (mayEdit || program?.shareOfVoiceEnabled);
   const tabs = PROGRAM_TABS.filter(([id]) => (id !== 'budgets' || seeCosts) && (id !== 'share-of-voice' || hasVoice));
@@ -154,8 +156,8 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
         </div>
       </div>
       {shown === 'share-of-voice' && <label className="voice-program-sections"><span className="sr-only">Program section</span><select value={shown} onChange={(event) => onTab?.(event.target.value)}>{tabs.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
-      <div className="simple-segment trend-page-tabs" role="tablist" aria-label="This program">
-        {tabs.map(([id, label]) => <button type="button" role="tab" key={id} id={`program-tab-${id}`} aria-selected={shown === id} aria-controls="program-panel" onClick={() => onTab?.(id)}>{label}{id === 'runs' && rows.length > 0 && <span className="trend-tab-count">{number(rows.length)}</span>}{error?.group === id && <span className="pd-chip-dot" aria-label=", has a problem" />}</button>)}
+      <div className="simple-segment trend-page-tabs" role="tablist" aria-label="This program" onKeyDown={moveTab}>
+        {tabs.map(([id, label]) => <button type="button" role="tab" key={id} id={`program-tab-${id}`} aria-selected={shown === id} tabIndex={shown === id ? 0 : -1} aria-controls="program-panel" onClick={() => onTab?.(id)}>{label}{id === 'runs' && rows.length > 0 && <span className="trend-tab-count">{number(rows.length)}</span>}{error?.group === id && <span className="pd-chip-dot" aria-label=", has a problem" />}</button>)}
       </div>
     </header>
 
@@ -166,7 +168,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
           <th scope="row">{row.at ? formatDate(row.at) : 'Undated'}{row.by && <small className="program-run-by"> · {row.by}</small>}</th>
           <td><span className="stage-chip" data-tone={row.tone}>{row.label}</span>{row.message && <small className="program-run-note">{row.message}</small>}</td>
           <td>{number(row.found)}</td><td>{number(row.approved)}</td><td>{number(row.reports)}</td>
-          {seeCosts && <td>{row.costUsd === null ? (codex ? 'Not reported' : '') : money(row.costUsd)}</td>}
+          {seeCosts && <td>{row.costLines.map(([label, value]) => <small className="program-run-note" key={label}>{label} {value}</small>)}</td>}
           <td className="program-run-open">{onOpenRun && <button type="button" className="simple-link" aria-label={`Open the run from ${row.at ? formatDate(row.at) : 'an unknown date'}`} onClick={() => onOpenRun(row.id)}>Open<ArrowRight size={14} aria-hidden="true" /></button>}</td>
         </tr>)}</tbody>
       </table></div>

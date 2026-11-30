@@ -16,6 +16,8 @@ const core = require('../shared/workflow-core');
 const research = require('../shared/research-program');
 const kit = require('../shared/asset-kit');
 const content = require('../shared/content-studio');
+const roles = require('./roles');
+const { indexStudio, workflowPrograms, workflowRunPrograms } = require('./program-scope');
 const PLAYBOOKS = require('../shared/playbooks.json').playbooks;
 // The Trend board's cards for some research runs, built on the server with the board's own keys (`${runId}:${themeId}`)
 // and stages by the Monday.com area's card builder (src/main/monday-cards.js, kept in step with trend-board.js).
@@ -46,6 +48,7 @@ function createWorkflowEngine({
   const nowMs = () => new Date(clock()).getTime();
   let timer; let pokeTimer; let ticking = false; let again = false; let stopped = false;
   const advancing = new Set();
+  const restarting = () => fail('The studio is restarting for an update. Try again in a minute.', 503, { code: 'restarting' });
 
   // ---------- Context ----------
   const studio = () => workspace.publicState();
@@ -60,14 +63,27 @@ function createWorkflowEngine({
   const validate = (draft, extra = []) => core.validateWorkflow(draft, { programs: programsNow(extra), editionId: editionId(), kitFolderIds: kitFolderIds(), mondayConnected: mondayConnected(), imagesReady: imagesReady(), now: new Date(clock()) });
   const workflowActor = (workflow) => ({ id: `workflow:${workflow.id}`, name: workflow.name });
   const linkOf = (workflow, run) => ({ id: workflow.id, runId: run.id, name: workflow.name });
-  const findWorkflow = (data, workflowId) => {
+  const programIndex = () => indexStudio(workspace.trendSource?.() || studio());
+  const programsAllowed = (scope, ids) => !scope || ids.every((id) => scope.has(id));
+  const scopeFor = (actor) => actor?.admin ? null : actor?.programScope;
+  function requirePrograms(scope, ids) {
+    if (!programsAllowed(scope, ids)) throw roles.refusal('outOfProgram');
+  }
+  const draftPrograms = (draft) => workflowPrograms(draft).map((id) => String(id).trim().slice(0, 180));
+  const findWorkflow = (data, workflowId, actor) => {
     const workflow = data.workflows.find((row) => row.id === workflowId && row.workspaceId === activeId());
     if (!workflow) throw fail('That workflow isn’t in this workspace anymore.', 404);
+    requirePrograms(scopeFor(actor), workflowPrograms(workflow));
     return workflow;
   };
-  const findRun = (data, runId) => {
+  const findRun = (data, runId, actor) => {
     const run = data.runs.find((row) => row.id === runId && row.workspaceId === activeId());
     if (!run) throw fail('That workflow run isn’t in this workspace anymore.', 404);
+    const scope = scopeFor(actor);
+    if (scope) {
+      findWorkflow(data, run.workflowId, actor);
+      requirePrograms(scope, workflowRunPrograms(run, programIndex()));
+    }
     return run;
   };
   const liveRunOf = (data, workflowId) => data.runs.find((run) => run.workflowId === workflowId && LIVE.has(run.status)) || null;
@@ -96,7 +112,7 @@ function createWorkflowEngine({
     const collection = Math.min(Number(estimate.collection?.worstCaseUsd) || 0, program.budgets.collectionUsd);
     return { stages, collection, capUsd: cents(program.budgets.aiUsd + program.budgets.collectionUsd), warnings: estimate.collection?.error ? [estimate.collection.error] : [] };
   }
-  function estimateSteps(workflow, extra = []) {
+  function estimateSteps(workflow, extra = [], programScope) {
     const program = programOf(workflow, extra); const trends = expectedTrends(workflow, program);
     let research = null;
     return list(workflow.steps).map((step) => {
@@ -120,7 +136,7 @@ function createWorkflowEngine({
           const deliverableIds = deliverablesFor(step);
           if (!deliverableIds.length) { row.warnings.push('Nothing can be made for these channels right now.'); row.blocked = true; }
           else {
-            const set = workspace.estimateKitTypical({ deliverableIds });
+            const set = workspace.estimateKitTypical({ deliverableIds, programScope });
             row.aboutUsd = cents(set.aboutUsd * trends); row.capUsd = cents(set.capUsd * trends);
             row.lines.push(`About ${money(set.aboutUsd)} a set, never more than ${money(set.capUsd)}, for up to ${plural(trends, 'report')}.`);
           }
@@ -129,11 +145,11 @@ function createWorkflowEngine({
       return row;
     });
   }
-  async function estimateFor(draft, extra = []) {
+  async function estimateFor(draft, extra = [], programScope) {
     let validated; let warnings = [];
     try { ({ workflow: validated, warnings } = validate(draft, extra)); }
     catch (error) { return { steps: [], perRun: { aboutUsd: 0, capUsd: 0 }, perMonth: null, route: '', uncapped: false, models: [], warnings: [error.message], blocked: true, error: { field: error.field || '', message: error.message }, budgetHash: '' }; }
-    const steps = estimateSteps(validated, extra);
+    const steps = estimateSteps(validated, extra, programScope);
     const perRun = { aboutUsd: cents(steps.reduce((sum, row) => sum + row.aboutUsd, 0)), capUsd: cents(steps.reduce((sum, row) => sum + row.capUsd, 0)) };
     const runs = core.runsPerMonth(validated.trigger, programsNow(extra), { now: new Date(clock()) });
     const perMonth = runs ? { runs, aboutUsd: cents(perRun.aboutUsd * runs.max), capUsd: cents(perRun.capUsd * runs.max) } : null;
@@ -152,13 +168,32 @@ function createWorkflowEngine({
     const live = runs.find((run) => LIVE.has(run.status));
     return { ...copy(workflow), needsBudget: !workflow.budget || workflow.budget.budgetHash !== hash, running: Boolean(live), liveRunId: live?.id || '', monthSpentUsd: cents(runs.filter((run) => monthOf(run.createdAt, workflow) === month).reduce((sum, run) => sum + (LIVE.has(run.status) ? Math.max(run.spentUsd, run.committedUsd) : run.spentUsd), 0)), programName: programs.find((program) => program.id === workflow.steps?.[0]?.programId)?.name || '' };
   }
+  function workflowForCaller(workflow, data, actor) {
+    const scope = scopeFor(actor);
+    if (!scope) return publicWorkflow(workflow, data);
+    const index = programIndex();
+    const runs = data.runs.filter((run) => run.workflowId === workflow.id && run.workspaceId === workflow.workspaceId && programsAllowed(scope, workflowRunPrograms(run, index)));
+    return publicScopedWorkflow(workflow, runs);
+  }
+  function publicScopedWorkflow(workflow, runs, programs) {
+    const latest = runs.filter((run) => run.workflowId === workflow.id)
+      .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))[0];
+    const lastRun = latest ? { id: latest.id, status: latest.status, at: latest.finishedAt || latest.updatedAt || latest.createdAt } : null;
+    const { consecutiveFailures: _failures, ...config } = workflow;
+    return publicWorkflow({ ...config, lastRun }, { runs }, programs);
+  }
   const runSummary = (run) => { const { steps, ...rest } = copy(run); return { ...rest, steps: list(steps).map(({ log: _log, ...step }) => step) }; };
   // given.programs: the studio's programs when the caller already has them (index.js publicState), saving a read.
   function publicState(workspaceId = activeId(), given = {}) {
-    const data = store.read(); const mine = data.workflows.filter((workflow) => workflow.workspaceId === workspaceId);
+    const data = store.read(); const scope = given.programScope;
+    const mine = data.workflows.filter((workflow) => workflow.workspaceId === workspaceId && programsAllowed(scope, workflowPrograms(workflow)));
     const programs = !mine.length ? [] : Array.isArray(given.programs) ? given.programs : programsNow();
-    const workflows = mine.map((workflow) => publicWorkflow(workflow, data, programs));
-    const runs = data.runs.filter((run) => run.workspaceId === workspaceId).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const visible = new Set(mine.map((workflow) => workflow.id));
+    const index = scope ? indexStudio(given.studio || workspace.trendSource?.() || studio()) : null;
+    const runs = data.runs.filter((run) => run.workspaceId === workspaceId &&
+      (!scope || (visible.has(run.workflowId) && programsAllowed(scope, workflowRunPrograms(run, index)))))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const workflows = mine.map((workflow) => scope ? publicScopedWorkflow(workflow, runs, programs) : publicWorkflow(workflow, data, programs));
     const perWorkflow = new Map(); const workflowRuns = [];
     for (const run of runs) { const count = perWorkflow.get(run.workflowId) || 0; if (count >= 10) continue; perWorkflow.set(run.workflowId, count + 1); workflowRuns.push(runSummary(run)); }
     const month = core.monthKey(stamp(), 'UTC');
@@ -170,22 +205,25 @@ function createWorkflowEngine({
       monthSpentUsd: cents(runs.filter((run) => core.monthKey(run.createdAt, 'UTC') === month).reduce((sum, run) => sum + (Number(run.spentUsd) || 0), 0)),
       monthCapUsd: cents(workflows.filter((workflow) => workflow.status === 'active' && workflow.budget).reduce((sum, workflow) => sum + (Number(workflow.budget.perMonthUsd) || 0), 0)),
     };
-    return { workflows, workflowRuns, playbooks: data.playbooks.filter((playbook) => playbook.workspaceId === workspaceId).map(copy), workflowSummary };
+    return { workflows, workflowRuns, playbooks: data.playbooks.filter((playbook) => playbook.workspaceId === workspaceId && programsAllowed(scope, workflowPrograms(playbook))).map(copy), workflowSummary };
   }
 
   // ---------- Saving ----------
   function save(payload = {}, actor) {
     const by = actorOf(actor); const input = payload.workflow && typeof payload.workflow === 'object' ? payload.workflow : null;
     if (!input) throw fail('Describe the workflow to save.');
+    const scope = scopeFor(actor);
+    requirePrograms(scope, draftPrograms(input));
     const { workflow: valid, warnings } = validate(input);
+    requirePrograms(scope, workflowPrograms(valid));
     // Runs act with the owner's access, so whoever saves may only include steps they could run themselves (an editor
     // can't route an admin-owned workflow into Monday.com without Export and publish). Admins hold every step.
     if (!actor?.admin) {
-      const step = valid.steps.find((row) => !(CATALOG.steps[row.kind]?.methods || []).every((method) => { try { return canIdentityCall(by.id, method); } catch (_) { return false; } }));
+      const step = valid.steps.find((row) => !ownerAllowed({ ...valid, owner: by }, row));
       if (step) throw fail(`Your role can’t use the ${label(step.kind)} step, so this workflow wasn’t saved. Ask an admin.`, 403, { field: 'steps' });
     }
     const saved = store.change((data) => {
-      const existing = input.id ? findWorkflow(data, input.id) : null;
+      const existing = input.id ? findWorkflow(data, input.id, actor) : null;
       if (existing && payload.baseUpdatedAt && payload.baseUpdatedAt !== existing.updatedAt) throw fail(`${existing.updatedBy?.name || 'Someone'} saved this workflow at ${when(existing.updatedAt)}, after you opened it. Reload to see their changes.`, 409, { code: 'workflowConflict' });
       if (!existing && data.workflows.filter((row) => row.workspaceId === activeId()).length >= LIMITS.workflows) throw fail(`A workspace can have up to ${LIMITS.workflows} workflows. Delete one you no longer use first.`, 409);
       const at = stamp();
@@ -207,13 +245,13 @@ function createWorkflowEngine({
     });
     logActivity('workflow-changed', activeId(), { workflowId: saved.id, workflowName: saved.name, change: input.id ? 'edited' : 'created' }, by);
     emit();
-    return { ...publicWorkflow(saved, store.read()), warnings };
+    return { ...workflowForCaller(saved, store.read(), actor), warnings };
   }
 
   function approveBudget(payload = {}, actor) {
     const by = actorOf(actor);
     const result = store.change((data) => {
-      const workflow = findWorkflow(data, payload.workflowId);
+      const workflow = findWorkflow(data, payload.workflowId, actor);
       if (payload.takeOver === true) { workflow.owner = by; workflow.needsAdmin = false; if (workflow.pausedReason && /access/.test(workflow.pausedReason)) workflow.pausedReason = ''; }
       if (payload.budgetHash !== undefined || payload.perRunUsd !== undefined) {
         const current = hashOf(workflow);
@@ -227,7 +265,10 @@ function createWorkflowEngine({
         workflow.budget = { perRunUsd: cents(perRun), perMonthUsd: cents(perMonth), budgetHash: current, approvedBy: by, approvedAt: stamp() };
         delete workflow.approvalRequested;
         // A run waiting for a bigger budget picks the new one up.
-        for (const run of data.runs) if (run.workflowId === workflow.id && run.status === 'waiting-budget' && run.budgetHash === current) run.capUsd = Math.max(run.capUsd, workflow.budget.perRunUsd);
+        for (const run of data.runs) if (run.workflowId === workflow.id && run.status === 'waiting-budget' && run.budgetHash === current) {
+          findRun(data, run.id, actor);
+          run.capUsd = Math.max(run.capUsd, workflow.budget.perRunUsd);
+        }
       }
       if (payload.activate === true) activate(workflow);
       workflow.updatedAt = stamp(); workflow.updatedBy = by;
@@ -235,7 +276,7 @@ function createWorkflowEngine({
     });
     logActivity('workflow-changed', activeId(), { workflowId: result.id, workflowName: result.name, change: payload.takeOver ? 'taken-over' : 'budget-approved' }, by);
     emit(); poke();
-    return publicWorkflow(result, store.read());
+    return workflowForCaller(result, store.read(), actor);
   }
   // Turning a workflow on: a matching approved budget, a setup that still passes (a program may have changed), a fresh
   // next run. Missed runs are never made up.
@@ -256,7 +297,11 @@ function createWorkflowEngine({
       return { paused };
     }
     const result = store.change((data) => {
-      const workflow = findWorkflow(data, payload.workflowId);
+      const workflow = findWorkflow(data, payload.workflowId, actor);
+      if (status === 'paused' && payload.stopRun === true) {
+        const live = liveRunOf(data, workflow.id);
+        if (live) findRun(data, live.id, actor);
+      }
       if (status === 'paused') Object.assign(workflow, { status: 'paused', nextRunAt: '', pausedReason: `Paused by ${by.name}.` });
       else activate(workflow);
       workflow.updatedAt = stamp(); workflow.updatedBy = by;
@@ -265,12 +310,13 @@ function createWorkflowEngine({
     if (status === 'paused' && payload.stopRun === true) { const live = liveRunOf(store.read(), result.id); if (live) await cancelRun({ runId: live.id }, actor); }
     logActivity('workflow-changed', activeId(), { workflowId: result.id, workflowName: result.name, change: status === 'paused' ? 'paused' : 'resumed' }, by);
     emit(); poke();
-    return publicWorkflow(result, store.read());
+    return workflowForCaller(result, store.read(), actor);
   }
 
   function remove(payload = {}, actor) {
     const removed = store.change((data) => {
-      const workflow = findWorkflow(data, payload.workflowId);
+      const workflow = findWorkflow(data, payload.workflowId, actor);
+      if (scopeFor(actor)) for (const run of data.runs) if (run.workflowId === workflow.id) findRun(data, run.id, actor);
       if (liveRunOf(data, workflow.id)) throw fail('This workflow is running. Stop the run first.', 409);
       data.workflows = data.workflows.filter((row) => row.id !== workflow.id);
       data.runs = data.runs.filter((run) => run.workflowId !== workflow.id);
@@ -309,21 +355,23 @@ function createWorkflowEngine({
 
   async function startRun(workflow, { trigger, startedBy, capUsd, budgetHash, attachResearchRunId = '' }) {
     const routes = await describeRoutes(workflow, programsNow()).catch(() => ({ uncapped: false }));
+    if (isDraining()) throw restarting();
     const run = newRun(workflow, { trigger, startedBy, capUsd, budgetHash, uncapped: routes?.uncapped });
     if (attachResearchRunId) {
       const step = run.steps[0]; step.status = 'running'; step.startedAt = stamp(); step.refs.researchRunId = attachResearchRunId;
       logStep(step, 'Following the program’s run that someone started.');
     }
     putRun(run);
-    if (attachResearchRunId) { try { runAs(workflowActor(workflow), () => workspace.linkRunToWorkflow({ runId: attachResearchRunId, link: linkOf(workflow, run) })); } catch (_) { /* recover() rebuilds the link */ } }
+    if (attachResearchRunId) { try { runAs(workflowActor(workflow), () => workspace.linkRunToWorkflow({ runId: attachResearchRunId, link: { ...linkOf(workflow, run), committedUsd: 0 } })); } catch (_) { /* recover() rebuilds the link */ } }
     logActivity('workflow-run', workflow.workspaceId, { workflowId: workflow.id, workflowName: workflow.name, runId: run.id, trigger, status: 'started' }, actorOf(startedBy));
     emit();
     return run;
   }
 
   async function run(payload = {}, actor) {
-    const by = actorOf(actor); const data = store.read(); const workflow = findWorkflow(data, payload.workflowId);
+    const by = actorOf(actor); const data = store.read(); const workflow = findWorkflow(data, payload.workflowId, actor);
     validate(workflow);
+    if (!ownerAllowed(workflow, workflow.steps[0])) throw fail('The workflow owner no longer has access to start this workflow. Ask an admin to take it over.', 403);
     const current = hashOf(workflow);
     if (payload.budgetHash !== current) throw fail('The setup changed since you saw the cost. Check the cost again.', 409, { code: 'workflowChanged' });
     if (liveRunOf(data, workflow.id)) throw fail('This workflow is already running.', 409);
@@ -337,7 +385,7 @@ function createWorkflowEngine({
     await preflight(workflow);
     const started = await startRun(workflow, { trigger: 'manual', startedBy: by, capUsd, budgetHash: current });
     await advance(started.id);
-    return runSummary(findRun(store.read(), started.id));
+    return runSummary(findRun(store.read(), started.id, actor));
   }
 
   // ---------- The step machine ----------
@@ -359,9 +407,10 @@ function createWorkflowEngine({
     step.status = 'waiting'; step.message = room.message; logStep(step, room.message);
     run.status = 'waiting-budget'; run.message = room.message; run.waiting = { kind: 'budget', since: run.waiting?.since || stamp(), count: 0, ...(room.needUsd ? { needUsd: room.needUsd } : {}) };
   }
-  function ownerAllowed(workflow, step) {
+  function ownerAllowed(workflow, step, runPrograms = []) {
     const methods = CATALOG.steps[step.kind]?.methods || [];
-    return methods.every((method) => { try { return canIdentityCall(workflow.owner?.id, method); } catch (_) { return false; } });
+    const context = { workspaceId: activeId(), programs: [...workflowPrograms(workflow), ...runPrograms] };
+    return methods.every((method) => { try { return canIdentityCall(workflow.owner?.id, method, context); } catch (_) { return false; } });
   }
   function pauseWorkflow(workflowId, reason, { needsAdmin = false } = {}) {
     store.change((data) => { const workflow = data.workflows.find((row) => row.id === workflowId); if (workflow) Object.assign(workflow, { status: 'paused', nextRunAt: '', pausedReason: reason, needsAdmin: Boolean(workflow.needsAdmin || needsAdmin) }); });
@@ -382,7 +431,7 @@ function createWorkflowEngine({
 
   // One pass over a run: each step either finishes, waits for its child, or stops the run. Never re-runs a finished step.
   async function advance(runId) {
-    if (advancing.has(runId)) return;
+    if (isDraining() || advancing.has(runId)) return;
     advancing.add(runId);
     try {
       const data = store.read(); const run = data.runs.find((row) => row.id === runId);
@@ -400,21 +449,21 @@ function createWorkflowEngine({
   async function walk(run, plan, workflow, data) {
     const actor = workflowActor(workflow); const link = linkOf(workflow, run);
     const as = (fn) => runAs(actor, fn);
+    const runPrograms = workflowRunPrograms(run, programIndex());
     for (const [index, step] of run.steps.entries()) {
+      if (isDraining()) return;
       if (DONE_STEP.has(step.status)) continue;
       const config = plan.steps[index] || {};
       run.currentStepId = step.stepId;
       if (step.status === 'failed') { stopRun(run, run.steps.some((row) => row.status === 'done') ? 'partial' : 'failed', `Stopped at ${label(step.kind)}: ${step.message || 'it failed'}`); return; }
-      if (step.status === 'pending') {
-        if (!ownerAllowed(workflow, config)) {
-          const reason = `${workflow.owner?.name || 'The owner'} no longer has access to ${label(step.kind)}. An admin can take over this workflow.`;
-          step.status = 'failed'; step.message = reason; pauseWorkflow(workflow.id, reason, { needsAdmin: true });
-          stopRun(run, run.steps.some((row) => row.status === 'done') ? 'partial' : 'failed', reason, { needsAdmin: true }); return;
-        }
+      if (!ownerAllowed(workflow, config, runPrograms)) {
+        const reason = `${workflow.owner?.name || 'The owner'} no longer has access to ${label(step.kind)}. An admin can take over this workflow.`;
+        step.status = 'failed'; step.message = reason; pauseWorkflow(workflow.id, reason, { needsAdmin: true });
+        stopRun(run, run.steps.some((row) => row.status === 'done') ? 'partial' : 'failed', reason, { needsAdmin: true }); return;
       }
       const snapshot = studio();
       const sourceRun = childRun(snapshot, run.steps[0]?.refs?.researchRunId);
-      const result = await STEPS[step.kind]({ run, step, config, plan, workflow, data, snapshot, sourceRun, as, link });
+      const result = await STEPS[step.kind]({ run, step, config, plan, workflow, data, snapshot, sourceRun, as, link, runPrograms });
       if (result === 'wait' || !LIVE.has(run.status)) return;
       // A failed Monday.com sync leaves the run partial and lets telling the team go ahead; anything else stops here.
       if (step.status === 'failed' && step.kind !== 'monday') { stopRun(run, run.steps.some((row) => row.status === 'done') ? 'partial' : 'failed', `Stopped at ${label(step.kind)}: ${step.message || 'it failed'}`); return; }
@@ -436,7 +485,7 @@ function createWorkflowEngine({
         const room = roomFor(run, workflow, cap, data);
         if (!room.ok) { if (room.changed) { failed(step, room.message); return 'next'; } waitForBudget(run, step, room); return 'wait'; }
         let child;
-        try { child = as(() => workspace.startResearchRunFor({ programId: config.programId, link })); }
+        try { child = as(() => workspace.startResearchRunFor({ programId: config.programId, link: { ...link, committedUsd: cap } })); }
         catch (error) { return failed(step, String(error.message || error)); }
         let about = 0; try { about = estimateSteps({ ...workflow, steps: [config] })[0]?.aboutUsd || 0; } catch (_) { about = 0; }
         step.refs.researchRunId = child.id; step.refs.estimateUsd = about; run.committedUsd = cents(run.committedUsd + cap);
@@ -463,7 +512,7 @@ function createWorkflowEngine({
         const room = roomFor(run, workflow, estimate.capUsd, data);
         if (!room.ok) { if (room.changed) return failed(step, room.message); waitForBudget(run, step, room); return 'wait'; }
         let child;
-        try { child = as(() => workspace.startQuickScanFor({ scan: config.scan, programId: config.programId, link })); }
+        try { child = as(() => workspace.startQuickScanFor({ scan: config.scan, programId: config.programId, link: { ...link, committedUsd: estimate.capUsd } })); }
         catch (error) { return failed(step, String(error.message || error)); }
         step.refs.quickScanRunId = child.id; step.refs.estimateUsd = estimate.aboutUsd; run.committedUsd = cents(run.committedUsd + estimate.capUsd);
         begin(step, `Scanning for “${config.scan.topic}”.`); run.status = 'running'; run.message = 'Running a quick scan';
@@ -479,7 +528,7 @@ function createWorkflowEngine({
       }
       return failed(step, `The quick scan stopped: ${childMessage(child)}`);
     },
-    async approve({ run, step, config, plan, workflow, sourceRun: child, as }) {
+    async approve({ run, step, config, plan, workflow, sourceRun: child, as, runPrograms }) {
       if (!child) return failed(step, 'The research run is no longer in this workspace.');
       const discovered = discoveredOf(child);
       if (child.status === 'awaiting-review' && !child.approvedAt) {
@@ -504,7 +553,7 @@ function createWorkflowEngine({
           step.status = 'waiting'; step.message = 'Waiting for someone’s OK.';
           run.waiting = { kind: 'review', since: stamp(), count: 0, untilAt: new Date(nowMs() + config.waitHours * 3600000).toISOString() };
           const mondayStep = plan.steps.find((row) => row.kind === 'monday');
-          if (mondayStep?.alsoAtReview) await syncMonday(run, workflow, child.id).catch(() => null);
+          if (mondayStep?.alsoAtReview && ownerAllowed(workflow, mondayStep, runPrograms)) await syncMonday(run, workflow, child.id).catch(() => null);
         }
         const latest = workspace.findRun(child.id) || child;
         const undecided = discoveredOf(latest).filter((theme) => !latest.decisions?.[theme.id]);
@@ -556,7 +605,7 @@ function createWorkflowEngine({
         const room = cap >= about && cap >= 0.01 ? roomFor(run, workflow, cap, data) : { ok: false, message: `Needs a bigger budget: the next set can cost about ${money(about)} and ${money(left)} is left for this run.`, needUsd: centsUp(run.committedUsd + about) };
         if (!room.ok) { if (room.changed) return failed(step, room.message); waitForBudget(run, step, room); return 'wait'; }
         let child;
-        try { child = as(() => workspace.createAssetKit({ source: { kind: 'report', assetId: report.reportAssetId }, deliverableIds, maxBudgetUsd: cap, ...(config.teamNotes ? { teamNotes: config.teamNotes } : {}), workflow: link })); }
+        try { child = as(() => workspace.createAssetKit({ source: { kind: 'report', assetId: report.reportAssetId }, deliverableIds, maxBudgetUsd: cap, ...(config.teamNotes ? { teamNotes: config.teamNotes } : {}), workflow: { ...link, committedUsd: cap } })); }
         catch (error) { logStep(step, `Couldn’t start a set: ${error.message}`); step.refs.kitRuns.push({ themeId: report.themeId, contentRunId: '', error: String(error.message || error).slice(0, 200) }); continue; }
         step.refs.kitRuns.push({ themeId: report.themeId, contentRunId: child.id }); step.refs.estimateUsd = cents((Number(step.refs.estimateUsd) || 0) + about);
         run.committedUsd = cents(run.committedUsd + cap); run.status = 'running'; run.message = 'Making channel assets';
@@ -631,7 +680,7 @@ function createWorkflowEngine({
   }
 
   async function cancelRun(payload = {}, actor) {
-    const data = store.read(); const target = findRun(data, payload.runId);
+    const data = store.read(); const target = findRun(data, payload.runId, actor);
     if (!LIVE.has(target.status)) return runSummary(target);
     const snapshot = studio();
     for (const step of target.steps) {
@@ -645,7 +694,7 @@ function createWorkflowEngine({
   }
 
   async function retryRun(payload = {}, actor) {
-    const data = store.read(); const target = findRun(data, payload.runId); const workflow = findWorkflow(data, target.workflowId);
+    const data = store.read(); const target = findRun(data, payload.runId, actor); const workflow = findWorkflow(data, target.workflowId, actor);
     if (!['failed', 'partial', 'cancelled', 'waiting-budget'].includes(target.status)) throw fail('Only a run that stopped can be tried again.', 409);
     const current = hashOf(workflow);
     if (payload.budgetHash !== current) throw fail('The setup changed since you saw the cost. Check the cost again.', 409, { code: 'workflowChanged' });
@@ -655,34 +704,51 @@ function createWorkflowEngine({
     // one-off cap here.
     const asked = approved ? NaN : Number(payload.capUsd);
     const cap = Math.max(target.capUsd, approved ? workflow.budget.perRunUsd : 0, Number.isFinite(asked) ? Math.min(asked, LIMITS.oneOffCapUsd[1]) : 0);
+    const runPrograms = workflowRunPrograms(target, programIndex());
+    const retryable = (step) => ['failed', 'waiting', 'running', 'pending'].includes(step.status) || (step.status === 'partial' && ['reports', 'assets'].includes(step.kind));
+    if (target.steps.some((step) => retryable(step) && !ownerAllowed(workflow, step, runPrograms))) throw fail('The workflow owner no longer has access to finish this run. Ask an admin to take it over.', 403);
     await preflight(workflow);
+    if (isDraining()) throw restarting();
     const snapshot = studio(); const actorRun = workflowActor(workflow);
+    const resumed = new Set();
     for (const step of target.steps) {
       // Finished steps never run again; a partial report or asset step finishes what's left.
-      const retryable = ['failed', 'waiting', 'running', 'pending'].includes(step.status) || (step.status === 'partial' && ['reports', 'assets'].includes(step.kind));
-      if (!retryable) continue;
+      if (!retryable(step)) continue;
       if (step.kind === 'assets') step.refs.kitRuns = list(step.refs.kitRuns).filter((entry) => entry.contentRunId);
       if (step.kind === 'reports') delete step.refs.continued;
       // Reports are written by the research run itself, so retrying them retries that run.
       const ids = [step.refs?.researchRunId, step.refs?.quickScanRunId, ...(step.kind === 'reports' ? [target.steps[0]?.refs?.researchRunId] : []), ...list(step.refs?.kitRuns).map((entry) => entry.contentRunId)].filter(Boolean);
       // A child that stopped resumes itself (retryStudioRun keeps what it finished, so nothing is paid twice).
-      for (const id of ids) { const child = childRun(snapshot, id); if (child && ['failed', 'partial', 'cancelled'].includes(child.status)) runAs(actorRun, () => workspace.retryStudioRun({ runId: id })); }
+      for (const id of ids) {
+        if (resumed.has(id)) continue;
+        const child = childRun(snapshot, id);
+        if (child && ['failed', 'partial', 'cancelled'].includes(child.status)) {
+          runAs(actorRun, () => workspace.retryStudioRun({ runId: id }));
+          resumed.add(id);
+        }
+      }
       step.status = ids.length ? 'running' : 'pending'; step.message = ''; logStep(step, `Trying again (${actorOf(actor).name}).`);
     }
-    Object.assign(target, { status: 'running', message: 'Trying again.', capUsd: cents(cap), finishedAt: '', needsAdmin: false, retries: (Number(target.retries) || 0) + 1 }); delete target.waiting;
+    Object.assign(target, { status: 'running', message: 'Trying again.', capUsd: cents(cap), finishedAt: '', needsAdmin: false, retries: (Number(target.retries) || 0) + 1 }); delete target.waiting; delete target.stopReason;
     putRun(target); emit();
     await advance(target.id);
-    return runSummary(findRun(store.read(), target.id));
+    return runSummary(findRun(store.read(), target.id, actor));
   }
 
-  function readRun(payload = {}) { return copy(findRun(store.read(), payload.runId)); }
+  function readRun(payload = {}, actor) { return copy(findRun(store.read(), payload.runId, actor)); }
+  function assertRunAccess(payload, actor, snapshot) {
+    findRun(store.read(), payload.runId, actor);
+    if (snapshot && scopeFor(actor)) requirePrograms(scopeFor(actor), workflowRunPrograms(snapshot, programIndex()));
+  }
+  function assertWorkflowAccess(payload, actor) { findWorkflow(store.read(), payload.workflowId, actor); }
 
   // ---------- Triggers ----------
   function onResearchRunStarted(child) {
-    if (!child || child.origin === 'quick-scan' || child.workflow) return;
+    if (isDraining() || !child || child.origin === 'quick-scan' || child.workflow) return;
     const data = store.read();
     for (const workflow of data.workflows) {
       if (workflow.workspaceId !== child.workspaceId || workflow.status !== 'active' || workflow.trigger?.kind !== 'program-run' || workflow.trigger.programId !== child.programId) continue;
+      if (!ownerMayStart(workflow)) continue;
       if (liveRunOf(data, workflow.id)) { recordSkipped(workflow, 'program-run', 'Another run of this workflow was still going.'); continue; }
       const current = hashOf(workflow);
       if (!workflow.budget || workflow.budget.budgetHash !== current) { recordSkipped(workflow, 'program-run', 'Its budget needs approving again.'); continue; }
@@ -691,7 +757,17 @@ function createWorkflowEngine({
     }
   }
 
+  function ownerMayStart(workflow) {
+    if (ownerAllowed(workflow, workflow.steps[0])) return true;
+    const reason = `${workflow.owner?.name || 'The owner'} no longer has access to start this workflow. An admin can take it over.`;
+    pauseWorkflow(workflow.id, reason, { needsAdmin: true });
+    recordSkipped(workflow, workflow.trigger.kind, reason);
+    emit();
+    return false;
+  }
+
   async function tick() {
+    if (isDraining()) return;
     if (ticking) { again = true; return; }
     ticking = true;
     try {
@@ -706,13 +782,15 @@ function createWorkflowEngine({
           if (workflow.workspaceId !== workspaceId || workflow.status !== 'active' || workflow.trigger?.kind !== 'schedule' || !workflow.nextRunAt || Date.parse(workflow.nextRunAt) > Date.parse(now)) continue;
           const next = core.nextTriggerAt(workflow.trigger, { from: now });
           store.change((draft) => { const row = draft.workflows.find((entry) => entry.id === workflow.id); if (row) { row.nextRunAt = next; if (!next) Object.assign(row, { status: 'paused', pausedReason: 'Finished: its last day has passed.' }); } });
-          if (stopped || isDraining()) { recordSkipped(workflow, 'schedule', 'The studio was restarting.'); continue; }
+          if (stopped || isDraining()) { recordSkipped(workflow, 'schedule', 'The studio was restarting.'); return; }
           if (liveRunOf(store.read(), workflow.id)) { recordSkipped(workflow, 'schedule', 'The previous run was still going.'); continue; }
+          if (!ownerMayStart(workflow)) continue;
           const current = hashOf(workflow);
           if (!workflow.budget || workflow.budget.budgetHash !== current) { pauseWorkflow(workflow.id, 'The setup changed since its budget was approved. Approve the budget again to turn it back on.'); recordSkipped(workflow, 'schedule', 'The setup changed since its budget was approved.'); continue; }
           if (workflow.steps[0].kind === 'research') { try { workspace.checkResearchIdle({ programId: workflow.steps[0].programId }); } catch (error) { recordSkipped(workflow, 'schedule', String(error.message || error)); continue; } }
           try { await preflight(workflow); }
           catch (error) { const skipped = recordSkipped(workflow, 'schedule', String(error.message || error)); skipped.status = 'failed'; putRun(skipped); finish(skipped, workflow); continue; }
+          if (stopped || isDraining()) { recordSkipped(workflow, 'schedule', 'The studio was restarting.'); return; }
           await startRun(workflow, { trigger: 'schedule', startedBy: workflow.owner, capUsd: workflow.budget.perRunUsd, budgetHash: current });
         }
         for (const run of store.read().runs) if (run.workspaceId === workspaceId && LIVE.has(run.status)) await advance(run.id);
@@ -729,18 +807,41 @@ function createWorkflowEngine({
     store.change((data) => {
       for (const run of data.runs) {
         if (run.workspaceId !== activeId() || !LIVE.has(run.status)) continue;
+        let missingCommitmentUsd = 0;
+        let unknownCommitment = false;
         for (const child of children.filter((row) => row.workflow.runId === run.id)) {
-          if (child.type === 'research' && child.origin !== 'quick-scan') { const step = run.steps.find((row) => row.kind === 'research'); if (step && !step.refs.researchRunId) { step.refs.researchRunId = child.id; step.status = 'running'; } }
-          else if (child.type === 'research') { const step = run.steps.find((row) => row.kind === 'quick-scan'); if (step && !step.refs.quickScanRunId) { step.refs.quickScanRunId = child.id; step.status = 'running'; } }
-          else if (child.kit) { const step = run.steps.find((row) => row.kind === 'assets'); if (step && !list(step.refs.kitRuns).some((entry) => entry.contentRunId === child.id)) { step.refs.kitRuns = [...list(step.refs.kitRuns), { themeId: child.kit.themeId || '', contentRunId: child.id }]; step.status = 'running'; } }
+          const kind = child.type === 'research' ? (child.origin === 'quick-scan' ? 'quick-scan' : 'research') : child.kit ? 'assets' : '';
+          const step = run.steps.find((row) => row.kind === kind);
+          if (!step) continue;
+          if (kind === 'assets') {
+            if (list(step.refs.kitRuns).some((entry) => entry.contentRunId === child.id)) continue;
+            step.refs.kitRuns = [...list(step.refs.kitRuns), { themeId: child.kit.themeId || '', contentRunId: child.id }];
+          } else {
+            const field = kind === 'quick-scan' ? 'quickScanRunId' : 'researchRunId';
+            if (step.refs[field]) continue;
+            step.refs[field] = child.id;
+          }
+          step.status = 'running';
+          const commitment = child.workflow.committedUsd;
+          if (Number.isFinite(commitment) && commitment >= 0) missingCommitmentUsd += commitment;
+          else if (kind !== 'research' || run.trigger !== 'program-run') unknownCommitment = true;
+        }
+        // An older child with no recorded commitment may have used all available room.
+        if (missingCommitmentUsd || unknownCommitment) {
+          run.committedUsd = cents(Math.max((Number(run.committedUsd) || 0) + missingCommitmentUsd, unknownCommitment ? Number(run.capUsd) || 0 : 0));
         }
         let stoppedHere = false;
         for (const step of run.steps) {
           if (step.status !== 'running') continue;
           const ids = [step.refs.researchRunId, step.refs.quickScanRunId, ...list(step.refs.kitRuns).map((entry) => entry.contentRunId)].filter(Boolean);
-          if (ids.some((id) => ['failed', 'partial'].includes(childRun(snapshot, id)?.status) && /app stopped/i.test(childRun(snapshot, id)?.message || ''))) { step.status = 'failed'; step.message = 'The studio stopped during this step. Try again picks up here.'; stoppedHere = true; }
+          if (ids.some((id) => { const child = childRun(snapshot, id); return child?.stopReason === 'restart' || (['failed', 'partial'].includes(child?.status) && /app stopped/i.test(child?.message || '')); })) { step.status = 'failed'; step.message = 'The studio stopped during this step. Try again picks up here.'; stoppedHere = true; }
         }
-        if (stoppedHere) { run.status = run.steps.some((row) => row.status === 'done') ? 'partial' : 'failed'; run.message = 'The studio stopped during this run. Try again picks up where it stopped.'; run.finishedAt = stamp(); run.currentStepId = ''; delete run.waiting; }
+        if (stoppedHere || (!desktop && run.status === 'running')) {
+          stopRun(run, run.steps.some((row) => row.status === 'done') ? 'partial' : 'failed', 'The studio stopped during this run. Try again picks up where it stopped.');
+          run.stopReason = 'restart';
+          const workflow = data.workflows.find(row => row.id === run.workflowId);
+          if (workflow?.lastRun?.id === run.id) workflow.lastRun = { id: run.id, status: run.status, at: run.finishedAt };
+        }
       }
     });
   }
@@ -767,33 +868,41 @@ function createWorkflowEngine({
   function brandName() { const w = studio().workspaces?.find((row) => row.id === activeId()); return editionId() === 'semrush' ? 'Semrush' : w?.knowledge?.name || w?.name || ''; }
   // A playbook set up with the person's answers; the setup sheet's own edits (payload.workflow, payload.program) replace
   // what the playbook filled in, so the estimate always prices what will be saved.
-  function draftFor(payload = {}) {
+  function draftFor(payload = {}, actor) {
+    const scope = scopeFor(actor);
     const playbook = playbookById(payload.playbookId);
-    const made = core.instantiatePlaybook(playbook, payload.inputs || {}, { editionId: editionId(), brand: brandName(), programs: programsNow(), timeZone: payload.timeZone || 'UTC', sourceProgramId: payload.sourceProgramId || '', programMode: payload.programMode || '', kitFolderIds: kitFolderIds() });
+    requirePrograms(scope, workflowPrograms(playbook));
+    const sourceId = String(payload.sourceProgramId || payload.inputs?.program || '').trim().slice(0, 180);
+    requirePrograms(scope, sourceId ? [sourceId] : []);
+    const made = core.instantiatePlaybook(playbook, payload.inputs || {}, { editionId: editionId(), brand: brandName(), programs: programsNow().filter((program) => programsAllowed(scope, [program.id])), timeZone: payload.timeZone || 'UTC', sourceProgramId: payload.sourceProgramId || '', programMode: payload.programMode || '', kitFolderIds: kitFolderIds() });
     if (payload.workflow && typeof payload.workflow === 'object') made.workflow = copy(payload.workflow);
     if (made.program && payload.program && typeof payload.program === 'object') made.program = { ...made.program, ...copy(payload.program), id: NEW_PROGRAM_ID, sourceGroups: made.program.sourceGroups, schedule: { frequency: 'manual', enabled: false }, autoApproveThemes: false };
     let draftProgram = null; const missing = [...made.missing];
     if (made.program && made.program.sourceGroups.length) { try { draftProgram = research.validateResearchProgram({ ...made.program, id: NEW_PROGRAM_ID }); } catch (error) { missing.push({ field: `program.${error.field || ''}`, message: error.message }); } }
+    requirePrograms(scope, draftPrograms(made.workflow).filter((id) => id !== NEW_PROGRAM_ID || !made.program));
     return { playbook, made, draftProgram, missing };
   }
-  async function previewPlaybook(payload = {}) {
-    const { playbook, made, draftProgram, missing } = draftFor(payload);
+  async function previewPlaybook(payload = {}, actor) {
+    const { playbook, made, draftProgram, missing } = draftFor(payload, actor);
     const extra = draftProgram ? [draftProgram] : [];
-    const estimate = missing.length ? null : await estimateFor(made.workflow, extra);
+    const estimate = missing.length ? null : await estimateFor(made.workflow, extra, scopeFor(actor));
     if (estimate?.error) missing.push({ field: estimate.error.field, message: estimate.error.message });
     return { playbook: copy(playbook), program: made.program, programMode: made.programMode, workflow: estimate?.workflow || made.workflow, estimate, warnings: estimate?.warnings || [], missing };
   }
   async function applyPlaybook(payload = {}, actor) {
-    const by = actorOf(actor);
-    const playbook = playbookById(payload.playbookId);
-    const draft = payload.workflow && typeof payload.workflow === 'object' ? payload.workflow : draftFor(payload).made.workflow;
+    const scope = scopeFor(actor);
+    const { playbook, made } = draftFor(payload, actor);
+    const draft = made.workflow;
+    if (draft.id) findWorkflow(store.read(), draft.id, actor);
     const programInput = payload.program && typeof payload.program === 'object' ? payload.program : null;
     let draftProgram = null;
     if (programInput) draftProgram = research.validateResearchProgram({ ...programInput, id: NEW_PROGRAM_ID, schedule: { frequency: 'manual', enabled: false }, autoApproveThemes: false });
+    if (scope && draftProgram) throw roles.refusal('outOfProgram');
     const wantsBudget = payload.budget && typeof payload.budget === 'object' && payload.activate === true;
     // The hash the person saw (the unsaved program stood in as NEW_PROGRAM_ID).
-    if (wantsBudget) { const { workflow: checked } = validate(draft, draftProgram ? [draftProgram] : []); if (payload.budgetHash !== hashOf(checked, draftProgram ? [draftProgram] : [])) throw fail('The setup changed since you saw the cost. Check the cost again.', 409, { code: 'workflowChanged' }); }
-    else validate(draft, draftProgram ? [draftProgram] : []);
+    const { workflow: checked } = validate(draft, draftProgram ? [draftProgram] : []);
+    requirePrograms(scope, workflowPrograms(checked).filter((id) => id !== NEW_PROGRAM_ID || !draftProgram));
+    if (wantsBudget && payload.budgetHash !== hashOf(checked, draftProgram ? [draftProgram] : [])) throw fail('The setup changed since you saw the cost. Check the cost again.', 409, { code: 'workflowChanged' });
     let programId = payload.programId || draft.steps?.[0]?.programId || '';
     if (draftProgram) {
       const saved = workspace.saveResearchProgram({ ...programInput, id: `program-${randomUUID()}`, workspaceId: activeId(), schedule: { frequency: 'manual', enabled: false }, autoApproveThemes: false });
@@ -804,7 +913,7 @@ function createWorkflowEngine({
     const saved = save({ workflow: workflowDraft }, actor);
     let approved = false; let result = saved;
     if (wantsBudget) {
-      result = approveBudget({ workflowId: saved.id, perRunUsd: payload.budget.perRunUsd, perMonthUsd: payload.budget.perMonthUsd, budgetHash: hashOf(store.read().workflows.find((row) => row.id === saved.id)), activate: true }, by);
+      result = approveBudget({ workflowId: saved.id, perRunUsd: payload.budget.perRunUsd, perMonthUsd: payload.budget.perMonthUsd, budgetHash: hashOf(store.read().workflows.find((row) => row.id === saved.id)), activate: true }, actor);
       approved = true;
     }
     return { programId, workflow: result, approved };
@@ -818,13 +927,17 @@ function createWorkflowEngine({
     if (!name || name.length > LIMITS.nameChars) throw fail(`Name the playbook (up to ${LIMITS.nameChars} characters).`, 400, { field: 'name' });
     const steps = list(input.steps).map((step, index) => core.validateStep({ ...step, programId: step.programId || NEW_PROGRAM_ID }, index, { kitFolderIds: kitFolderIds() }));
     core.checkGrammar(steps);
+    const trigger = input.trigger ? core.validateTrigger(input.trigger, { now: new Date(clock()) }) : basedOn.trigger;
+    const scope = scopeFor(actor);
+    requirePrograms(scope, workflowPrograms({ trigger, steps }).filter((id) => id !== NEW_PROGRAM_ID));
     const notes = { research: core.notesText(input.notes?.research, 'notes.research'), reports: core.notesText(input.notes?.reports, 'notes.reports') };
     const saved = store.change((data) => {
       const existing = input.id ? data.playbooks.find((row) => row.id === input.id && row.workspaceId === activeId()) : null;
       if (input.id && !existing) throw fail('That team playbook isn’t in this workspace anymore.', 404);
+      requirePrograms(scope, workflowPrograms(existing));
       if (existing && payload.baseUpdatedAt && payload.baseUpdatedAt !== existing.updatedAt) throw fail(`${existing.createdBy?.name || 'Someone'} saved this playbook at ${when(existing.updatedAt)}, after you opened it. Reload to see their changes.`, 409);
       if (!existing && data.playbooks.filter((row) => row.workspaceId === activeId()).length >= LIMITS.playbooks) throw fail(`A workspace can keep up to ${LIMITS.playbooks} team playbooks.`, 409);
-      const playbook = { ...copy(basedOn), id: existing?.id || `team-${randomUUID()}`, workspaceId: activeId(), basedOn: basedOn.id, name, summary: String(input.summary ?? basedOn.summary).slice(0, LIMITS.descriptionChars), outcome: String(input.outcome ?? basedOn.outcome).slice(0, LIMITS.descriptionChars), trigger: input.trigger ? core.validateTrigger(input.trigger, { now: new Date(clock()) }) : basedOn.trigger, steps: steps.map(({ id: _id, programId: _p, ...step }) => step), notes, blank: false, createdBy: existing?.createdBy || by, updatedAt: stamp() };
+      const playbook = { ...copy(basedOn), id: existing?.id || `team-${randomUUID()}`, workspaceId: activeId(), basedOn: basedOn.id, name, summary: String(input.summary ?? basedOn.summary).slice(0, LIMITS.descriptionChars), outcome: String(input.outcome ?? basedOn.outcome).slice(0, LIMITS.descriptionChars), trigger, steps: steps.map(({ id: _id, programId: _p, ...step }) => step), notes, blank: false, createdBy: existing?.createdBy || by, updatedAt: stamp() };
       if (input.research?.program && basedOn.research?.program) playbook.research = { ...basedOn.research, program: { ...basedOn.research.program, ...Object.fromEntries(Object.entries(input.research.program).filter(([key]) => ['name', 'query', 'lookbackDays', 'maxThemes', 'budgets'].includes(key))) } };
       data.playbooks = [...data.playbooks.filter((row) => row.id !== playbook.id), playbook];
       return playbook;
@@ -832,10 +945,11 @@ function createWorkflowEngine({
     emit();
     return saved;
   }
-  function deletePlaybook(payload = {}) {
+  function deletePlaybook(payload = {}, actor) {
     const removed = store.change((data) => {
       const found = data.playbooks.find((row) => row.id === payload.playbookId && row.workspaceId === activeId());
       if (!found) throw fail('Only your team’s own playbooks can be deleted.', 404);
+      requirePrograms(scopeFor(actor), workflowPrograms(found));
       data.playbooks = data.playbooks.filter((row) => row.id !== found.id);
       return found;
     });
@@ -843,17 +957,19 @@ function createWorkflowEngine({
     return { deleted: true, playbookId: removed.id };
   }
 
-  async function estimate(payload = {}) {
-    const draft = payload.workflowId ? findWorkflow(store.read(), payload.workflowId) : payload.workflow;
+  async function estimate(payload = {}, actor) {
+    const draft = payload.workflowId ? findWorkflow(store.read(), payload.workflowId, actor) : payload.workflow;
     if (!draft || typeof draft !== 'object') throw fail('Choose a workflow to price.');
-    const result = await estimateFor(draft);
+    requirePrograms(scopeFor(actor), draftPrograms(draft));
+    const result = await estimateFor(draft, [], scopeFor(actor));
     delete result.workflow;
     return result;
   }
 
   return {
-    publicState, estimate, save, approveBudget, setStatus, remove, run, cancelRun, retryRun, readRun, previewPlaybook, applyPlaybook, savePlaybook, deletePlaybook,
+    publicState, estimate, save, approveBudget, setStatus, remove, run, cancelRun, retryRun, readRun, assertWorkflowAccess, assertRunAccess, previewPlaybook, applyPlaybook, savePlaybook, deletePlaybook,
     assertNoScheduleConflict, onResearchRunStarted, start, stop, poke, tick, recover, advance, desktop,
+    hasActiveWork: () => ticking || advancing.size > 0 || (!isDraining() && store.hasRunningRuns?.()),
   };
 }
 

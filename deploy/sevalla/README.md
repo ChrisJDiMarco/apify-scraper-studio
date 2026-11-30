@@ -107,6 +107,8 @@ folder and switch preview off afterwards. Look for `email-sent`, `email-failed` 
 
 ## Updates
 
+Check the running studio's `/readyz` before using **Deploy now**. Wait for `checks.paidWork` to read `idle`. On an older image or a response with `unknown`, check Activity and the running instance logs and coordinate a quiet window. Confirm that the platform's SIGTERM grace period exceeds `STUDIO_DRAIN_SECONDS` by at least five seconds. See [Stopping and updating](../../docs/web-deploy.md#stopping-and-updating).
+
 Open **Deployments → Deploy now**, select `main`, and leave **Skip building (restart latest)** off. The startup
 command requires the new image. The public-Git source does not support
 automatic deployments from Git pushes; that requires a connected private-Git integration. The MCP connection

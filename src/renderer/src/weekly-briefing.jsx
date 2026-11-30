@@ -331,7 +331,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
           </li>; })}</ul>
         </section>}
 
-        {onOpenResearchData && <section className="wb-card"><header className="wb-card-head"><span className="wb-icon tone-ink" aria-hidden="true"><ListChecks size={17} /></span><h2 className="wb-title-text">Research data</h2><button type="button" className="studio-link" data-spot="home.research-data" onClick={onOpenResearchData}>Open research data <ArrowRight size={14} /></button></header><p className="wb-muted">Search, import and explore collected datasets.</p></section>}
+        {onOpenResearchData && <section className="wb-card"><header className="wb-card-head"><span className="wb-icon tone-ink" aria-hidden="true"><ListChecks size={17} /></span><h2 className="wb-title-text">Evidence library</h2><button type="button" className="studio-link" data-spot="home.research-data" onClick={onOpenResearchData}>Open evidence library <ArrowRight size={14} /></button></header><p className="wb-muted">Browse program evidence and standalone collections.</p></section>}
 
         {/* Research programs (admins who manage them): schedule, runs, sources and budgets, with Run now and a quick editor. */}
         {can('saveResearchProgram') && typeof api.saveResearchProgram === 'function' && <ProgramsPanel onAddProgram={onCreate ? () => onCreate('program') : undefined} state={state} viewer={viewer} api={api} busy={busy} needsSetup={Boolean(needsSetup)} onStartResearch={onStartResearch} onOpenTarget={onOpenTarget} onNotice={onNotice || ((message) => { setCopied(message); setTimeout(() => setCopied(''), 4800); })} onOpenProgramPage={onOpenProgramPage} />}
