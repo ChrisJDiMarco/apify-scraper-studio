@@ -48,11 +48,10 @@ it('opens a single program’s charts by default and opens its settings only for
   const report = voice.trackingSummary(settings, posts, { start, end });
   const rows = [voice.indexRow(program, { settings, ...report })];
   const api = {
-    readShareOfVoiceOverview: vi.fn(async () => ({ start, end, rows, ...voice.indexSummary(rows) })),
     readShareOfVoice: vi.fn(async (query) => ({ settings, ...voice.trackingSummary(settings, posts, query), canReadPosts: false })),
     saveShareOfVoice: vi.fn(),
   };
-  const props = { api, programs: [program] };
+  const props = { api, programs: [program], overview: { data: { start, end, rows, ...voice.indexSummary(rows) } } };
   const home = render(<ShareOfVoiceHome {...props} />);
   await screen.findByText('33.3%');
   fireEvent.click(screen.getByRole('button', { name: 'About competitive share' }));

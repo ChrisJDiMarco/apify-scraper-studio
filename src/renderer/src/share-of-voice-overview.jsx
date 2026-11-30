@@ -11,25 +11,36 @@ const statusLabel = {
   unavailable: 'Unavailable', conversation: 'Competitors needed',
 };
 
-function useOverview(api, programs, scopeKey) {
+// Home and the dashboard share this read for the lifetime of the app shell.
+export function useShareOfVoiceOverview({ api, programs, scopeKey, active }) {
   const [read, setRead] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const accessKey = JSON.stringify([scopeKey, programs.map((row) => row.id)]);
+  const accessKey = JSON.stringify([scopeKey, programs.map((row) => row.id).sort()]);
   const snapshot = JSON.stringify(programs.map(({ id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt }) => [id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt]));
   useEffect(() => {
+    if (!active) return;
     let current = true;
     Promise.resolve().then(() => api.readShareOfVoiceOverview()).then(
-      (data) => { if (current) setRead({ accessKey, data }); },
-      () => { if (current) setRead({ accessKey, error: true }); },
+      (data) => { if (current) setRead({ api, accessKey, data }); },
+      (failure) => {
+        if (!current) return;
+        const denied = [401, 403].includes(failure?.status);
+        setRead((previous) => ({
+          api,
+          accessKey,
+          data: !denied && previous?.api === api && previous.accessKey === accessKey ? previous.data : undefined,
+          error: true,
+        }));
+      },
     );
     return () => { current = false; };
-  }, [api, snapshot, accessKey, attempt]);
-  const result = read?.accessKey === accessKey ? read : null;
+  }, [api, snapshot, accessKey, attempt, active]);
+  const result = read?.api === api && read.accessKey === accessKey ? read : null;
   return { ...result, retry: () => setAttempt((value) => value + 1) };
 }
 
 function OverviewStatus({ data, error, retry, onSetup, showCoverage }) {
-  if (error) return <p className="voice-roll-note" role="alert">Share of Voice couldn’t load. <button type="button" className="studio-link" onClick={retry}>Try again</button></p>;
+  if (error) return <p className="voice-roll-note" role="alert">{data ? 'Showing the last result. Share of Voice couldn’t refresh.' : 'Share of Voice couldn’t load.'} <button type="button" className="studio-link" onClick={retry}>Try again</button></p>;
   if (!data) return <p className="voice-roll-note" role="status">Reading Share of Voice…</p>;
   if (!data.total) return <p className="voice-roll-note">No research programs are available.</p>;
   const setup = data.rows.find((row) => row.status === 'setup' || row.status === 'conversation');
@@ -68,9 +79,8 @@ function SummaryNumbers({ data, single }) {
   </dl>;
 }
 
-export function ShareOfVoiceHome({ api, programs = [], scopeKey, onOpen, onSetup }) {
-  const status = useOverview(api, programs, scopeKey);
-  const { data } = status;
+export function ShareOfVoiceHome({ overview, onOpen, onSetup }) {
+  const { data } = overview;
   const single = data?.rows.length === 1 ? data.rows[0] : null;
   return <section className="voice-roll-card wb-card" aria-label="Share of Voice summary">
     <header className="voice-roll-header">
@@ -81,13 +91,12 @@ export function ShareOfVoiceHome({ api, programs = [], scopeKey, onOpen, onSetup
       </div>
     </header>
     {data?.score != null && <SummaryNumbers data={data} single={single} />}
-    <OverviewStatus {...status} onSetup={onSetup} showCoverage={data?.total > 1 && data.measured !== data.total} />
+    <OverviewStatus {...overview} onSetup={onSetup} showCoverage={data?.total > 1 && data.measured !== data.total} />
   </section>;
 }
 
-export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, onBack, editable, brand, settingsProgramId }) {
-  const status = useOverview(api, programs, scopeKey);
-  const { data } = status;
+export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, onBack, editable, brand, settingsProgramId }) {
+  const { data } = overview;
   const canEdit = editable && typeof api.saveShareOfVoice === 'function' && !viewer?.preview;
   const [selection, setSelection] = useState(() => ({ id: canEdit && settingsProgramId ? settingsProgramId : undefined, settings: Boolean(canEdit && settingsProgramId) }));
   const selected = selection.id ?? (programs.length === 1 ? programs[0].id : '');
@@ -100,7 +109,7 @@ export function ShareOfVoiceDashboard({ api, programs = [], viewer, scopeKey, on
       {programs.length > 0 && <label className="voice-select"><span>Research program</span><select value={program?.id || ''} onChange={(event) => showProgram(event.target.value)}><option value="">All programs</option>{programs.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>}
     </header>
     {!program && data?.score != null && <section className="voice-roll-card wb-card" aria-label="All programs summary"><SummaryNumbers data={data} /></section>}
-    {(!program || !data) && <OverviewStatus {...status} onSetup={canEdit ? (id) => showProgram(id, true) : undefined} showCoverage={Boolean(data?.total)} />}
+    {(!program || !data || overview.error) && <OverviewStatus {...overview} onSetup={canEdit ? (id) => showProgram(id, true) : undefined} showCoverage={Boolean(data?.total)} />}
     {program && data && <ShareOfVoice key={program.id} api={api} program={program} viewer={viewer} editable={canEdit} brand={brand} programHeading programIndex={score == null ? null : Math.round(score)} startInSettings={selection.settings} initialRange={{ start: data.start, end: data.end }} />}
     {!program && data?.rows.length > 0 && <section className="voice-roll-card wb-card" aria-labelledby="voice-compare-title">
       <h2 id="voice-compare-title">Research program comparison</h2>

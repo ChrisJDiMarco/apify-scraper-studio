@@ -43,7 +43,7 @@ import { ChannelSettings } from './channel-settings.jsx';
 import { ProgramSetup } from './program-setup.jsx';
 import { ChannelPrograms } from './programs-page.jsx';
 import { WorkspaceTour, tourKey } from './workspace-tour.jsx';
-import { ShareOfVoiceDashboard, ShareOfVoiceHome } from './share-of-voice-overview.jsx';
+import { ShareOfVoiceDashboard, ShareOfVoiceHome, useShareOfVoiceOverview } from './share-of-voice-overview.jsx';
 import { InboxRecent, InboxView, inboxUnread, markInboxRead } from './inbox-view.jsx';
 import { CalendarView } from './calendar-view.jsx';
 import { PromptLibrary } from './prompt-library.jsx';
@@ -1571,6 +1571,13 @@ function StudioApp({ api }) {
   // Ask AI announces each picture it makes, so the Library lists it while the drawer is still open over it.
   const askApi = useAnnouncingApi(api);
   const studioState = state.contentStudio || {};
+  const voicePrograms = list(studioState.programs);
+  const voiceScopeKey = JSON.stringify([viewer.id, workspaceKey, roleKey, Boolean(viewer.preview), viewer.viewAs?.memberId]);
+  const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : '';
+  const voiceOverview = useShareOfVoiceOverview({
+    api, programs: voicePrograms, scopeKey: voiceScopeKey,
+    active: !loading && voiceAllowed && (voiceTab === 'home' || voiceTab === 'share-of-voice'),
+  });
   const askImagesReady = Boolean(studioState.capabilities?.askImagesConfigured ?? studioState.capabilities?.imagesConfigured);
   const channelView = studioState.channelView;
   const dismiss = () => { setError(''); setNotice(''); };
@@ -1671,9 +1678,8 @@ function StudioApp({ api }) {
   // From a Simple "Show me" step: below 860px the sidebar is a drawer, so open it for nav.* spots and close it after.
   const revealNav = (open, spotId) => { if (narrow && mode !== 'channel') setDrawerOpen(Boolean(open)); if (open && spotId) revealNavSpot(spotId); };
 
-  const voiceProps = { api, programs: list(studioState.programs), viewer, scopeKey: `${workspaceKey}:${roleKey}` };
-  const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={voiceProps.scopeKey} {...voiceProps} editable={navCan('saveShareOfVoice')} settingsProgramId={voiceSettingsRequest?.workspaceKey === workspaceKey && voiceSettingsRequest.roleKey === roleKey ? voiceSettingsRequest.id : undefined} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
-  const voiceHome = voiceAllowed && <ShareOfVoiceHome {...voiceProps} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} />;
+  const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={voiceScopeKey} api={api} programs={voicePrograms} viewer={viewer} overview={voiceOverview} editable={navCan('saveShareOfVoice')} settingsProgramId={voiceSettingsRequest?.workspaceKey === workspaceKey && voiceSettingsRequest.roleKey === roleKey ? voiceSettingsRequest.id : undefined} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
+  const voiceHome = voiceAllowed && <ShareOfVoiceHome overview={voiceOverview} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} />;
   const channelNext = channelTab === 'home' && mode === 'channel' ? channelNeeds(state, can).filter(({ request }) => channelAllowed(request.kind === 'finish-assets' ? 'assets' : request.target)) : [];
   const main = mode === 'channel'
     ? <main className="channel-main" key={`channel-${roleEpoch}-${workspaceKey}`} data-tab={channelTab}>

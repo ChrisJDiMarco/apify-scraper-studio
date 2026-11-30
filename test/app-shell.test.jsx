@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/renderer/src/App.jsx';
 import workflow from '../src/shared/asset-workflow.json';
@@ -49,6 +49,53 @@ describe('workspace navigation', () => {
     // Search and Ask AI moved from the top bar into the sidebar.
     expect(screen.getByRole('button', { name: 'Search reports, trends and pages' })).toHaveAttribute('data-spot', 'nav.find');
     expect(document.querySelector('.topbar [data-spot="top.search"]')).toBeNull();
+  });
+
+  it('keeps the Share of Voice numbers on return to Home and clears them on a workspace switch', async () => {
+    const programs = [{ id: 'shared-id', name: 'Market' }];
+    const state = (workspace) => ({ ...emptyState(), contentStudio: { activeWorkspaceId: workspace, programs } });
+    const summary = (score) => ({ score, total: 1, measured: 1, leading: 0, rows: [{ ...programs[0], rival: 'Competitor', status: 'measured' }] });
+    const refresh = Promise.withResolvers();
+    const otherWorkspace = Promise.withResolvers();
+    const readOverview = vi.fn()
+      .mockResolvedValueOnce(summary(33))
+      .mockReturnValueOnce(refresh.promise)
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValueOnce(summary(46))
+      .mockReturnValue(otherWorkspace.promise);
+    let onState;
+    window.apifyStudio = {
+      appMeta: vi.fn(async () => ({ version: 'test' })),
+      state: vi.fn(async () => state('original')),
+      onStateChanged: vi.fn((listener) => { onState = listener; return () => {}; }),
+      readShareOfVoiceOverview: readOverview,
+      readShareOfVoice: vi.fn(),
+    };
+    render(<App />);
+    const card = () => within(screen.getByRole('region', { name: 'Share of Voice summary' }));
+    expect(await screen.findByText('33', { selector: 'strong' })).toBeVisible();
+    fireEvent.click(nav('Trends'));
+    expect(screen.queryByRole('region', { name: 'Share of Voice summary' })).not.toBeInTheDocument();
+    fireEvent.click(nav('Home'));
+    expect(card().getByText('33')).toBeVisible();
+    expect(card().queryByText('Reading Share of Voice…')).not.toBeInTheDocument();
+    await waitFor(() => expect(readOverview).toHaveBeenCalledTimes(2));
+    await act(() => refresh.resolve(summary(41)));
+    expect(card().getByText('41')).toBeVisible();
+
+    fireEvent.click(nav('Trends'));
+    fireEvent.click(nav('Home'));
+    expect(await card().findByRole('alert')).toHaveTextContent('Showing the last result');
+    expect(card().getByText('41')).toBeVisible();
+    fireEvent.click(card().getByRole('button', { name: 'Try again' }));
+    expect(await card().findByText('46')).toBeVisible();
+    expect(card().queryByRole('alert')).not.toBeInTheDocument();
+
+    act(() => onState(state('other-workspace')));
+    expect(card().queryByText('46')).not.toBeInTheDocument();
+    expect(card().getByText('Reading Share of Voice…')).toBeVisible();
+    await act(() => otherWorkspace.resolve(summary(52)));
+    expect(card().getByText('52')).toBeVisible();
   });
 
   it('folds overlapping tools into their new homes instead of listing them separately', async () => {
