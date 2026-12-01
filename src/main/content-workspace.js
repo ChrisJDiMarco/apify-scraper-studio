@@ -20,6 +20,7 @@ const setupBundle = () => require('../shared/setup-bundle');
 // Asset kits: every channel asset from one report, as the n8n "Generate All Channel Assets" workflow made them.
 const kit = () => require('../shared/asset-kit');
 const customChannels = require('../shared/custom-channels');
+const imageFormatSizes = require('../shared/image-format-sizes.json');
 // Brand reference images: the style examples and approved logos kit pictures send to the image model.
 const brandImages = () => require('../shared/brand-images');
 // Reports edited in the studio: Markdown → safe HTML for the edited copy's page.
@@ -780,7 +781,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const plan = content.buildContentPlan(input);
     const ai = kitAiNow(w);
     const extras = stagedReferences(w, payload.referenceIds);
-    const references = kitReferenceCounts(w);
+    const references = Object.fromEntries(offered.filter(id => kindOf(id) === 'image').map(id => {
+      const { style, logo } = imageReferenceSummary(w, id);
+      return [id, style + logo];
+    }));
     // Pictures attached to this set are priced with every picture it draws (fewer where the brand set already holds one).
     if (extras.length) for (const d of plan.deliverables.filter(d => d.kind === 'image')) { const family = brandImages().familyForDeliverable(d.id); const brand = (w.brandImages || []).filter(image => image.family === family?.id); references[d.id] = (references[d.id] || 0) + extras.filter(extra => !brand.some(image => image.sha256 === extra.sha256)).length; }
     return { w, picked, input, plan, ai, imagesReady, videoReady, offered, references, extras, promptsAll, estimate: kit().estimateKit({ plan, ai, references, tasks: kitEstimateTasks(plan.deliverables, undefined, references) }) };
@@ -843,12 +847,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const dir = stagedDir(); const cutoff = Date.now() - KIT_REFERENCE_KEEP_MS;
     for (const name of fs.readdirSync(dir)) { try { if (fs.statSync(path.join(dir, name)).mtimeMs < cutoff) fs.rmSync(path.join(dir, name), { force: true }); } catch (_) { /* next sweep */ } }
   }
-  // How many reference images each picture deliverable would send now, e.g. { 'sel-image': 6 }.
-  function kitReferenceCounts(w) {
-    return Object.fromEntries(brandImages().brandImageFamilies(w.editionId).map(family => {
-      const channelId = kit().kitFolderFor(family.deliverableId, w.editionId)?.id;
-      return [family.deliverableId, (w.brandImages || []).filter(image => image.family === family.id).length + (channelId ? channelImages().list({ workspaceId: w.id, channelId }).length : 0)];
-    }));
+  function imageReferenceSummary(w, deliverableId) {
+    const family = brandImages().familyForDeliverable(deliverableId);
+    const brand = family ? (w.brandImages || []).filter(image => image.family === family.id) : [];
+    const channelId = kit().kitFolderFor(deliverableId, w.editionId)?.id;
+    const examples = channelId ? channelImages().list({ workspaceId: w.id, channelId }).length : 0;
+    const summary = brandImages().referenceSummary(brand);
+    return { ...summary, style: summary.style + examples };
   }
   // A kit run keeps the reference images it started with. Each picture set's style examples and logo are copied into
   // the run folder, so a retry sends the same pictures and its saved variants still match, whatever changes in Settings
@@ -2379,7 +2384,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const assetTypes = (w.channelAssetTypes || []).filter(type => type.channelId === folder.id);
       return { channelId: folder.id, channelName: folder.name, custom: sharedInstructions(folder), fields: CHANNEL_FIELDS, knowledge: Object.fromEntries(CHANNEL_FIELDS.map((field) => [field.id, saved[field.id] || ''])), updatedAt: saved.updatedAt || '', updatedBy: saved.updatedBy || null, prompts, formats, assetTypes: copy(assetTypes), references: channelImages().list({ workspaceId: w.id, channelId: folder.id }) };
     },
-    saveChannelAssetType({ channelId, assetTypeId, revision, name, sections, instruction, archived } = {}) {
+    saveChannelAssetType({ channelId, assetTypeId, revision, name, kind, sections, size, instruction, archived } = {}) {
       const w = workspace();
       const folder = channelOf(w, String(channelId || ''));
       const rows = w.channelAssetTypes || [];
@@ -2396,11 +2401,20 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       } else {
         const label = field(name, 80).replace(/\s+/g, ' ');
         const instructions = field(instruction, 8000);
-        const headings = Array.isArray(sections) && sections.length <= 12 ? sections.map(value => field(value, 80).replace(/\s+/g, ' ')) : [];
+        const format = kind ?? existing?.kind ?? 'text';
         if (!label || !instructions) throw fail('Enter a name of up to 80 characters and instructions of up to 8,000 characters.');
-        if (existing?.archived) throw fail('Restore this type before editing it.');
-        if (!headings.length || headings.some(heading => !heading) || new Set(headings.map(heading => heading.toLowerCase())).size !== headings.length) throw fail('Enter 1 to 12 different section names, up to 80 characters each.');
-        type = { id: existing?.id || id(`a-${folder.id}-`), channelId: folder.id, name: label, sections: headings, instruction: instructions };
+        if (existing?.archived) throw fail('Restore this format before editing it.');
+        if (!['text', 'image'].includes(format)) throw fail('Choose Written or Image.');
+        if (existing && format !== (existing.kind || 'text')) throw fail('Create a new format to change the output type.');
+        type = { id: existing?.id || id(`a-${folder.id}-`), channelId: folder.id, name: label, kind: format, instruction: instructions };
+        if (format === 'image') {
+          if (typeof size !== 'string' || !Object.hasOwn(imageFormatSizes, size)) throw fail('Choose a supported image aspect ratio.');
+          type.size = size;
+        } else {
+          const headings = Array.isArray(sections) && sections.length <= 12 ? sections.map(value => field(value, 80).replace(/\s+/g, ' ')) : [];
+          if (!headings.length || headings.some(heading => !heading) || new Set(headings.map(heading => heading.toLowerCase())).size !== headings.length) throw fail('Enter 1 to 12 different section names, up to 80 characters each.');
+          type.sections = headings;
+        }
       }
       if (!type.archived) {
         const otherActive = siblings.filter(row => row.id !== type.id && !row.archived);
@@ -2936,7 +2950,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const labelOf = task => (task ? `${task.routeLabel}${task.modelLabel ? ` · ${task.modelLabel}` : ''}` : '');
       const writes = plan.deliverables.find(d => d.kind === 'text'); const writer = writes ? tasks[kitTextTask(writes.id)] : routing.resolve('assets.default');
       // What each picture set would send the image model now: { style, logo } from Settings → Brand reference images.
-      const referencesFor = id => { const family = brandImages().familyForDeliverable(id); return brandImages().referenceSummary((w.brandImages || []).filter(image => image.family === family?.id)); };
+      const referencesFor = id => imageReferenceSummary(w, id);
       return {
         title: picked.source.title, sourceKey: picked.key, sourceKind: picked.kind, characters: picked.source.text.length, evidenceCount: (picked.source.evidence || []).length,
         earlierRuns: state.contentRuns.filter(run => run.workspaceId === w.id && run.kit?.sourceKey === picked.key).length,

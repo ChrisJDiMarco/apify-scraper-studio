@@ -101,6 +101,7 @@ const copies = [
   ['src/main/workbook-import.js', 'out/main/workbook-import.js'],
   ['src/shared/research-workbook.js', 'out/shared/research-workbook.js'],
   ['src/shared/content-studio.js', 'out/shared/content-studio.js'],
+  ['src/shared/image-format-sizes.json', 'out/shared/image-format-sizes.json'],
   ['src/shared/asset-kit.js', 'out/shared/asset-kit.js'],
   ['src/shared/kit-folders.json', 'out/shared/kit-folders.json'], // asset-kit.js reads its channel folders from it
   ['src/shared/custom-channels.js', 'out/shared/custom-channels.js'], // channels an admin added to a workspace

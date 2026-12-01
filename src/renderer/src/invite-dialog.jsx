@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ClipboardCopy, LoaderCircle, UserPlus, X } from 'lucide-react';
 import { Dialog, DialogClose, copyText } from './role-screens.jsx';
 import { AccessList, capabilityRules, linkMessage, roleOf, roleSummary } from './person-sheet.jsx';
@@ -43,6 +43,8 @@ export function InviteDialog({ team, viewer = {}, api, action, preset = {}, stud
   const signIn = team?.signIn || {};
   const titleId = useId(); const pasteId = useId(); const hintId = useId();
   const pasteRef = useRef(null);
+  const recipientsRef = useRef(null);
+  const committedCount = useRef(0);
   const [draft, setDraft] = useState('');
   // Addresses handed in (Ask AI's invite-people) start as rows, the same as pasted ones.
   const [entries, setEntries] = useState(() => [...new Set(list(preset.emails).map((email) => String(email || '').trim().toLowerCase()).filter(Boolean))].slice(0, 50).map((email) => ({ key: `${email}-${Math.random().toString(36).slice(2, 8)}`, email, name: '' })));
@@ -55,28 +57,45 @@ export function InviteDialog({ team, viewer = {}, api, action, preset = {}, stud
   const [denies, setDenies] = useState([]);
   const [notes, setNotes] = useState({});
   const [problem, setProblem] = useState('');
+  const [overLimit, setOverLimit] = useState(false);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState('');
   const roleDef = roleOf(access, role);
   const base = roleDef?.base || 'editor';
   const checked = checkEmails(entries, team?.members);
-  const ready = checked.filter((entry) => !entry.problem);
+  const draftEntries = parseEmails(draft).map((email) => ({ key: email, email, name: '' }));
+  const people = checkEmails([...entries, ...draftEntries].slice(0, 50), team?.members).filter((entry) => !entry.problem);
+  const ready = people.length;
+  useLayoutEffect(() => {
+    const recipients = recipientsRef.current;
+    if (recipients && committedCount.current && entries.length > committedCount.current) {
+      recipients.scrollTop = recipients.scrollHeight;
+    }
+    committedCount.current = entries.length;
+  }, [entries.length]);
 
-  // Pasted or typed addresses become rows once a separator, Enter or leaving the field ends them.
   function take(text = draft) {
     const emails = parseEmails(text);
-    if (!emails.length) { setDraft(''); return; }
-    setEntries((current) => [...current, ...emails.map((email) => ({ key: `${email}-${Math.random().toString(36).slice(2, 8)}`, email, name: '' }))].slice(0, 50));
-    setDraft(''); setProblem('');
+    if (emails.length) {
+      const next = [...entries, ...emails.map((email) => ({ key: `${email}-${Math.random().toString(36).slice(2, 8)}`, email, name: '' }))];
+      setOverLimit(next.length > 50);
+      setEntries(next.slice(0, 50));
+      setProblem('');
+    }
+    setDraft('');
+  }
+  function remove(entry) {
+    setEntries((current) => current.filter((row) => row.key !== entry.key));
+    setOverLimit(false);
+    setProblem('');
+    pasteRef.current?.focus();
   }
   function chooseRole(id) { setRole(id); setGrants([]); setDenies([]); setNotes({}); setProblem(''); }
   async function send(event) {
     event.preventDefault();
-    const pending = draft.trim() ? [...entries, ...parseEmails(draft).map((email) => ({ key: email, email, name: '' }))] : entries;
     if (draft.trim()) take();
-    const people = checkEmails(pending, team?.members).filter((entry) => !entry.problem);
-    if (!people.length) { setProblem(pending.length ? 'None of these can be invited. Check the addresses marked below.' : 'Paste at least one work email.'); pasteRef.current?.focus(); return; }
+    if (!ready) { setProblem(entries.length || draftEntries.length ? 'None of these can be invited. Check the addresses marked below.' : 'Paste at least one work email.'); pasteRef.current?.focus(); return; }
     if (base === 'channel' && !channelId) { setProblem('Choose the channel they own.'); return; }
     setSending(true); setProblem('');
     try {
@@ -129,19 +148,31 @@ export function InviteDialog({ team, viewer = {}, api, action, preset = {}, stud
     <form className="people-sheet-form" noValidate onSubmit={send}>
       <header className="studio-dialog-head"><div><small>People & access</small><h2 id={titleId}>Invite people</h2></div><DialogClose onClose={onClose} disabled={sending} /></header>
       <div className="studio-dialog-body">
-        <label className="studio-field"><span>Work emails</span>
-          <textarea id={pasteId} ref={pasteRef} className="people-invite-paste" rows={2} value={draft} placeholder="pat@company.com, sam@company.com" aria-describedby={hintId}
-            onChange={(event) => { const value = event.target.value; if (/[\s,;]$/.test(value) && value.trim()) take(value); else setDraft(value); }}
-            onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); take(); } }}
-            onPaste={(event) => { const text = event.clipboardData?.getData('text') || ''; if (/[\s,;]/.test(text.trim())) { event.preventDefault(); take(`${draft} ${text}`); } }}
-            onBlur={() => take()} />
-        </label>
-        <p id={hintId} className="studio-hint">Paste a list or type one at a time. Up to 50 people.</p>
-        {checked.length > 0 && <ul className="people-invite-list" aria-label="People to invite">{checked.map((entry) => <li key={entry.key} className={entry.problem ? 'is-invalid' : ''}>
-          <span className="people-invite-email"><strong>{entry.email}</strong>{entry.problem && <small>{entry.problem}</small>}</span>
-          {!entry.problem && <input aria-label={`Name for ${entry.email} (optional)`} placeholder={nameFromEmail(entry.email) || 'Name'} value={entry.name} maxLength={120} onChange={(event) => setEntries((current) => current.map((row) => (row.key === entry.key ? { ...row, name: event.target.value } : row)))} />}
-          <button type="button" className="studio-icon-button" aria-label={`Remove ${entry.email}`} onClick={() => setEntries((current) => current.filter((row) => row.key !== entry.key))}><X size={15} aria-hidden="true" /></button>
-        </li>)}</ul>}
+        <div className="people-invite-recipients">
+          <label htmlFor={pasteId}>Work emails</label>
+          <div className="people-invite-input">
+            {checked.length > 0 && <ul className="people-invite-list" ref={recipientsRef} aria-label="People to invite">{checked.map((entry) => <li key={entry.key} className={entry.problem ? 'is-invalid' : ''}>
+              <span className="people-invite-email"><strong>{entry.email}</strong>{entry.problem && <small>{entry.problem}</small>}</span>
+              <button type="button" className="studio-icon-button" aria-label={`Remove ${entry.email}`} disabled={sending} onClick={() => remove(entry)}><X size={15} aria-hidden="true" /></button>
+            </li>)}</ul>}
+            <textarea id={pasteId} ref={pasteRef} className="people-invite-paste" rows={1} value={draft} disabled={sending}
+              placeholder={checked.length ? 'Add another email' : 'pat@company.com, sam@company.com'} aria-describedby={hintId}
+              onChange={(event) => { const value = event.target.value; if (/[\s,;]$/.test(value) && value.trim()) take(value); else setDraft(value); }}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); take(); } }}
+              onPaste={(event) => { const text = event.clipboardData?.getData('text') || ''; if (/[\s,;]/.test(text.trim())) { event.preventDefault(); take(`${draft} ${text}`); } }}
+              onBlur={() => { if (draft) take(); }} />
+          </div>
+          <p id={hintId} className="studio-hint">Paste a list or type one at a time. Up to 50 people.</p>
+          {overLimit && <p role="alert" className="studio-error">Only the first 50 addresses were added. Invite the rest in another batch.</p>}
+          {checked.some((entry) => !entry.problem) && <details className="people-invite-names">
+            <summary>Set recipient names (optional)</summary>
+            <div>{checked.filter((entry) => !entry.problem).map((entry) => <label key={entry.key} className="studio-field">
+              <span>{entry.email}</span>
+              <input aria-label={`Name for ${entry.email} (optional)`} placeholder={nameFromEmail(entry.email) || 'Name'} value={entry.name} disabled={sending} maxLength={120}
+                onChange={(event) => setEntries((current) => current.map((row) => row.key === entry.key ? { ...row, name: event.target.value } : row))} />
+            </label>)}</div>
+          </details>}
+        </div>
         <fieldset className="people-roles">
           <legend>Role</legend>
           <div className="people-role-cards" role="radiogroup" aria-label="Role">{roles.map((entry) => <label key={entry.id} className={`people-role-card role-${entry.base}${role === entry.id ? ' checked' : ''}`}>
@@ -161,7 +192,7 @@ export function InviteDialog({ team, viewer = {}, api, action, preset = {}, stud
       </div>
       <footer className="studio-dialog-foot">
         <button type="button" className="studio-quiet" disabled={sending} onClick={onClose}>Cancel</button>
-        <button type="submit" className="studio-primary" {...writeProps(viewer, sending)}>{sending ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <UserPlus size={16} aria-hidden="true" />}{sending ? 'Inviting…' : ready.length ? `Invite ${plural(ready.length, 'person', 'people')}` : 'Invite people'}</button>
+        <button type="submit" className="studio-primary" {...writeProps(viewer, sending)}>{sending ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <UserPlus size={16} aria-hidden="true" />}{sending ? 'Inviting…' : ready ? `Invite ${plural(ready, 'person', 'people')}` : 'Invite people'}</button>
       </footer>
     </form>
   </Dialog>;

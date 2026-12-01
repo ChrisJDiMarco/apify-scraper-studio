@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Archive, ArrowLeft, ChevronRight, FileText, History, Image, ImagePlus, LoaderCircle, Pencil, Plus, Save, Trash2, Video } from 'lucide-react';
+import IMAGE_FORMAT_SIZES from '../../shared/image-format-sizes.json';
 import KIT, { customChannelList, isCustomChannel } from '../../shared/channel-table.js';
 import { EmptyBlock, SaveBar } from './studio-kit.jsx';
 import { can, formatDay, plural, useViewer, writeProps } from './viewer.js';
@@ -192,7 +193,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   const prompts = list(data.prompts);
   const savedTypes = list(data.assetTypes);
   const formats = data.formats || prompts.map(detail => ({ id: detail.prompt.id, kind: 'text', name: detail.prompt.name, promptId: detail.prompt.id }));
-  const types = [...formats, ...savedTypes.filter(type => !type.archived).map(type => ({ ...type, kind: 'text', customType: true }))];
+  const types = [...formats, ...savedTypes.filter(type => !type.archived).map(type => ({ ...type, kind: type.kind || 'text', customType: true }))];
   const current = types.find(type => type.id === selected) || types[0];
   const detail = prompts.find(row => row.prompt.id === current?.promptId);
   const mayManageTypes = can(viewer, 'saveChannelAssetType') && typeof api.saveChannelAssetType === 'function';
@@ -250,7 +251,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   return <div className="channel-prompts" data-spot="channel.asset-types">
     <header className="channel-types-head">
       <div><h2>Asset types</h2><p>Choose a format to see its output and instructions. These formats appear in Make channel assets.</p></div>
-      {mayManageTypes && !editing && <button type="button" className="simple-primary" {...writeProps(viewer)} onClick={() => setEditing({})}><Plus size={16} aria-hidden="true" />Add asset type</button>}
+      {mayManageTypes && !editing && <button type="button" className="simple-primary" {...writeProps(viewer)} onClick={() => setEditing({})}><Plus size={16} aria-hidden="true" />Add format</button>}
     </header>
     <SaveBar changes={changes} saving={saving} saveLabel={changes && changedPrompts.length > 1 ? 'Save instructions' : 'Save instruction'} onSave={saveAll} onDiscard={() => { setDrafts({}); setNote(''); setProblem(''); }} />
     {changes > 0 && <label className="studio-field channel-history-note"><span>Note for the history</span><input value={note} maxLength={200} disabled={saving} placeholder="What changed, and why" onChange={(event) => setNote(event.target.value)} /></label>}
@@ -260,15 +261,19 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
         <div>
           {types.length > 0 && <ul className="channel-type-list" aria-label="Available asset types">{types.map(type => {
             const Icon = TYPE_ICONS[type.kind] || FileText;
-            return <li key={type.id}><button type="button" aria-pressed={current?.id === type.id} aria-controls={detailId} onClick={() => inspect(type)}><span className="channel-type-icon"><Icon size={18} aria-hidden="true" /></span><span><strong>{type.name}</strong><small>{type.customType ? 'Custom · Written' : TYPE_LABELS[type.kind]}</small></span><ChevronRight size={15} aria-hidden="true" /></button></li>;
+            return <li key={type.id}><button type="button" aria-pressed={current?.id === type.id} aria-controls={detailId} onClick={() => inspect(type)}><span className="channel-type-icon"><Icon size={18} aria-hidden="true" /></span><span><strong>{type.name}</strong><small>{type.customType ? `Custom · ${TYPE_LABELS[type.kind]}` : TYPE_LABELS[type.kind]}</small></span><ChevronRight size={15} aria-hidden="true" /></button></li>;
           })}</ul>}
           {mayManageTypes && archived.length > 0 && <details className="channel-history channel-type-archive"><summary><Archive size={14} aria-hidden="true" />{plural(archived.length, 'archived type')}</summary><ul>{archived.map(type => <li key={type.id}><span>{type.name}</span><button type="button" className="simple-link" {...writeProps(viewer, archiving)} onClick={() => setArchived(type, false)}>Restore</button></li>)}</ul></details>}
         </div>
         {!current ? <EmptyBlock title="No asset types yet">Add a format to use it when making channel assets.</EmptyBlock> :
           <section ref={inspection} id={detailId} tabIndex={-1} className="channel-type-detail" aria-label={current.name}>
-            <header><div><p>{current.customType ? 'Custom written format' : `${TYPE_LABELS[current.kind] || 'Asset'} format`}</p><h3>{current.name}</h3></div>{current.customType && mayManageTypes && <div className="channel-actions"><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => setEditing(current)}><Pencil size={14} aria-hidden="true" />Edit type</button><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => setArchived(current, true)}><Archive size={14} aria-hidden="true" />Archive</button></div>}</header>
+            <header><div><p>{current.customType ? `Custom ${TYPE_LABELS[current.kind].toLowerCase()} format` : `${TYPE_LABELS[current.kind] || 'Asset'} format`}</p><h3>{current.name}</h3></div>{current.customType && mayManageTypes && <div className="channel-actions"><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => setEditing(current)}><Pencil size={14} aria-hidden="true" />Edit format</button><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => setArchived(current, true)}><Archive size={14} aria-hidden="true" />Archive</button></div>}</header>
             {list(current.sections).length > 0 && <div className="channel-type-sections"><h4>Output sections</h4><ol>{current.sections.map((heading, index) => <li key={index}>{heading}</li>)}</ol></div>}
-            {current.customType ? <div className="channel-type-sections"><h4>Writing instructions</h4><p className="channel-type-instruction">{current.instruction}</p></div> :
+            {current.customType ? <div className="channel-type-sections">
+              {current.kind === 'image' && <p>{IMAGE_FORMAT_SIZES[current.size]} · Uses this channel’s image examples</p>}
+              <h4>{current.kind === 'image' ? 'Visual guidance' : 'Writing instructions'}</h4>
+              <p className="channel-type-instruction">{current.instruction}</p>
+            </div> :
               detail ? <InstructionCard key={`${detail.prompt.id}:${detail.version}`} detail={detail} viewer={viewer} readOnly={readOnlyAll || !mayEditInstructions} owner={data.custom ? ownerOf(detail) : null} onOpenChannel={onOpenChannel} draftOf={(blockId) => drafts[detail.prompt.id]?.[blockId]} onDraft={(blockId, text) => setDrafts((current) => ({ ...current, [detail.prompt.id]: { ...(current[detail.prompt.id] || {}), [blockId]: text } }))} saving={saving} onRestore={(version) => restore(detail, version)} /> :
                 <div className="channel-type-sections"><h4>Generation guidance</h4><p>{current.kind === 'image' ? 'Image generation uses the studio’s visual prompts and this channel’s image examples.' : 'Short video uses the studio’s video prompts. Select it when making channel assets to include it in a set.'}</p>{can(viewer, 'listPrompts') && <a className="simple-link" href="#/studio/prompts">Open Prompt Library <ChevronRight size={13} aria-hidden="true" /></a>}</div>}
           </section>}
@@ -276,31 +281,78 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   </div>;
 }
 
+const FORMAT_STARTERS = {
+  text: [
+    { name: 'Carousel brief', sections: 'Opening hook\nSlide outline\nCall to action', instruction: 'Build a short carousel from one well-supported idea. Give each slide a clear point and close with a practical call to action.' },
+    { name: 'Social caption', sections: 'Caption\nCall to action', instruction: 'Open with a specific takeaway. Write a concise caption in the channel’s voice and end with one clear next step.' },
+  ],
+  image: [
+    { name: 'Blog hero image', size: '1536x1024', instruction: 'Illustrate the report’s main idea with one strong focal point and generous negative space. Keep it legible as a thumbnail. Avoid on-image text.' },
+  ],
+};
+const DEFAULT_IMAGE_SIZE = '1536x1024';
+
 function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
+  const initialKind = assetType.id ? assetType.kind || 'text' : '';
+  const [kind, setKind] = useState(initialKind);
+  const [starter, setStarter] = useState('');
   const [name, setName] = useState(assetType.name || '');
   const [sections, setSections] = useState(list(assetType.sections).join('\n'));
+  const [size, setSize] = useState(assetType.size || DEFAULT_IMAGE_SIZE);
   const [instruction, setInstruction] = useState(assetType.instruction || '');
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState('');
-  const title = assetType.id ? 'Edit asset type' : 'New asset type';
-  useChannelDraft(name !== (assetType.name || '') || sections !== list(assetType.sections).join('\n') || instruction !== (assetType.instruction || ''));
+  const groupId = useId();
+  const isImage = kind === 'image';
+  const title = assetType.id ? 'Edit format' : 'Add format';
+  useChannelDraft(name !== (assetType.name || '') || sections !== list(assetType.sections).join('\n') ||
+    size !== (assetType.size || DEFAULT_IMAGE_SIZE) || instruction !== (assetType.instruction || ''));
+  function chooseStarter(value) {
+    setStarter(value);
+    const preset = FORMAT_STARTERS[kind].find(row => row.name === value);
+    if (!preset) return;
+    setName(preset.name);
+    setSections(preset.sections || '');
+    setSize(preset.size || DEFAULT_IMAGE_SIZE);
+    setInstruction(preset.instruction);
+  }
   async function save(event) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || !kind) return;
     setPending(true); setProblem('');
     try {
-      const result = await api.saveChannelAssetType({ channelId, assetTypeId: assetType.id, revision: assetType.revision, name, sections: sections.split('\n').map(value => value.trim()).filter(Boolean), instruction });
+      const output = isImage ? { size } : { sections: sections.split('\n').map(value => value.trim()).filter(Boolean) };
+      const result = await api.saveChannelAssetType({ channelId, assetTypeId: assetType.id, revision: assetType.revision, kind, name, ...output, instruction });
       onSaved(result.assetType);
-    } catch (failure) { setProblem(failure?.message || 'This asset type couldn’t be saved. Try again.'); }
+    } catch (failure) { setProblem(failure?.message || 'This format couldn’t be saved. Try again.'); }
     finally { setPending(false); }
   }
   return <form className="channel-type-detail channel-type-form" aria-label={title} onSubmit={save}>
-    <header><div><p>Custom written format</p><h3>{title}</h3></div></header>
-    <label className="studio-field"><span>Asset type name</span><input autoFocus required maxLength={80} disabled={pending} value={name} placeholder="e.g. LinkedIn carousel brief" onChange={event => setName(event.target.value)} /></label>
-    <label className="studio-field"><span>Output sections</span><textarea required rows={4} disabled={pending} value={sections} placeholder={'Opening hook\nSlide outline\nCall to action'} onChange={event => setSections(event.target.value)} /><small>One heading per line, in the order they should appear. Use up to 12.</small></label>
-    <label className="studio-field"><span>Writing instructions</span><textarea required rows={5} maxLength={8000} disabled={pending} value={instruction} placeholder="Describe what to write, the intended audience, and any length or style requirements." onChange={event => setInstruction(event.target.value)} /><small>Used alongside brand and channel knowledge when a draft is generated.</small></label>
+    <header><div>{assetType.id && <p>{TYPE_LABELS[kind]}</p>}<h3>{title}</h3></div></header>
+    {!assetType.id && <fieldset className="channel-format-kinds">
+      <legend>Output type</legend>
+      {['text', 'image'].map(value => <label key={value}>
+        <input type="radio" name={groupId} value={value} checked={kind === value} disabled={pending}
+          onChange={() => { setKind(value); setStarter(''); }} />{TYPE_LABELS[value]}
+      </label>)}
+    </fieldset>}
+    {kind && <>
+      {!assetType.id && <label className="studio-field"><span>Starter</span><select value={starter} disabled={pending} onChange={event => chooseStarter(event.target.value)}>
+        <option value="" disabled>Choose a starter (optional)</option>{FORMAT_STARTERS[kind].map(row => <option key={row.name}>{row.name}</option>)}
+      </select></label>}
+      <label className="studio-field"><span>Format name</span><input required maxLength={80} disabled={pending} value={name}
+        placeholder={isImage ? 'e.g. Blog hero image' : 'e.g. Carousel brief'} onChange={event => setName(event.target.value)} /></label>
+      {isImage ? <label className="studio-field"><span>Image shape</span><select value={size} disabled={pending} onChange={event => setSize(event.target.value)}>
+        {Object.entries(IMAGE_FORMAT_SIZES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label> : <label className="studio-field"><span>Output sections</span><textarea required rows={4} disabled={pending} value={sections}
+        placeholder={'Opening hook\nSlide outline\nCall to action'} onChange={event => setSections(event.target.value)} /><small>Enter one heading per line. Use up to 12.</small></label>}
+      <label className="studio-field"><span>{isImage ? 'Visual guidance' : 'Writing instructions'}</span><textarea required rows={5} maxLength={8000} disabled={pending} value={instruction}
+        placeholder={isImage ? 'Describe the image’s purpose, subject and composition.' : 'Describe what to write, the audience and any length or style requirements.'}
+        onChange={event => setInstruction(event.target.value)} /><small>{isImage ? 'Used alongside brand guidance and image examples saved on this channel.' : 'Used alongside brand and channel knowledge when a draft is generated.'}</small></label>
+    </>}
     {problem && <p className="studio-error" role="alert">{problem}</p>}
-    <div className="channel-actions"><button type="button" className="studio-quiet" disabled={pending} onClick={onCancel}>Cancel</button><button type="submit" className="simple-primary" disabled={pending}>{pending ? 'Saving…' : 'Save asset type'}</button></div>
+    <div className="channel-actions"><button type="button" className="studio-quiet" disabled={pending} onClick={onCancel}>Cancel</button>
+      <button type="submit" className="simple-primary" disabled={pending || !kind}>{pending ? 'Saving…' : 'Save format'}</button></div>
   </form>;
 }
 

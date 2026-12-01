@@ -137,7 +137,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
       postsCount++;
       checks.forEach((matches, index) => { if (matches.test(content)) brandCounts[index]++; });
     }
-    return { start, end, ...dates, postsCount, brandCounts };
+    return { start, end, ...dates, scannedPosts: seen.size, postsCount, brandCounts };
   }
   const previous = previousTrackingWindow({ start, span });
   const terms = config.terms.map((term) => matcher([term]));
@@ -165,9 +165,11 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
   const previousTopicCounts = terms.map(() => 0);
   const observedDays = perPlatform(() => new Set());
   let postsCount = 0;
+  let scannedPosts = 0;
   for (const post of distinct.values()) {
     const date = post.publishedAt.slice(0, 10);
     observedDays[post.platform].add(date);
+    if (date >= start) scannedPosts++;
     const content = lower(post.text);
     if (!topic.test(content)) continue;
     const matchedTopics = terms.flatMap((matches, index) => matches.test(content) ? [index] : []);
@@ -200,7 +202,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
   const observed = PLATFORMS.filter((network) => observedDays[network].size > 0);
   const comparison = observed.length && observed.every((network) => observedDays[network].size === 2 * (span + 1))
     ? { ...previous, platforms: observed, brandCounts: previousBrandCounts, topicCounts: previousTopicCounts } : null;
-  return { start, end, ...dates, postsCount, brandCounts, platformCounts, brandPlatformCounts, topics, comparison,
+  return { start, end, ...dates, scannedPosts, postsCount, brandCounts, platformCounts, brandPlatformCounts, topics, comparison,
     series: [...byDay].map(([date, counts]) => ({ date, ...counts })),
     posts: matches.slice(offset, offset + 20).map(({ post, brands }) => ({ ...post, text: post.text.slice(0, 700), brands })), matches: matching, offset };
 }

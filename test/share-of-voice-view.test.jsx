@@ -36,6 +36,39 @@ it('drills into brand/platform and keyword evidence while retaining the aggregat
   expect(await within(evidence).findByText('3 matching posts')).toBeInTheDocument();
 });
 
+it('edits an alias from a zero row and reports when the stored-post recount finishes', async () => {
+  const program = { id: 'market', name: 'AI search' };
+  let settings = { ...voice.validateTracking({ enabled: true, terms: ['AI search'], brands: [{ name: 'Semrush' }, { name: 'Moz' }] }), revision: 'first' };
+  const posts = ['AI search with Semrush', 'AI search with ExampleBrand', 'Unrelated post'].map((text, index) => voice.normalizePost({
+    text, platform: 'reddit', externalId: String(index), publishedAt: '2026-11-25',
+  }));
+  let complete;
+  const waitForRecount = new Promise(resolve => { complete = resolve; });
+  const api = {
+    readShareOfVoice: vi.fn(async query => {
+      if (settings.revision === 'second') await waitForRecount;
+      return { settings, ...voice.trackingSummary(settings, posts, query), coverage: { platforms: ['reddit'] } };
+    }),
+    saveShareOfVoice: vi.fn(async ({ config }) => {
+      settings = { ...voice.validateTracking(config), revision: 'second' };
+      return settings;
+    }),
+  };
+  render(<ShareOfVoice api={api} program={program} editable />);
+  const edit = await screen.findByRole('button', { name: 'Edit aliases for Moz' });
+  expect(screen.getByText('0 matches')).toBeInTheDocument();
+  fireEvent.click(edit);
+  const alias = screen.getByRole('textbox', { name: 'Aliases for Moz' });
+  expect(alias).toHaveFocus();
+  fireEvent.change(alias, { target: { value: 'ExampleBrand' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save tracking settings' }));
+  expect(await screen.findByText('Checking saved posts…')).toBeInTheDocument();
+  await act(async () => complete());
+  expect(await screen.findByText('Recount complete for the selected view.')).toBeInTheDocument();
+  expect(screen.getByText('Checked 3 saved posts on Reddit · 2 on-topic posts')).toBeInTheDocument();
+  expect(screen.queryByText('0 matches')).not.toBeInTheDocument();
+});
+
 it('opens a single program’s charts by default and opens its settings only for an editor with access', async () => {
   const program = { id: 'market', name: 'Semrush market' };
   const settings = { ...voice.validateTracking({ enabled: true, terms: ['AI search'], brands: [{ name: 'Semrush' }, { name: 'Ahrefs' }] }), revision: 'saved' };

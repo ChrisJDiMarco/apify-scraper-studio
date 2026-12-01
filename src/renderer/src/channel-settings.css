@@ -91,6 +91,12 @@
 .channel-type-form { display: grid; gap: 15px; max-width: 720px; padding: 20px 22px; }
 .channel-type-form > header { padding: 0; }
 .channel-type-form .studio-field small { font-weight: 400; color: var(--s-muted); }
+.channel-format-kinds { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; border: 0; }
+.channel-format-kinds legend { margin-bottom: 6px; font-size: 13px; font-weight: 650; }
+.channel-format-kinds label { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 7px 12px; border: 1px solid var(--s-line-strong); border-radius: 9px; cursor: pointer; }
+.channel-format-kinds label:has(:checked) { border-color: var(--s-accent); background: var(--s-soft); }
+.channel-format-kinds input { accent-color: var(--s-ink); }
+
 @media (max-width: 680px) {
   .channel-types-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .channel-type-detail > header, .channel-type-sections, .channel-type-form { padding: 15px; }

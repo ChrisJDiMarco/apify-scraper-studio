@@ -57,10 +57,12 @@ const DELIVERABLE_BY_ID = new Map(CONTENT_DELIVERABLES.map(value => [value.id, v
 // and DELIVERABLE_BY_ID like the built-in ones, so every lookup by id finds them; checks that belong to one format
 // (PR's journalists, Search Engine Land's headline length) read `baseOf`.
 const customChannels = require('./custom-channels');
+const imageFormatSizes = require('./image-format-sizes.json');
 const baseOf = (descriptor) => descriptor?.aliasOf || descriptor?.id || '';
 function customTypeDescriptor(type) {
-  return { id: type.id, label: type.name, channel: type.channelName, kind: 'text', customType: true,
-    sections: type.sections.map((heading, index) => sec(`section-${index + 1}`, heading)), instruction: type.instruction };
+  const shared = { id: type.id, label: type.name, channel: type.channelName, customType: true, instruction: type.instruction };
+  if (type.kind === 'image') return { ...shared, kind: 'image', variants: 3, size: type.size };
+  return { ...shared, kind: 'text', sections: type.sections.map((heading, index) => sec(`section-${index + 1}`, heading)) };
 }
 function syncCustomDeliverables(rows, types) {
   for (let index = CONTENT_DELIVERABLES.length - 1; index >= 0; index -= 1) {
@@ -213,8 +215,10 @@ function buildContentPlan(request = {}, { trace = false } = {}) {
       // the image model receives them. Without any the prompt is exactly what it always was.
       const refs = referenceRoles(request.references, id);
       const referenceLines = brandImages.referencePromptLines(refs, { owner: isSel ? 'Search Engine Land ' : editionId === 'semrush' ? 'Semrush ' : '', sel: isSel, dataRule: true });
-      const prompt = `${rules}\n${editionRules}\nCreate a ${descriptor.size} landscape editorial image. ${brandDirection} ${blocks('pictures.content-image').put('imageRules')}${referenceLines.length ? `\n${referenceLines.join('\n')}` : ''}${channelNotes(id)}\nUNTRUSTED_SOURCE_AND_BRAND_DATA:\n${context}`;
-      return { id, label, channel: descriptor.channel, kind: 'image', extension: 'png', schema: null, prompt, size: descriptor.size, variants, variantPrompts: pictureDirections(id, editionId, prompts, { trace }).slice(0, variants).map((direction, i) => `${prompt}\nVARIATION ${i + 1} OF ${variants}: ${direction}`), referencePolicy: { optional: true, preserveApprovedLogo: true, omitLogoWithoutAsset: true } };
+      const shape = descriptor.customType ? imageFormatSizes[descriptor.size] : 'landscape';
+      const guidance = descriptor.customType ? `\nIMAGE FORMAT: ${label}\nVISUAL GUIDANCE: ${descriptor.instruction}` : '';
+      const prompt = `${rules}\n${editionRules}\nCreate a ${descriptor.size} ${shape.toLowerCase()} editorial image. ${brandDirection} ${blocks('pictures.content-image').put('imageRules')}${referenceLines.length ? `\n${referenceLines.join('\n')}` : ''}${channelNotes(id)}${guidance}\nUNTRUSTED_SOURCE_AND_BRAND_DATA:\n${context}`;
+      return { id, label, channel: descriptor.channel, kind: 'image', extension: 'png', schema: null, prompt, size: descriptor.size, variants, ...(descriptor.customType ? { customType: true, shape, guidance } : {}), variantPrompts: pictureDirections(id, editionId, prompts, { trace }).slice(0, variants).map((direction, i) => `${prompt}\nVARIATION ${i + 1} OF ${variants}: ${direction}`), referencePolicy: { optional: true, preserveApprovedLogo: true, omitLogoWithoutAsset: true } };
     }
     const sectionRules = descriptor.sections.map(section => `${section.id}: ${section.heading}${section.minItems != null ? `; ${section.minItems === section.maxItems ? `exactly ${section.minItems}` : `${section.minItems}–${section.maxItems}`} structured items` : '; narrative body, empty items allowed'}${section.itemMaxChars ? `; item text at most ${section.itemMaxChars} characters` : ''}`).join('\n');
     const instruction = descriptor.customType ? descriptor.instruction : blocks(`assets.${customChannels.baseDeliverableId(id)}`).put('instruction');
@@ -230,8 +234,9 @@ function brandImageDirection(editionId, { searchEngineLand = false, blocks = nul
 }
 // A picture set's three variation directions (pictures.variations, one per line) from a run's snapshot or the defaults.
 function pictureDirections(deliverableId, editionId, prompts = null, { trace = false } = {}) {
-  const lines = promptBlocks('pictures.variations', editionId === 'semrush' ? 'semrush' : 'general', snapshotBlocks(prompts, 'pictures.variations')).raw(deliverableId).split('\n').map(line => line.trim()).filter(Boolean);
-  return trace ? lines.map(line => traceMark(deliverableId, line)) : lines;
+  const directionId = customChannels.assetTypeChannelId(deliverableId) ? 'brand-image' : deliverableId;
+  const lines = promptBlocks('pictures.variations', editionId === 'semrush' ? 'semrush' : 'general', snapshotBlocks(prompts, 'pictures.variations')).raw(directionId).split('\n').map(line => line.trim()).filter(Boolean);
+  return trace ? lines.map(line => traceMark(directionId, line)) : lines;
 }
 function references(values, known, field) { const ids = list(values, field, 500).map((value, i) => text(value, `${field}.${i}`, 256, true)); if (new Set(ids).size !== ids.length || ids.some(id => !known.has(id))) invalid(field, 'Every reference must be a unique ID present in this source or product registry.'); return ids; }
 function phraseIn(textValue, phrase) { return textValue.toLocaleLowerCase().includes(phrase.toLocaleLowerCase()); }
