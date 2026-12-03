@@ -10,7 +10,7 @@ import { DecidedBy, MOMENTUM_COPY, MomentumBadge, WhyItMatters, decisionOf } fro
 import { TrendYesButton, channelLabel, fitsFor, routingChannels } from './trend-decision-sheet.jsx';
 import { WeeklyBriefing } from './weekly-briefing.jsx';
 import { ChannelPrograms, ProgramsPage } from './programs-page.jsx';
-import { TrendPage, tabOfDoc } from './trend-page.jsx';
+import { TrendPage, editorialStatus, tabOfDoc } from './trend-page.jsx';
 import { ProgramPage, programTab } from './program-page.jsx';
 import { rememberThumb, thumbSnapshot } from './thumb-cache.js';
 import { cardForTheme, stageOf } from './trend-stage.js';
@@ -354,7 +354,13 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
     if (next.id === 'unarchive') return archiveTrend(card, false);
     return undefined;
   }
-  const trendPage = trendCard ? <TrendPage onAddToBriefing={list(trendCard.reportAssets).length ? onAddToBriefing : undefined} onOpenPrior={(prior) => openTrend(prior, prior.assetId ? 'report' : 'overview')} card={trendCard} runs={trendRuns} stage={stageOf(trendCard, { can })} tab={trendTab} busy={busy} viewer={viewer} api={api}
+  const earlierCoverage = list(trendCard?.editorial?.prior).map((prior) => {
+    const card = board.cards.find((row) => row.runId === prior.runId && row.themeId === prior.themeId && row.programId === trendCard.programId);
+    const asset = list(card?.reportAssets).find((report) => report.id === prior.assetId);
+    const destination = card && (!prior.assetId || asset) ? { card, tab: asset ? tabOfDoc(asset) : 'overview' } : null;
+    return { prior, destination };
+  });
+  const trendPage = trendCard ? <TrendPage onAddToBriefing={list(trendCard.reportAssets).length ? onAddToBriefing : undefined} earlierCoverage={earlierCoverage} onOpenPrior={({ card, tab }) => openTrend(card, tab)} card={trendCard} runs={trendRuns} stage={stageOf(trendCard, { can })} tab={trendTab} busy={busy} viewer={viewer} api={api} postsApi={postsApi}
     onTab={(next) => withViewTransition(() => setTrendOpen((current) => (current ? { ...current, tab: next } : current)))}
     onRun={(runId) => setTrendOpen((current) => (current ? { ...current, runId, tab: 'overview' } : current))}
     onBack={() => withViewTransition(() => setTrendOpen(null))}
@@ -553,7 +559,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
 
     {layout === 'list' && ready.length > 0 && <section className="simple-section" aria-labelledby="simple-done" data-spot="trends.ready">
       <h2 id="simple-done">Ready <span className="simple-pill">{ready.length}</span></h2>
-      <div className="simple-report-cards">{cut('ready', ready, 9).map((card) => { const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report') || card.reportAssets?.[0]; const trend = trendOf(card); return <div className="simple-report-card" key={card.key}><button type="button" data-spot="trends.ready-card" data-spot-item={card.name} disabled={!report} onClick={() => report && onOpenReport(report.id)}><span className="simple-doc-icon done"><Check size={18} aria-hidden="true" /></span><strong>{card.name}</strong><small>{[showProgram ? card.programName : '', MOMENTUM_COPY[trend?.momentum]?.label, card.reportAssets?.length === 2 ? 'Trends report + editorial toolkit' : plural(card.reportAssets?.length || 0, 'report')].filter(Boolean).join(' · ')}</small>{mondayChip(card, false)}<span className="simple-read">Read<ArrowRight size={14} aria-hidden="true" /></span></button>
+      <div className="simple-report-cards">{cut('ready', ready, 9).map((card) => { const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report') || card.reportAssets?.[0]; const trend = trendOf(card); return <div className="simple-report-card" key={card.key}><button type="button" data-spot="trends.ready-card" data-spot-item={card.name} disabled={!report} onClick={() => report && onOpenReport(report.id)}><span className="simple-doc-icon done"><Check size={18} aria-hidden="true" /></span><strong>{card.name}</strong><small>{[showProgram ? card.programName : '', editorialStatus(card) || MOMENTUM_COPY[trend?.momentum]?.label, card.reportAssets?.length === 2 ? 'Trends report + editorial toolkit' : plural(card.reportAssets?.length || 0, 'report')].filter(Boolean).join(' · ')}</small>{mondayChip(card, false)}<span className="simple-read">Read<ArrowRight size={14} aria-hidden="true" /></span></button>
         {canArchive && <button type="button" className="trend-file" aria-label={`Archive ${card.name}`} title="Archive: done with this trend" {...writeProps(viewer, busy)} onClick={() => move(card, 'archived')}><Archive size={15} aria-hidden="true" /></button>}</div>; })}</div>
       {more('ready', ready, 9)}
     </section>}

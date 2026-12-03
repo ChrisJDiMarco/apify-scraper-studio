@@ -228,28 +228,44 @@ describe('ChannelTrends: answers', () => {
     expect(card('AI Overviews')).toBeInTheDocument();
   });
 
-  it('asks for the link only when it’s live, refuses things that aren’t links, and adds https to bare domains', async () => {
+  it('adds a published link to a trend in use and accepts bare domains', async () => {
     const services = api();
     render(<ChannelTrends api={services} view={view([trend({ adoption: { status: 'using', link: '', note: '', at: now, byName: 'Alex Smith', byMe: true }, isNew: false })])} viewer={viewer()} />);
     expect(within(card('AI Overviews')).getByText('Using')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Using this trend for Semrush Blog?' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Add the link when it’s live/ }));
-    const field = screen.getByLabelText('Where did you use it?');
+    fireEvent.click(screen.getByRole('button', { name: 'Add published link' }));
+    const field = screen.getByLabelText('Published link');
     expect(field).toHaveFocus();
-    expect(field).toHaveAttribute('placeholder', 'semrush.com/blog/…');
-    expect(screen.getByText('Paste the post, page or email link. You can add it later.')).toBeInTheDocument();
+    expect(field).toHaveAttribute('placeholder', 'https://semrush.com/blog/…');
     fireEvent.change(field, { target: { value: 'our blog post' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
     expect(screen.getByRole('alert')).toHaveTextContent('That doesn’t look like a web link.');
     expect(services.setTrendAdoption).not.toHaveBeenCalled();
     fireEvent.change(field, { target: { value: 'semrush.com/blog/ai-overviews' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(services.setTrendAdoption).toHaveBeenCalledWith({ themeId: 'theme-1', status: 'using', link: 'https://semrush.com/blog/ai-overviews', note: '' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(services.setTrendAdoption).toHaveBeenCalledWith({ themeId: 'theme-1', status: 'using', link: 'https://semrush.com/blog/ai-overviews' });
     const chip = await screen.findByRole('button', { name: /semrush\.com\/blog\/ai-overviews/ });
     await waitFor(() => expect(chip).toHaveFocus());
     fireEvent.click(chip);
     expect(services.openSourceUrl).toHaveBeenCalledWith('https://semrush.com/blog/ai-overviews');
+  });
+
+  it('keeps a first published link on screen through a failed save and uses the server’s saved link on retry', async () => {
+    const link = 'https://example.org/blog/ai';
+    const savedLink = `${link}/`;
+    const services = api({ setTrendAdoption: vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ adoption: { status: 'using', link: savedLink } }) });
+    render(<ChannelTrends api={services} view={view([trend()])} viewer={viewer()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add published link' }));
+    const field = screen.getByLabelText('Published link');
+    fireEvent.change(field, { target: { value: link } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
+    await screen.findByText('The link couldn’t be saved. Try again.');
+    expect(field).toHaveValue(link);
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(await screen.findByRole('button', { name: /example\.org\/blog\/ai/ })).toHaveAttribute('title', savedLink);
+    expect(services.setTrendAdoption).toHaveBeenLastCalledWith({ themeId: 'theme-1', status: 'using', link });
   });
 
   it('shows who answered when it was another owner of the channel', () => {

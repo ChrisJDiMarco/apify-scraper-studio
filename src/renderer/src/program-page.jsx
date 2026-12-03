@@ -157,7 +157,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
             : canRunNow && <button type="button" className="simple-primary" data-spot="program.run" title={dirty ? 'Save your changes first' : undefined} {...writeProps(viewer, busy || dirty || saving || Boolean(live))} onClick={() => onStartResearch(program)}><Radar size={15} aria-hidden="true" />Run now</button>}
         </div>
       </div>
-      {shown === 'share-of-voice' && <label className="voice-program-sections"><span className="sr-only">Program section</span><select value={shown} onChange={(event) => onTab?.(event.target.value)}>{tabs.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
+      <label className="program-sections"><span className="sr-only">Program section</span><select value={shown} aria-controls="program-panel" onChange={(event) => onTab?.(event.target.value)}>{tabs.map(([id, label]) => <option key={id} value={id}>{label}{id === 'runs' && rows.length > 0 ? ` (${number(rows.length)})` : ''}{error?.group === id ? ' – needs attention' : ''}</option>)}</select></label>
       <div className="simple-segment trend-page-tabs" role="tablist" aria-label="This program" onKeyDown={moveTab}>
         {tabs.map(([id, label]) => <button type="button" role="tab" key={id} id={`program-tab-${id}`} aria-selected={shown === id} tabIndex={shown === id ? 0 : -1} aria-controls="program-panel" onClick={() => onTab?.(id)}>{label}{id === 'runs' && rows.length > 0 && <span className="trend-tab-count">{number(rows.length)}</span>}{error?.group === id && <span className="pd-chip-dot" aria-label=", has a problem" />}</button>)}
       </div>

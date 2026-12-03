@@ -78,17 +78,18 @@ function useAnswers({ api, viewer, trends, onError }) {
     });
   }, [trends]);
   const of = (trend) => (Object.prototype.hasOwnProperty.call(local, trend.themeId) ? local[trend.themeId] : trend.adoption || null);
-  function save(trend, next) {
+  function save(trend, next, { saveFirst = false } = {}) {
+    if (!api?.setTrendAdoption) return Promise.resolve(false);
     const before = of(trend);
     // plannedFor goes only when the person set or cleared it; otherwise the server keeps the date it has.
     const planned = next && next.status === 'using' ? (next.plannedFor !== undefined ? next.plannedFor : before?.plannedFor || '') : '';
-    setLocal((current) => ({ ...current, [trend.themeId]: next ? { status: next.status, link: next.link || '', note: next.note || '', plannedFor: planned, at: new Date().toISOString(), byName: viewer.name || '', byMe: true } : null }));
-    if (!api?.setTrendAdoption) return Promise.resolve(false);
-    const payload = next ? { themeId: trend.themeId, status: next.status, link: next.link || '', note: next.note || '', ...(next.plannedFor !== undefined ? { plannedFor: next.plannedFor } : {}) } : { themeId: trend.themeId, status: 'clear' };
+    const showAnswer = (saved) => setLocal((current) => ({ ...current, [trend.themeId]: next ? saved || { status: next.status, link: next.link || '', note: next.note ?? before?.note ?? '', plannedFor: planned, at: new Date().toISOString(), byName: viewer.name || '', byMe: true } : null }));
+    if (!saveFirst) showAnswer();
+    const payload = next ? { themeId: trend.themeId, status: next.status, link: next.link || '', ...(next.note !== undefined ? { note: next.note } : {}), ...(next.plannedFor !== undefined ? { plannedFor: next.plannedFor } : {}) } : { themeId: trend.themeId, status: 'clear' };
     let request;
     try { request = Promise.resolve(api.setTrendAdoption(payload)); } catch (failure) { request = Promise.reject(failure); }
-    return request.then(() => true, (failure) => {
-      setLocal((current) => { const copy = { ...current }; if (sameAnswer(trend.adoption || null, before)) delete copy[trend.themeId]; else copy[trend.themeId] = before; return copy; });
+    return request.then((result) => { if (saveFirst) showAnswer(result?.adoption); return true; }, (failure) => {
+      if (!saveFirst) setLocal((current) => { const copy = { ...current }; if (sameAnswer(trend.adoption || null, before)) delete copy[trend.themeId]; else copy[trend.themeId] = before; return copy; });
       errorRef.current?.(failure?.message || 'That answer couldn’t be saved. Try again.');
       return false;
     });
@@ -169,25 +170,33 @@ function MakeSlot({ trend, run, channel, viewer, imagesReady, pending, described
   </div>;
 }
 
-function LinkField({ initial = '', viewer, describedBy, onSave, onCancel }) {
+function LinkField({ initial = '', using, viewer, describedBy, onSave, onCancel }) {
   const [value, setValue] = useState(initial || '');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const input = useRef(null);
   const id = useId();
   useEffect(() => { input.current?.focus(); }, []);
-  function save(event) {
+  async function save(event) {
     event.preventDefault();
+    if (saving || viewer.preview) return;
     const link = normalizeLink(value);
     if (!link) { setError('That doesn’t look like a web link.'); input.current?.focus(); return; }
-    onSave(link);
+    setSaving(true);
+    try {
+      const saved = await onSave(link);
+      if (saved === false) setError('The link couldn’t be saved. Try again.');
+    } catch {
+      setError('The link couldn’t be saved. Try again.');
+    } finally { setSaving(false); }
   }
   return <form className="channel-link-form" noValidate onSubmit={save}>
-    <label className="studio-field"><span>Where did you use it?</span>
-      <input ref={input} type="url" inputMode="url" autoComplete="url" placeholder="semrush.com/blog/…" value={value} aria-invalid={error ? 'true' : undefined} aria-describedby={[`${id}-hint`, error ? `${id}-error` : '', describedBy].filter(Boolean).join(' ')} onChange={(event) => { setValue(event.target.value); setError(''); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); } }} />
+    <label className="studio-field"><span>Published link</span>
+      <input ref={input} type="url" inputMode="url" autoComplete="url" placeholder="https://semrush.com/blog/…" value={value} readOnly={saving} aria-invalid={error ? 'true' : undefined} aria-describedby={[`${id}-hint`, error ? `${id}-error` : '', describedBy].filter(Boolean).join(' ')} onChange={(event) => { setValue(event.target.value); setError(''); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!saving) onCancel(); } }} />
     </label>
-    <p id={`${id}-hint`} className="studio-hint">Paste the post, page or email link. You can add it later.</p>
+    <p id={`${id}-hint`} className="studio-hint">Paste the post, page or email link.{!using && ' Saving also marks the trend as used.'}</p>
     {error && <p id={`${id}-error`} className="studio-error" role="alert">{error}</p>}
-    <div className="channel-link-actions"><button type="submit" className="studio-primary small" {...writeProps(viewer, !value.trim())}>Save</button><button type="button" className="studio-quiet small" onClick={onCancel}>Not now</button></div>
+    <div className="channel-link-actions"><button type="submit" className="studio-primary small" {...writeProps(viewer, saving || !value.trim())}>{saving ? 'Saving…' : 'Save link'}</button><button type="button" className="studio-quiet small" disabled={saving} onClick={onCancel}>Cancel</button></div>
   </form>;
 }
 
@@ -239,19 +248,24 @@ function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describ
   useEffect(() => { if (refocus) { after.current?.focus(); setRefocus(false); } }, [refocus, using]);
   useEffect(() => { if (editing) yes.current?.focus(); }, [editing]);
   const answeredBy = answer && answer.byMe === false && answer.byName ? <p className="channel-answered-by">Answered by {answer.byName}{answer.at ? ` · ${formatDay(answer.at)}` : ''}</p> : null;
+  const closeLink = () => { setLinkOpen(false); setRefocus(true); };
+  const addLink = <button ref={after} type="button" className="studio-link" data-spot="trends.link" aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => setLinkOpen(true)}><Link2 size={14} aria-hidden="true" />Add published link</button>;
+  if (linkOpen) return <div className="channel-answer"><LinkField initial={answer?.link} using={using} viewer={viewer} describedBy={describedBy} onSave={async (link) => {
+    const saved = await onAnswer({ status: 'using', link }, { saveFirst: true });
+    if (saved !== false) { setEditing(false); closeLink(); }
+    return saved;
+  }} onCancel={closeLink} /></div>;
   if (using && !editing) {
     return <div className="channel-answer is-using">
       <div className="channel-answer-line">
         <span className="studio-chip using"><Check size={13} aria-hidden="true" />Using</span>
-        {answer.link && !linkOpen && <button ref={after} type="button" className="channel-link-chip" aria-describedby={describedBy} title={answer.link} onClick={() => api?.openSourceUrl?.(answer.link)}><ExternalLink size={14} aria-hidden="true" /><span>{linkLabel(answer.link)}</span></button>}
-        {!answer.link && !linkOpen && <button ref={after} type="button" className="studio-link" data-spot="trends.link" aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => setLinkOpen(true)}><Link2 size={14} aria-hidden="true" />Add the link when it’s live</button>}
+        {answer.link ? <button ref={after} type="button" className="channel-link-chip" aria-describedby={describedBy} title={answer.link} onClick={() => api?.openSourceUrl?.(answer.link)}><ExternalLink size={14} aria-hidden="true" /><span>{linkLabel(answer.link)}</span></button> : addLink}
         <MoreMenu label={`More for “${trend.name}”`} describedBy={describedBy} disabled={preview} title={preview ? PREVIEW_TITLE : undefined} items={[
           answer.link && { label: 'Change link', icon: Link2, onSelect: () => setLinkOpen(true) },
           { label: 'Change my answer', icon: RotateCcw, onSelect: () => setEditing(true) },
         ]} />
       </div>
-      {linkOpen && <LinkField initial={answer.link} viewer={viewer} describedBy={describedBy} onSave={(link) => { onAnswer({ status: 'using', link, note: answer.note || '' }); setLinkOpen(false); setRefocus(true); }} onCancel={() => { setLinkOpen(false); setRefocus(true); }} />}
-      {!linkOpen && <PlannedFor value={answer.plannedFor || ''} viewer={viewer} describedBy={describedBy} onSave={(day) => onAnswer({ status: 'using', link: answer.link || '', note: answer.note || '', plannedFor: day })} />}
+      <PlannedFor value={answer.plannedFor || ''} viewer={viewer} describedBy={describedBy} onSave={(day) => onAnswer({ status: 'using', link: answer.link || '', note: answer.note || '', plannedFor: day })} />
       {answeredBy}
     </div>;
   }
@@ -261,6 +275,7 @@ function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describ
       <button ref={yes} type="button" className="channel-yes" aria-pressed={using} aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => { setEditing(false); setRefocus(true); if (!using) onAnswer({ status: 'using', link: answer?.link || '', note: answer?.note || '' }); }}><Check size={16} aria-hidden="true" />Yes, I’m using this trend</button>
       <button type="button" className="channel-no" aria-pressed={notUsing} aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => { setEditing(false); onAnswer(notUsing ? null : { status: 'not-using', link: '', note: answer?.note || '' }); }}>Not for us</button>
     </div>
+    {addLink}
     {editing && <button type="button" className="studio-link" onClick={() => { setEditing(false); setRefocus(true); }}>Keep my answer</button>}
     {answeredBy}
   </div>;
@@ -495,12 +510,15 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   }, [focusTarget]);
 
   const visibleOrder = () => [...(listRef.current?.querySelectorAll('[data-theme-card]') || [])].filter((node) => !node.closest('[hidden]')).map((node) => node.dataset.themeCard);
-  function answer(row, next) {
+  async function answer(row, next, options = {}) {
     const before = row.answer;
+    const request = answers.save(row.trend, next, options);
+    if (options.saveFirst && !(await request)) return false;
+    const message = !next ? 'Answer cleared.' : options.saveFirst ? 'Published link saved.' : next.status === 'using' ? 'Marked as used.' : 'Marked Not for us.';
     if (layout === 'board') {
-      answers.save(row.trend, next); setFocusTarget({ id: row.trend.themeId });
-      showToast(!next ? 'Answer cleared.' : next.status === 'using' ? 'Marked as used.' : 'Marked Not for us.', { actionLabel: 'Undo', onAction: () => { answers.save(row.trend, before); setFocusTarget({ id: row.trend.themeId }); } });
-      return;
+      if (!options.saveFirst || before?.status !== 'using') setFocusTarget({ id: row.trend.themeId });
+      showToast(message, { actionLabel: 'Undo', onAction: () => { answers.save(row.trend, before); setFocusTarget({ id: row.trend.themeId }); } });
+      return request;
     }
     const after = rowOf(row.trend, next);
     if (!filter) setFilter(shown); // keep the list where it is while cards move between filters
@@ -510,11 +528,10 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
       const order = visibleOrder(); const index = order.indexOf(row.trend.themeId);
       setFocusTarget({ id: order[index + 1] || order[index - 1] || '' });
     } else if (row.old !== after.old) setFocusTarget({ id: row.trend.themeId }); // it moved between Earlier and the list: follow it
-    answers.save(row.trend, next);
-    if (leaves) {
-      const text = !next ? 'Answer cleared.' : next.status === 'using' ? 'Marked as used.' : 'Marked Not for us.';
-      showToast(text, { actionLabel: 'Undo', onAction: () => { answers.save(row.trend, before); setFocusTarget({ id: row.trend.themeId }); } });
+    if (leaves || options.saveFirst) {
+      showToast(message, { actionLabel: 'Undo', onAction: () => { answers.save(row.trend, before); setFocusTarget({ id: row.trend.themeId }); } });
     }
+    return request;
   }
   function generate(trend) { if (mayMake) setMaking(trend); }
   async function again(trend) {
@@ -556,7 +573,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
 
   const card = (row) => <TrendCard key={row.trend.themeId} row={row} api={api} channel={channel} viewer={viewer} imagesReady={imagesReady} run={runOf(row.trend)} pending={pending[row.trend.themeId]}
     onRead={() => setReading(row.trend)} onGenerate={() => generate(row.trend)} onAgain={() => again(row.trend)} onOpenAssets={() => onOpenAssets?.(row.trend.themeId)}
-    onStop={() => stop(row.trend)} onFinish={() => finish(row.trend)} onAnswer={(next) => answer(row, next)} />;
+    onStop={() => stop(row.trend)} onFinish={() => finish(row.trend)} onAnswer={(next, options) => answer(row, next, options)} />;
   const showWelcome = !onboarding && !viewer.prefs?.welcomedAt && !preview && !welcomed;
   if (!view) return <ChannelLoading title="Trends" />;
   return <div className="studio-screen studio-page channel-page" data-spot="trends.channel">
@@ -833,7 +850,7 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
           <div><h2 id={hid} tabIndex={-1}>{group.title}</h2><p>{[plural(group.runs.length, 'set'), plural(group.files.length, 'file')].join(' · ')}</p></div>
           {group.trend && <button type="button" className="studio-quiet small" aria-describedby={hid} disabled={!group.trend.primaryReportId} onClick={() => setBrief(group.trend)}><FileText size={15} aria-hidden="true" />Read the brief</button>}
         </header>
-        {group.trend && <AnswerRow api={api} trend={group.trend} answer={answers.of(group.trend)} channel={channel} viewer={viewer} describedBy={hid} onAnswer={(next) => answers.save(group.trend, next)} />}
+        {group.trend && <AnswerRow api={api} trend={group.trend} answer={answers.of(group.trend)} channel={channel} viewer={viewer} describedBy={hid} onAnswer={(next, options) => answers.save(group.trend, next, options)} />}
         <div className="channel-sets">{group.runs.map((run) => <ChannelSet key={run.id} api={api} onNotice={(text) => showToast(text)} run={run} assets={assets.filter((asset) => asset.runId === run.id)} web={web} cache={images} saving={saving === run.id || busy} onCard={can(viewer, 'retryStudioRun') && group.trend?.latestRun?.id === run.id} maySave={can(viewer, 'saveAssetKitFolder')} onSave={() => save(run)} onOpenFile={(asset) => setReading({ asset, run })} onOpenPicture={(asset, pictures) => setPicture({ asset, pictures, run })} />)}</div>
       </section>;
     })}

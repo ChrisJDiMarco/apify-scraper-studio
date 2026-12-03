@@ -12,6 +12,6 @@
 .program-admin-request textarea { display: block; width: 100%; resize: vertical; margin-top: 8px; }
 @media (max-width: 600px) { .program-readonly-note { align-items: flex-start; flex-direction: column; gap: 12px; } .channel-programs .hp-head { flex-direction: column; align-items: flex-start; gap: 16px; } }
 .program-influencers { display: grid; gap: 10px; }
-.program-influencers :is(h2, h3, p) { margin: 0; }
+.program-influencers :is(h2, h3, h4, p) { margin: 0; }
 .program-influencer-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .program-influencer-list li { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-card); overflow-wrap: anywhere; }

@@ -3109,12 +3109,17 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return { items: result.items || [], rawItems: result.rawItems || [] };
     },
     readStudioRun({ runId }) { return publicRun(runRecord(runId)); },
-    readProgramInfluencers({ programId } = {}) {
+    readProgramInfluencers({ programId, runId } = {}) {
       const caps = callerCaps();
       if (callerRole() !== 'admin' && !caps.has('*') && !caps.has('readResearch')) throw refusal('outOfScope', {}, 403);
       const program = scopedProgram(programId);
-      const collected = state.researchRuns.filter((run) => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan')
+      let collected = state.researchRuns.filter((run) => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan')
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      if (runId !== undefined) {
+        const run = collected.find((entry) => entry.id === runId && ['succeeded', 'partial'].includes(entry.status));
+        if (!run) throw refusal('outOfScope', {}, 404);
+        collected = [run];
+      }
       const included = [];
       function* batches() {
         for (const run of collected) {
@@ -3395,6 +3400,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const themeId = String(payload?.themeId || '').slice(0, 200); const trendId = String(payload?.trendId || '').slice(0, 200); const name = String(payload?.name || '').slice(0, 300);
       if (!themeId && !trendId && !name.trim()) return [];
       const scope = callerPrograms(); const runs = trendRunList(scope); const byId = new Map(runs.map(run => [run.id, run]));
+      if (payload.followUp === true) {
+        const run = byId.get(payload.runId);
+        return run && themeId ? copy(trendPostsFor(run, themeId, { followUp: true }).slice(0, limit)) : [];
+      }
       let pairs = themeId ? runs.filter(run => trendModule().runThemes(run).some(theme => theme.id === themeId)).map(run => ({ run, themeId })) : [];
       if (!pairs.length) {
         let record = null; try { record = trendModule().findTrend(trendHistory(scope).history, { trendId: trendId || themeId, name }); } catch (_) { record = null; }
@@ -3632,7 +3641,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   // One run's posts per theme for readTrendPosts, cached by the run's version and its evidence file: [{ platform, author,
   // text (280 characters at most), url, publishedAt, engagement }], most engaged first, ten per theme.
   const trendPostCache = new Map();
-  function trendPostsFor(run, themeId) {
+  function trendPostsFor(run, themeId, { followUp = false } = {}) {
     const evidencePath = runPath(run.id, 'evidence.json'); const assignmentsPath = runPath(run.id, 'assignments.json');
     const key = `${trendRunVersion(run)}|${mtime(evidencePath)}`;
     let memo = trendPostCache.get(run.id);
@@ -3648,16 +3657,17 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         return { platform: String(item.platform || ''), author: String(item.authorName || item.author || '').slice(0, 120), text: clip(title && !body.startsWith(title) ? `${title} — ${body}` : body || title),
           url: /^https?:\/\//.test(item.url || '') ? item.url : '', publishedAt: String(item.publishedAt || ''), engagement: typeof item.engagement?.value === 'number' && Number.isFinite(item.engagement.value) ? Math.round(item.engagement.value * 100) / 100 : 0 };
       };
-      memo = { key, byTheme: new Map() };
+      const viewsFor = (ids) => [...new Set(ids)].map(itemId => rows.get(itemId)).filter(item => item && (item.text || item.title)).map(view)
+        .sort((a, b) => b.engagement - a.engagement || b.publishedAt.localeCompare(a.publishedAt)).slice(0, 10);
+      memo = { key, byTheme: new Map(), followUps: new Map() };
       for (const theme of trendModule().runThemes(run)) {
         const ids = tagged.get(theme.id)?.length ? tagged.get(theme.id) : Array.isArray(theme.evidenceIds) ? theme.evidenceIds : [];
-        const posts = [...new Set(ids)].map(itemId => rows.get(itemId)).filter(item => item && (item.text || item.title)).map(view)
-          .sort((a, b) => b.engagement - a.engagement || b.publishedAt.localeCompare(a.publishedAt));
-        memo.byTheme.set(theme.id, posts.slice(0, 10));
+        memo.byTheme.set(theme.id, viewsFor(ids));
+        if (theme.editorial?.evidenceIds?.length) memo.followUps.set(theme.id, viewsFor(theme.editorial.evidenceIds));
       }
       trendPostCache.delete(run.id); trendPostCache.set(run.id, memo); while (trendPostCache.size > 8) trendPostCache.delete(trendPostCache.keys().next().value);
     }
-    return memo.byTheme.get(themeId) || [];
+    return (followUp ? memo.followUps : memo.byTheme).get(themeId) || [];
   }
   function runPosts(run) {
     const target = runPath(run.id, 'evidence.json'); const key = mtime(target); if (!key) return [];

@@ -86,6 +86,8 @@ describe('trend reads follow the caller’s research programs', () => {
     ] });
     expect(JSON.stringify(result)).not.toContain('private_author');
     expect(() => h.workspace.readProgramInfluencers({ programId: 'program-theirs' })).toThrow('unavailable');
+    expect(h.workspace.readProgramInfluencers({ programId: 'program-mine', runId: 'run-mine' })).toMatchObject({ runCount: 1, total: 1, candidates: [{ author: 'example_author', evidenceCount: 1 }] });
+    expect(() => h.workspace.readProgramInfluencers({ programId: 'program-mine', runId: 'run-theirs' })).toThrow();
   });
   it('gives an admin every program’s trends', () => {
     const h = studio();

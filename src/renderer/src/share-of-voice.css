@@ -162,14 +162,10 @@
 
 .voice .voice-import-help summary { color: var(--voice-muted); cursor: pointer; width: fit-content; }
 .voice-import-help p { margin-top: 4px; }
-.voice-program-sections { display: none; }
 @media (max-width: 600px) {
-  .voice-program-sections { display: block; margin-top: 10px; }
-  .voice-program-sections select { min-height: 44px; padding-inline: 12px; border: 1px solid var(--s-border, #ddd7e4); background: var(--s-panel, white); border-radius: 9px; font: inherit; font-weight: 620; color: inherit; }
   .voice-metric-feature { order: -1; }
   .program-page[data-view=share-of-voice] .trend-page-detail,
   .program-page[data-view=share-of-voice] .trend-page-actions { display: none; }
-  .program-page[data-view=share-of-voice] .trend-page-tabs { display: none; }
 }
 
 .simple-page.voice-roll-page { display: grid; align-content: start; gap: 16px; }
