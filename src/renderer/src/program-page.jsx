@@ -179,7 +179,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
       {shown === 'share-of-voice' && <ShareOfVoice api={api} program={program} viewer={viewer} editable={mayEdit} brand={workspace?.knowledge?.name || ''} />}
       {shown === 'influencers' && <ProgramInfluencers key={program.id} api={api} programId={program.id} />}
       {/* Every group stays mounted (one draft, and checks that cross groups); the tab decides which one shows. */}
-      <form className="pd-sheet pp-fields" data-show={shown} hidden={shown === 'runs' || shown === 'share-of-voice'} noValidate onSubmit={save}>
+      <form className="pd-sheet pp-fields" data-show={shown} hidden={!PROGRAM_GROUPS.some(([id]) => id === shown)} noValidate onSubmit={save}>
         <fieldset disabled={saving || preview || !mayEdit}>
           <ProgramEditorFields grouped activeGroup={shown} idPrefix="pp" draft={draft} setDraft={setDraft} programs={state.contentStudio?.programs} capabilities={state.contentStudio?.capabilities || {}} api={api} canEstimate={can('estimateResearchProgram')} onEdit={() => setError(null)} onEstimate={(result) => { estimate.current = result; }} nameRef={nameRef} errorGroup={error?.group || ''} />
         </fieldset>

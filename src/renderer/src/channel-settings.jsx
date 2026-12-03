@@ -324,7 +324,7 @@ function FormatExamples({ api, viewer, channelId, formatId, entry, onDirty, onSa
       {examples.length ? examples.map((example, index) => <article className="channel-format-example" key={index}>
         <strong>{example.title}</strong>
         {example.sample && <p className="channel-type-instruction">{example.sample}</p>}
-        {example.url && <a className="simple-link" href={example.url} target="_blank" rel="noreferrer">Open reference</a>}
+        {example.url && <a className="simple-link" href={example.url} target="_blank" rel="noreferrer" aria-label={`Open reference for ${example.title}`}>Open reference</a>}
       </article>) : <p className="studio-hint">No examples saved for this format.</p>}
       {editable && <div><button className="simple-quiet" type="button" {...writeProps(viewer)} onClick={() => {
         baseRevision.current = saved?.revision || 0;
