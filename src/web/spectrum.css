@@ -120,6 +120,13 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+:root[data-web-design="spectrum"] .studio-frame .sb-switcher[data-workspace-edition="semrush"] .sb-tile {
+  color: #1e1208;
+  background: #ff642d;
+}
+:root[data-web-design="spectrum"] .studio-frame .studio-sidebar .sb-switcher[data-workspace-edition="semrush"] + .sb-menu .sb-menu-item[aria-checked="true"] {
+  background: #f4e9ff;
+}
 :root[data-web-design="spectrum"] .studio-frame .studio-bottom-nav button.active { color: var(--s-soft-ink); }
 
 :root[data-web-design="spectrum"] .studio-frame :is(.simple-page-head, .studio-page-head, .pp-top, .ws-page-head, .trend-page-title) h1 {
