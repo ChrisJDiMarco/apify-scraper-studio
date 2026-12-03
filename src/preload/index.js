@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('apifyStudio', {
   saveReferenceDoc: (payload) => invoke('studio:saveReferenceDoc', payload),
   readReferenceDoc: (payload) => invoke('studio:readReferenceDoc', payload),
   readChannelSettings: (payload) => invoke('studio:readChannelSettings', payload),
+  creatorPage: (payload) => invoke('studio:creatorPage', payload),
   addChannelReference: (payload) => invoke('studio:addChannelReference', payload),
   saveChannelReference: (payload) => invoke('studio:saveChannelReference', payload),
   readChannelReference: (payload) => invoke('studio:readChannelReference', payload),

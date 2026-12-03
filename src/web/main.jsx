@@ -79,7 +79,7 @@ function SignIn({ mode, methods: given, error: initialError = '', onSignedIn }) 
     <button type="submit" disabled={busy || !password}>{busy ? 'Signing in…' : 'Open studio'}</button>
   </form>;
   return <main className="web-login"><section aria-labelledby="web-login-title">
-    <h1 id="web-login-title">Golden Thread</h1>
+    <h1 id="web-login-title">Golden Thread{methods.staging ? ' Staging' : ''}</h1>
     <p className="web-login-lead">{lead}</p>
     {initialError && <p className="web-login-error" role="alert">{SIGN_IN_ERRORS[initialError] || SIGN_IN_ERRORS.failed}</p>}
     {methods.google && <a className="web-login-google" href="/api/auth/google/start"><GoogleMark />Sign in with Google</a>}

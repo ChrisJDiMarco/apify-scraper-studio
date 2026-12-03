@@ -7,6 +7,7 @@ import { can, formatDay, plural, useViewer, writeProps } from './viewer.js';
 import { useUnsavedGuard } from './asset-editor.jsx';
 import { moveTab } from './tab-keys.js';
 import { useConfirm } from './confirm-dialog.jsx';
+import { CreatorPageEditor } from './creator-page-editor.jsx';
 import './channel-settings.css';
 
 // A channel's settings: its knowledge (what the channel's team knows about writing for it, shared/channel-knowledge.json)
@@ -38,11 +39,13 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
   const viewer = useViewer();
   const pickId = useId();
   const guard = useUnsavedGuard();
-  const [channelId, setChannelId] = useState(fixed || '');
+  const [channelId, setChannelId] = useState(fixed || tabRequest?.channelId || '');
   const [data, setData] = useState(null);
   const [problem, setProblem] = useState('');
   const [tab, setTab] = useState(tabRequest?.section || 'knowledge');
   const [reload, setReload] = useState(0);
+  const [creatorDirty, setCreatorDirty] = useState(false);
+  useChannelDraft(creatorDirty);
   useEffect(() => {
     if (!channelId || typeof api?.readChannelSettings !== 'function') return undefined;
     let live = true; setProblem('');
@@ -50,13 +53,16 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
     return () => { live = false; };
   }, [channelId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setEditing(false); setData(null); }, [channelId]);
-  useEffect(() => { if (tabRequest) setTab(tabRequest.section); }, [tabRequest]);
+  useEffect(() => { if (tabRequest) { setTab(tabRequest.section); if (!fixed && tabRequest.channelId) setChannelId(tabRequest.channelId); } }, [tabRequest, fixed]);
   function openChannel(id) {
     if (id === channelId || !guard.confirmLeave()) return;
-    setTab(tabRequest?.section || 'knowledge');
+    setTab(tabRequest?.section && tabRequest.section !== 'published' ? tabRequest.section : 'knowledge');
     setChannelId(id);
   }
   const name = data?.channelName || list(channels).find((row) => row.id === channelId)?.name || 'this channel';
+  const tabs = [['knowledge', 'Channel knowledge'], ['images', 'Image examples'], ['instructions', 'Asset types']];
+  if (channelId && viewer.creatorPageChannel === channelId && api?.creatorPage) tabs.push(['published', 'Published page']);
+  const shownTab = tabs.some(([id]) => id === tab) ? tab : 'knowledge';
   if (!fixed && !channelId) return <ChannelTable api={api} channels={channels} formats={formats} onOpen={openChannel} onNotice={onNotice} />;
   // A channel an admin added (custom-channels.js) can be edited or removed here; its asset instructions are the built-in
   // formats' own, shown read only.
@@ -74,17 +80,18 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
     <div className="simple-page-head"><div><h1>{fixed ? 'My channel' : name === 'this channel' ? 'Channel' : name}</h1><p>{fixed ? `Publishing settings for ${name}.` : 'Manage what this channel makes and the guidance it uses.'}</p></div>
       {!fixed && list(channels).length > 0 && <div className="simple-head-actions">{mayManage && <><button type="button" className="studio-quiet" {...writeProps(viewer)} onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" />Edit channel</button><button type="button" className="studio-quiet" {...writeProps(viewer)} onClick={remove}><Trash2 size={14} aria-hidden="true" />Remove</button></>}<label className="cs-program-pick" htmlFor={pickId}><span className="sr-only">Channel</span><select id={pickId} className="simple-program-pick" value={channelId} onChange={(event) => openChannel(event.target.value)}>{channels.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>}</div>
     {editing && mayManage && <ChannelForm api={api} formats={formats} channel={{ id: channelId, name: current?.name || name, short: current?.short || '', formats: list(customChannelList().find((row) => row.id === channelId)?.formats) }} onCancel={() => setEditing(false)} onSaved={(saved) => { setEditing(false); onNotice?.(`Saved “${saved?.name || name}”.`); setReload((value) => value + 1); }} />}
-    <div className="people-tabs channel-tabs" role="tablist" aria-label="Channel settings" onKeyDown={moveTab}>{[['knowledge', 'Channel knowledge'], ['images', 'Image examples'], ['instructions', 'Asset types']].map(([id, label]) => <button key={id} type="button" role="tab" id={`${pickId}-${id}`} aria-selected={tab === id} aria-controls={`${pickId}-panel`} tabIndex={tab === id ? 0 : -1} onClick={(event) => {
-      if (id === tab) return;
+    <div className="people-tabs channel-tabs" role="tablist" aria-label="Channel settings" onKeyDown={moveTab}>{tabs.map(([id, label]) => <button key={id} type="button" role="tab" id={`${pickId}-${id}`} aria-selected={shownTab === id} aria-controls={`${pickId}-panel`} tabIndex={shownTab === id ? 0 : -1} onClick={(event) => {
+      if (id === shownTab) return;
       if (guard.confirmLeave()) setTab(id);
       else event.currentTarget.parentElement.querySelector('[aria-selected="true"]')?.focus();
     }}>{label}</button>)}</div>
-    <div role="tabpanel" id={`${pickId}-panel`} aria-labelledby={`${pickId}-${tab}`}>
+    <div role="tabpanel" id={`${pickId}-panel`} aria-labelledby={`${pickId}-${shownTab}`}>
       {problem && <p className="studio-error" role="alert">{problem}</p>}
       {!data && !problem && <p className="studio-hint" role="status">Loading {name}…</p>}
-      {data && tab === 'knowledge' && <KnowledgeForm key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
-      {data && tab === 'images' && <ChannelImages key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
-      {data && tab === 'instructions' && <InstructionsTab key={data.channelId} api={api} data={data} viewer={viewer} channels={channels} onOpenChannel={fixed ? undefined : openChannel} onNotice={onNotice} onSaved={() => setReload((value) => value + 1)} />}
+      {data && shownTab === 'knowledge' && <KnowledgeForm key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
+      {data && shownTab === 'images' && <ChannelImages key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
+      {data && shownTab === 'instructions' && <InstructionsTab key={data.channelId} api={api} data={data} viewer={viewer} channels={channels} onOpenChannel={fixed ? undefined : openChannel} onNotice={onNotice} onSaved={() => setReload((value) => value + 1)} />}
+      {shownTab === 'published' && <CreatorPageEditor key={`${channelId}:${tabRequest?.key || ''}`} api={api} channelId={channelId} initialTrendId={tabRequest?.trendId} onDirty={setCreatorDirty} onNotice={onNotice} />}
     </div>
   </div>;
 }

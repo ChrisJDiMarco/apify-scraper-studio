@@ -38,7 +38,7 @@ export function StageChip({ stage }) {
   return <span className="stage-chip" data-tone={stage.tone}>{stage.tone === 'working' && <LoaderCircle className="spin" size={12} aria-hidden="true" />}{stage.tone === 'attention' && <TriangleAlert size={12} aria-hidden="true" />}{stage.label}</span>;
 }
 
-export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, onOpenPrior, api = {}, renderDoc, renderAssets }) {
+export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, onOpenPrior, onAddToBriefing, api = {}, renderDoc, renderAssets }) {
   const shown = tabBlocked(card, tab) ? 'overview' : tab;
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
   const nextId = stage?.next?.id;
@@ -63,6 +63,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
         <div className="trend-page-context-actions">
           {otherRuns.length > 0 && <label className="trend-page-run"><span className="sr-only">Research run</span><select value={card.runId} onChange={(event) => onRun?.(event.target.value)}>{list(runs).map((row) => <option key={row.runId} value={row.runId}>{[row.discoveredAt ? formatDate(row.discoveredAt) : 'Undated', row.programName].filter(Boolean).join(' · ')}</option>)}</select></label>}
           {onCopyLink && <button type="button" className="simple-quiet trend-copy-link" onClick={onCopyLink}><Link2 size={15} aria-hidden="true" /><span>Copy trend link</span></button>}
+          {onAddToBriefing && <button type="button" className="simple-quiet" onClick={() => onAddToBriefing(card.themeId)}>Add to briefing</button>}
         </div>
       </div>
       <div className="trend-page-title">

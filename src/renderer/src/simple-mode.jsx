@@ -106,7 +106,7 @@ function trendIndex(history) {
 // carries the shell's own ways (App): copyLink(kind, id), openInvite(preset), viewAs(payload), openProgramDraft(draft),
 // create(kind) (the New menu) and makeAssets(request) (the asset dialog over the current page), which Ask AI's nav, the
 // report reader and Home's Next up use.
-export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, error, onDismiss, action, background = [], creatingWorkspace = false, renderPage, renderSettings, onOpenClassic, onOpenSheets, onOpenTarget, onOpenPrompt, linkOrigin: linkOriginIn, tab: shownTab, onTab, tabs = SIMPLE_TABS, settingsAllowed = true, onNotice, onNavSpot, spotRoot, shellRequest = null, shellNav = {}, reopenKey = 0, onRouteDetail, setupPages = [], onOpenSetup, voiceHome, voiceDashboard }) {
+export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, error, onDismiss, action, background = [], creatingWorkspace = false, renderPage, renderSettings, onOpenClassic, onOpenSheets, onOpenTarget, onOpenPrompt, linkOrigin: linkOriginIn, tab: shownTab, onTab, tabs = SIMPLE_TABS, settingsAllowed = true, onNotice, onNavSpot, spotRoot, shellRequest = null, shellNav = {}, reopenKey = 0, onRouteDetail, setupPages = [], onOpenSetup, voiceHome, voiceDashboard, onAddToBriefing }) {
   // Ask AI announces each picture it makes, so Assets lists it even when it was drawn behind another tab.
   const api = useAnnouncingApi(apiIn);
   const viewer = useViewer();
@@ -354,7 +354,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
     if (next.id === 'unarchive') return archiveTrend(card, false);
     return undefined;
   }
-  const trendPage = trendCard ? <TrendPage onOpenPrior={(prior) => openTrend(prior, prior.assetId ? 'report' : 'overview')} card={trendCard} runs={trendRuns} stage={stageOf(trendCard, { can })} tab={trendTab} busy={busy} viewer={viewer} api={api}
+  const trendPage = trendCard ? <TrendPage onAddToBriefing={list(trendCard.reportAssets).length ? onAddToBriefing : undefined} onOpenPrior={(prior) => openTrend(prior, prior.assetId ? 'report' : 'overview')} card={trendCard} runs={trendRuns} stage={stageOf(trendCard, { can })} tab={trendTab} busy={busy} viewer={viewer} api={api}
     onTab={(next) => withViewTransition(() => setTrendOpen((current) => (current ? { ...current, tab: next } : current)))}
     onRun={(runId) => setTrendOpen((current) => (current ? { ...current, runId, tab: 'overview' } : current))}
     onBack={() => withViewTransition(() => setTrendOpen(null))}

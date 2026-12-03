@@ -23,6 +23,7 @@
     "saveReferenceDoc": "studio:saveReferenceDoc",
     "readReferenceDoc": "studio:readReferenceDoc",
     "readChannelSettings": "studio:readChannelSettings",
+    "creatorPage": "studio:creatorPage",
     "addChannelReference": "studio:addChannelReference",
     "saveChannelReference": "studio:saveChannelReference",
     "readChannelReference": "studio:readChannelReference",

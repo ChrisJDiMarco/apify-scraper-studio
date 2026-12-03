@@ -278,7 +278,7 @@ function briefMarkdown(payload) {
 // and who last edited it. `linkOrigin` (deep-links.js shareOrigin) adds Copy link. On a studio with the live report
 // editor the brief opens read-only in it, so the channel owner can leave notes on its text (never edit it).
 const webHost = () => typeof navigator === 'undefined' || !/Electron\//.test(navigator.userAgent || '');
-export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '' }) {
+export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '', onAddToBriefing }) {
   const viewer = useViewer();
   const live = liveDocsOn(api, viewer) && Boolean(trend.primaryReportId);
   const [payload, setPayload] = useState(null);
@@ -298,7 +298,7 @@ export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '' }) {
   return <Dialog labelledBy={titleId} wide onClose={onClose} className="channel-brief">
     <header className="studio-dialog-head">
       <div><small>The brief</small><h2 id={titleId}>{trend.name}</h2>{edited?.at && <p className="studio-dialog-meta"><Pencil size={13} aria-hidden="true" />Edited{edited.byName ? ` by ${edited.byName}` : ''} · {formatDay(edited.at)}</p>}{decidedLine(trend.decidedBy, 'approved') && <p className="studio-dialog-meta"><Check size={13} aria-hidden="true" />{decidedLine(trend.decidedBy, 'approved')}</p>}</div>
-      <div className="studio-dialog-tools">{shareLink && <button type="button" className="studio-quiet small" onClick={async () => { const done = await copyText(shareLink); setLinkCopied(done ? LINK_COPIED : 'The link couldn’t be copied.'); setTimeout(() => setLinkCopied(''), 2400); }}><Link2 size={15} aria-hidden="true" />Copy link</button>}<button type="button" className="studio-quiet small" disabled={!markdown} onClick={async () => { setCopied(await copyText(markdown)); setTimeout(() => setCopied(false), 1800); }}>{copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}</button><DialogClose onClose={onClose} /></div>
+      <div className="studio-dialog-tools">{onAddToBriefing && <button type="button" className="studio-quiet small" onClick={() => onAddToBriefing(trend.themeId)}>Add to briefing</button>}{shareLink && <button type="button" className="studio-quiet small" onClick={async () => { const done = await copyText(shareLink); setLinkCopied(done ? LINK_COPIED : 'The link couldn’t be copied.'); setTimeout(() => setLinkCopied(''), 2400); }}><Link2 size={15} aria-hidden="true" />Copy link</button>}<button type="button" className="studio-quiet small" disabled={!markdown} onClick={async () => { setCopied(await copyText(markdown)); setTimeout(() => setCopied(false), 1800); }}>{copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}</button><DialogClose onClose={onClose} /></div>
     </header>
     {(linkCopied || trend.suggestion) && <div className="channel-brief-notes">{trend.suggestion && <Suggestion trend={trend} />}<p className="channel-brief-status" role="status">{linkCopied}</p></div>}
     <div className="studio-dialog-body studio-reading">
@@ -433,7 +433,7 @@ const EMPTY = {
 
 // `linkOrigin` (deep-links.js shareOrigin) adds Copy link to the brief; `focusThemeId` opens one trend's brief (a share
 // link to #/trend/<themeId>).
-export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', onboarding = false }) {
+export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', onboarding = false, onAddToBriefing }) {
   const channel = view?.channel || {};
   const mayMake = can(viewer, 'planAssetKit') && can(viewer, 'createAssetKit');
   const mayAnswer = can(viewer, 'setTrendAdoption');
@@ -595,7 +595,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
       </>}
     </div>
 
-    {reading && <ChannelBriefReader api={api} trend={reading} linkOrigin={linkOrigin} onClose={() => setReading(null)} />}
+    {reading && <ChannelBriefReader api={api} trend={reading} linkOrigin={linkOrigin} onAddToBriefing={reading.offered !== false ? onAddToBriefing : undefined} onClose={() => setReading(null)} />}
     {making && <ChannelGenerateSheet api={api} trend={making} channel={channel} viewer={viewer} imagesReady={imagesReady} busy={busy} action={action} onClose={() => setMaking(null)} onStarted={(run, count) => startedSet(making, run, count)} />}
     {toast}
   </div>;

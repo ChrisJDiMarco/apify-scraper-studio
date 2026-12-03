@@ -65,7 +65,7 @@ Marketing roles. Every membership has a workspace-specific role; the server enfo
 Admins can add up to 12 **custom roles** built on Editor or Channel owner, from the templates Viewer, Analyst and
 Channel reviewer, and adjust any person's access per capability (deny wins). **Use Ask AI** is on by default for every
 role and template; an admin can switch it off or on for any role or person in People & access (admins always have it).
-The model is 30 capabilities over 209 RPC methods; with no policy edits the defaults are admin 209 methods, editor 130, channel owner 46. Details:
+The model is 30 capabilities over 210 RPC methods; with no policy edits the defaults are admin 210 methods, editor 131, channel owner 47. Details:
 [docs/roles-and-access.md](docs/roles-and-access.md).
 
 Two layouts, chosen per person: **Simple** (the default; Home, Trends, Reports, Assets, Inbox, Calendar, Ask AI) and
@@ -336,6 +336,8 @@ commented template with the same variables (except the ones the tooling sets).
 | `STUDIO_TRANSFER_DIR` | `<STUDIO_DATA_DIR>/web-transfers` | Browser uploads and downloads; emptied at every start. |
 | `STUDIO_HOST`, `PORT` | `127.0.0.1`, `4174` (image: `0.0.0.0`) | Bind address and port. |
 | `STUDIO_PUBLIC_ORIGIN` | — | The public `https://` address when a proxy rewrites `Host`; https also marks the cookie Secure. |
+| `STUDIO_CREATOR_PILOT` | — | Opts in one browser workspace and channel, e.g. `semrush/social`. The channel owner and workspace admins manage the briefing in channel settings. |
+| `STUDIO_CREATOR_REVIEW` | — | Set to `1` on staging to show a staging label and require a separate reviewer code on the creator page and its files. Authors can copy the code after publishing. |
 | `STUDIO_SECURE_COOKIES` | — | `1` behind HTTPS: Secure cookie and HSTS. |
 | `STUDIO_TRUST_PROXY` | — | `1`: count admin-password tries per client from `X-Forwarded-For` (only when nothing but the proxy reaches the studio). |
 | `STUDIO_LINK_DAYS` | `7` | How long an unused invite link works, at most 30 days. Every sign-in link works once. |

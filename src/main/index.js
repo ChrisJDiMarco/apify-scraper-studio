@@ -2020,7 +2020,11 @@ workspaceService = contentWorkspace;
 // ── Access ────────────────────────────────────────────────────────────────────────────────────────
 // Who is calling and what they may do (src/main/access.js, policy in src/shared/roles.json). On the Mac the one person is
 // an admin, and View as lives in this process; on the web each browser request carries its identity and session.
-const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor });
+const creatorPilot = WEB_RUNTIME ? String(process.env.STUDIO_CREATOR_PILOT || '').trim() : '';
+const creatorReview = WEB_RUNTIME && process.env.STUDIO_CREATOR_REVIEW === '1';
+const creatorPages = creatorPilot && require('./creator-pages').createCreatorPages({ root: dataPath('content-studio', 'creator-pages'), pilot: creatorPilot, review: creatorReview });
+if (creatorPages) require('./web-runtime').provide('creatorPages', creatorPages);
+const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor, creatorPilot });
 const OWNER_IDENTITY = Object.freeze({ id: 'owner', name: 'Studio admin', email: '', role: 'admin', channelId: null, via: 'password', disabled: false, memberSince: null });
 // The browser studio's sign-in, for studio-server.js: the admin password, a trusted SSO email, Google or a one-time
 // sign-in link becomes an identity, and each live-update stream is written as that person's projection of the state.
@@ -2147,6 +2151,31 @@ function gated(channel, fn) {
   };
 }
 const handle = (channel, fn) => ipcMain.handle(channel, gated(channel, fn));
+
+handle('studio:creatorPage', async (_, input = {}) => {
+  const viewer = access.currentViewer();
+  const channelId = viewer.creatorPageChannel;
+  if (!creatorPages || !channelId || input.channelId !== channelId) throw refuse('This channel doesn’t have a briefing page.', 403);
+  const channel = channelList().find((row) => row.id === channelId);
+  if (!channel) throw refuse('This channel is no longer available.', 404);
+  const context = { viewer, channelId, channelName: channel.name, workspaceId: viewer.workspaceId, origin: linkOrigin(), trends: [] };
+  const studio = viewer.base === 'channel' ? access.project(publicState(), viewer).contentStudio : contentWorkspace.publicState();
+  const rows = viewer.base === 'channel' ? studio.channelView?.trends || [] : require('./channel-view').readyTrends(studio);
+  context.trends = rows.filter((trend) => trend.offered !== false).slice(0, 150).map((trend) => ({
+    id: trend.themeId, title: trend.name, summary: trend.description, assetId: trend.primaryReportId,
+  }));
+  if (input.action === 'sources') {
+    const trend = context.trends.find((row) => row.id === input.trendId);
+    if (!trend?.assetId) return { links: [] };
+    const payload = access.check('readStudioAsset', { assetId: trend.assetId }, viewer);
+    const report = await contentWorkspace.readStudioAsset(payload);
+    const cited = (report.markdown || '').match(/https?:\/\/[^\s<>"')\]]+/g) || [];
+    const evidence = (report.evidence || []).map((post) => post.url);
+    const links = [...new Set([...cited, ...evidence])].filter((url) => typeof url === 'string' && /^https?:\/\//i.test(url) && !url.startsWith(context.origin + '/')).slice(0, 20);
+    return { links };
+  }
+  return creatorPages.edit(input, context);
+});
 
 const studioMethods = ['saveChannelReference', 'readChannelReference', 'removeChannelReference', 'readChannelSettings', 'saveChannelKnowledge', 'saveCustomChannel', 'saveChannelAssetType', 'removeCustomChannel', 'saveChannelInstructions', 'revertChannelInstructions', 'contentCatalog', 'selectContentWorkspace', 'saveContentWorkspace', 'saveResearchProgram', 'startResearchRun', 'approveResearchThemes', 'decideResearchTheme', 'setTrendArchived', 'continueResearchRun', 'createContentRun', 'cancelStudioRun', 'retryStudioRun', 'readStudioRun', 'exportStudioRun', 'readStudioAsset', 'openStudioAsset', 'importStudioSource', 'publishStudioRun', 'saveWorkspaceTaxonomy', 'saveReferenceDoc', 'readReferenceDoc', 'deleteReferenceDoc', 'importProductRegistry', 'estimateResearchProgram', 'setThemeStatus', 'planAssetKit', 'createAssetKit', 'readBrandImage', 'setBrandImageRole', 'removeBrandImage', 'editStudioAsset', 'restoreStudioAsset', 'estimateQuickScan', 'startQuickScan', 'readTrendHistory', 'readTrendPosts', 'readShareOfVoice', 'readShareOfVoiceOverview', 'configureShareOfVoice', 'saveShareOfVoice', 'importShareOfVoice', 'listPrompts', 'readPrompt', 'previewPrompt', 'diffPromptVersions', 'estimatePromptTest', 'savePromptVersion', 'revertPrompt', 'testPrompt', 'setPromptLock', 'setAssetStatus'];
 // Work that spends checks first that every connection and model it will use is ready (ai-connections.js preflight): the
