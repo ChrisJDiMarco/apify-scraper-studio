@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import App from '../renderer/src/App.jsx';
 import { ConfirmProvider } from '../renderer/src/confirm-dialog.jsx';
 import { restoreDeepLink, stashDeepLink } from '../renderer/src/deep-links.js';
 import { createWebApi, postJson, request, setProxySignIn, SignedOut } from './web-api.js';
+import goldenThreadMark from '../renderer/src/assets/golden-thread-mark.png';
 import '../renderer/src/styles.css';
 import '../renderer/src/workflow.css';
 import '../renderer/src/premium.css';
@@ -12,6 +13,7 @@ import '../renderer/src/semrush-shell.css';
 import '../renderer/src/semrush-tools.css';
 import '../renderer/src/craft.css';
 import './web.css';
+import './spectrum.css';
 
 // A personal sign-in link opens the studio at /#signin=<token>. The fragment never reaches the server or its logs, and
 // the token leaves the address bar (and history) before anything else runs, so it isn't left on screen or bookmarked.
@@ -54,6 +56,58 @@ function GoogleMark() {
   return <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" /><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" /><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" /><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" /></svg>;
 }
 
+const THREAD_STOPS = [['Posts', .13, .63], ['Trends', .37, .37], ['Reports', .61, .56], ['Assets', .85, .25]];
+
+function SignInBrand({ staging }) {
+  const art = useRef(null);
+  useEffect(() => {
+    const canvas = art.current;
+    const draw = () => {
+      const { width, height } = canvas.getBoundingClientRect();
+      const scale = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const context = canvas.getContext('2d');
+      if (!context) return;
+      context.scale(scale, scale);
+      context.strokeStyle = '#2e3953';
+      for (const fraction of [.25, .48, .7]) {
+        context.beginPath(); context.moveTo(0, height * fraction); context.lineTo(width, height * fraction); context.stroke();
+      }
+      const stops = THREAD_STOPS.map(([label, x, y]) => [label, x * width, y * height]);
+      const gold = getComputedStyle(canvas).getPropertyValue('--gt-gold').trim() || '#e1b758';
+      context.strokeStyle = gold;
+      context.lineWidth = 1.5;
+      context.beginPath();
+      let previous = [-14, height * .8];
+      context.moveTo(...previous);
+      for (const [, x, y] of [...stops, ['', width + 14, height * .16]]) {
+        const middle = (previous[0] + x) / 2;
+        context.bezierCurveTo(middle, previous[1], middle, y, x, y);
+        previous = [x, y];
+      }
+      context.stroke();
+      context.font = '600 12px system-ui';
+      context.textAlign = 'center';
+      for (const [label, x, y] of stops) {
+        context.beginPath(); context.arc(x, y, 4.5, 0, Math.PI * 2);
+        context.fillStyle = '#10182b'; context.fill(); context.stroke();
+        context.fillStyle = gold; context.fillText(label, x, y + 25);
+      }
+    };
+    // ResizeObserver is also the initial paint, after the browser has sized the canvas.
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+  return <div className="web-login-brand">
+    <div className="web-login-wordmark"><img src={goldenThreadMark} alt="" width="36" height="36" /><strong>Golden Thread</strong>{staging && <span>Staging</span>}</div>
+    <canvas className="web-login-thread" ref={art} aria-hidden="true" />
+    <div className="web-login-story"><p>Hear the market.<br />Follow it to what you publish.</p><p>Golden Thread finds trends in what people are saying and helps your team turn them into work you can share.</p></div>
+  </div>;
+}
+
 // The signed-out screen. methods says what this studio offers (from the server's 401): Google, an emailed one-time
 // link, and the admin password, which stays below as the way in for admins when nothing else works.
 function SignIn({ mode, methods: given, error: initialError = '', onSignedIn }) {
@@ -68,7 +122,7 @@ function SignIn({ mode, methods: given, error: initialError = '', onSignedIn }) 
   if (!methods) return <main className="web-loading">Opening your studio…</main>;
   const others = methods.google || methods.email;
   const lead = methods.google ? 'Sign in with the Google account your invite was sent to.' : methods.email ? 'Enter your work email and we’ll send you a link that signs you in.' : 'Open the sign-in link your admin sent you. It signs you in on this browser.';
-  const adminForm = <form className="web-login-admin" aria-labelledby="web-login-admins" onSubmit={async (event) => {
+  const adminForm = <form className="web-login-admin" aria-labelledby={others ? undefined : 'web-login-admins'} aria-label={others ? 'Admin sign-in' : undefined} onSubmit={async (event) => {
     event.preventDefault(); setBusy(true); setError('');
     try { await postJson('/api/login', { password }); setPassword(''); remember(''); onSignedIn(); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }}>
@@ -78,8 +132,8 @@ function SignIn({ mode, methods: given, error: initialError = '', onSignedIn }) 
     {error && <p className="web-login-error" role="alert">{error}</p>}
     <button type="submit" disabled={busy || !password}>{busy ? 'Signing in…' : 'Open studio'}</button>
   </form>;
-  return <main className="web-login"><section aria-labelledby="web-login-title">
-    <h1 id="web-login-title">Golden Thread{methods.staging ? ' Staging' : ''}</h1>
+  return <main className="web-login web-login-split"><SignInBrand staging={methods.staging} /><section aria-labelledby="web-login-title">
+    <h1 id="web-login-title">Sign in</h1>
     <p className="web-login-lead">{lead}</p>
     {initialError && <p className="web-login-error" role="alert">{SIGN_IN_ERRORS[initialError] || SIGN_IN_ERRORS.failed}</p>}
     {methods.google && <a className="web-login-google" href="/api/auth/google/start"><GoogleMark />Sign in with Google</a>}

@@ -45,7 +45,7 @@
 .simple-shell .simple-reader-tools .studio-menu button[role="menuitem"]:hover:not(:disabled) { background: var(--s-bg); }
 .simple-split { display: inline-flex; align-items: stretch; }
 .simple-shell .simple-split > .simple-primary { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.simple-shell .simple-split > .studio-menu-wrap > .studio-icon-button { min-height: 40px; height: 100%; padding: 0 10px; color: var(--s-ink); background: var(--s-accent); border: 0; border-left: 1px solid color-mix(in srgb, var(--s-ink) 18%, transparent); border-radius: 0 999px 999px 0; }
+.simple-shell .simple-split > .studio-menu-wrap > .studio-icon-button { min-height: 40px; height: 100%; padding: 0 10px; color: var(--s-on-accent, var(--s-ink)); background: var(--s-accent); border: 0; border-left: 1px solid color-mix(in srgb, var(--s-ink) 18%, transparent); border-radius: 0 999px 999px 0; }
 .simple-shell .simple-split > .studio-menu-wrap > .studio-icon-button:hover:not(:disabled) { background: var(--s-accent-strong); }
 .simple-doc-metaline .studio-status-wrap { flex-direction: row; }
 

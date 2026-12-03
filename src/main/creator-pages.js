@@ -180,13 +180,19 @@ function createCreatorPages({ root, pilot = '', review = false }) {
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 function readerShell(title, body, { review = false, preview = false } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escape(title)}</title><style>
-  :root{color-scheme:light;font:16px/1.6 system-ui,sans-serif;background:#f3f6f6;color:#181e15}*{box-sizing:border-box}
-  body{margin:0}main{max-width:760px;margin:0 auto;padding:clamp(20px,6vw,68px) clamp(18px,5vw,42px)}header{border-top:5px solid #aa72f0;padding-top:clamp(16px,5vw,32px);margin-bottom:2rem}
-  h1{font-size:clamp(2rem,6vw,3.8rem);line-height:1.04;letter-spacing:-.045em;margin:0 0 16px;overflow-wrap:anywhere}h2{font-size:1.5rem;margin:30px 0 8px}h3{font-size:1.2rem;line-height:1.3;margin:0 0 7px}
-  p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.4rem 0 .9rem}section{margin-bottom:28px}article{padding:18px 0;border-top:1px solid #c9d3ce;overflow-wrap:anywhere}
-  img{max-width:100%;height:auto;border-radius:8px;margin:.7rem 0}a{color:#4b2580;text-underline-offset:3px}ul{padding-left:20px}.banner{padding:8px 16px;text-align:center;background:#e9ddf9;color:#321a50;font-weight:650}
-  form{display:grid;gap:10px;max-width:28rem}input,button{font:inherit;padding:.65rem .85rem;border-radius:8px;color:inherit}input{border:1px solid #7e897e;background:#fff;width:100%}button{background:#c190ff;border:0;font-weight:700;justify-self:start;cursor:pointer}
-  [role=alert]{color:#9c3033}
+  :root{color-scheme:light;--canvas:#f5f6f8;--surface:#fff;--ink:#202124;--muted:#555a66;--line:#d5d8df;--accent:#304bd5;--gold:#e1b758;--selected:#ebefff;font:16px/1.6 system-ui,sans-serif;background:var(--canvas);color:var(--ink)}
+  *{box-sizing:border-box}body{margin:0}main{max-width:800px;margin:0 auto;padding:clamp(24px,6vw,68px) clamp(18px,5vw,42px)}
+  header{border-top:3px solid var(--gold);padding-top:clamp(16px,4vw,28px);margin-bottom:28px}header p{color:var(--muted)}
+  h1{font-size:clamp(2rem,6vw,3.5rem);font-weight:780;line-height:1.06;letter-spacing:-.045em;margin:0 0 16px;overflow-wrap:anywhere}
+  h2{font-size:1.375rem;line-height:1.25;letter-spacing:-.026em;margin:28px 0 12px}h3{font-size:1.125rem;line-height:1.3;margin:0 0 7px}
+  p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.4rem 0 .9rem}section{margin-bottom:28px}
+  article{padding:18px 20px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
+  article :last-child{margin-bottom:0}img{max-width:100%;height:auto;border-radius:8px;margin:.7rem 0}a{color:var(--accent);text-underline-offset:3px}ul{padding-left:20px}
+  .banner{padding:8px 16px;text-align:center;border-bottom:1px solid var(--line);background:var(--selected);color:#2439a5;font-weight:650}
+  form{display:grid;gap:10px;max-width:28rem;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+  input,button{font:inherit;padding:.55rem .85rem;min-height:44px}input{border:1px solid #858b9a;border-radius:8px;background:var(--surface);color:var(--ink);width:100%}
+  button{background:var(--accent);color:#fff;border:0;border-radius:999px;font-weight:700;justify-self:start;cursor:pointer}
+  button:hover{background:#243ab3}:is(a,input,button):focus-visible{outline:2px solid var(--accent);outline-offset:3px}[role=alert]{color:#a12328}
   </style></head><body>${review || preview ? `<div class="banner">${preview ? 'Draft preview' : 'Staging · Reviewer access'}</div>` : ''}<main>${body}</main></body></html>`;
 }
 function renderPage(contents, { slug, files, review = false, preview = false }) {

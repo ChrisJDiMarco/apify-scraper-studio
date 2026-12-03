@@ -1,0 +1,251 @@
+/* Golden Thread's browser theme. Map the Spectrum-inspired palette to both
+   generations of studio tokens so existing screens and body portals agree. */
+:root[data-web-design="spectrum"] {
+  color-scheme: light;
+  --gt-canvas: #f5f6f8;
+  --gt-surface: #fff;
+  --gt-ink: #202124;
+  --gt-muted: #555a66;
+  --gt-divider: #e1e4eb;
+  --gt-outline: #d5d8df;
+  --gt-input-outline: #858b9a;
+  --gt-accent: #304bd5;
+  --gt-accent-hover: #243ab3;
+  --gt-selected: #ebefff;
+  --gt-selected-ink: #2439a5;
+  --gt-navy: #10182b;
+  --gt-gold: #e1b758;
+  --gt-gold-ink: #725018;
+  --gt-gold-soft: #fffcf3;
+  --gt-gold-line: #ecdab3;
+  --gt-success: #17674b;
+  --gt-success-soft: #eaf6ef;
+  --gt-warning: #854500;
+  --gt-warning-soft: #fff5db;
+  --gt-danger: #a12328;
+  --gt-danger-soft: #fbecee;
+  --gt-font: system-ui, sans-serif;
+  --gt-ring: 0 0 0 3px color-mix(in srgb, var(--gt-accent) 20%, transparent);
+  --gt-overlay: 0 18px 54px rgb(16 24 43 / 20%);
+  font-family: var(--gt-font);
+  background: var(--gt-canvas);
+  color: var(--gt-ink);
+}
+
+:root[data-web-design="spectrum"],
+:root[data-web-design="spectrum"] .app-shell.studio-frame[data-edition] {
+  --s-bg: var(--gt-canvas);
+  --s-card: var(--gt-surface);
+  --s-ink: var(--gt-ink);
+  --s-muted: var(--gt-muted);
+  --s-faint: var(--gt-muted);
+  --s-line: var(--gt-divider);
+  --s-line-strong: var(--gt-outline);
+  --s-accent: var(--gt-accent);
+  --s-accent-strong: var(--gt-accent-hover);
+  --s-on-accent: #fff;
+  --s-soft: var(--gt-selected);
+  --s-soft-ink: var(--gt-selected-ink);
+  --s-mint: var(--gt-success-soft);
+  --s-mint-ink: var(--gt-success);
+  --s-warn: var(--gt-warning-soft);
+  --s-warn-ink: var(--gt-warning);
+  --s-danger: var(--gt-danger);
+  --s-danger-soft: var(--gt-danger-soft);
+  --s-warm: var(--gt-gold-soft);
+  --s-warm-ink: var(--gt-gold-ink);
+  --s-focus: var(--gt-accent);
+  --s-radius: 16px;
+  --s-radius-row: 12px;
+  --s-radius-control: 8px;
+  --s-sidebar-bg: var(--gt-surface);
+  --s-nav-active: var(--gt-selected);
+  --s-subtle: var(--gt-canvas);
+  --s-shadow: 0 1px 2px rgb(16 24 43 / 4%);
+  --s-shadow-pop: var(--gt-overlay);
+  --app-bg: var(--s-bg);
+  --bg: var(--s-bg);
+  --surface: var(--s-card);
+  --surface-solid: var(--s-card);
+  --surface-soft: var(--s-bg);
+  --panel: var(--s-card);
+  --panel-strong: var(--s-card);
+  --sidebar: var(--s-card);
+  --rail: var(--gt-navy);
+  --ink: var(--s-ink);
+  --text: var(--s-ink);
+  --primary: var(--s-ink);
+  --muted: var(--s-muted);
+  --faint: var(--s-faint);
+  --border: var(--s-line-strong);
+  --line: var(--s-line);
+  --line-strong: var(--s-line-strong);
+  --accent: var(--s-accent);
+  --accent-ink: var(--s-on-accent);
+  --teal: var(--gt-success);
+  --blue: var(--s-accent);
+  --danger: var(--s-danger);
+  --warning: var(--s-warn-ink);
+  --st-ink: var(--s-ink);
+  --st-muted: var(--s-muted);
+  --st-paper: var(--s-card);
+  --st-surface: var(--s-bg);
+  --st-mint: var(--s-mint);
+  --st-lavender: var(--s-accent);
+  --st-lavender-soft: var(--s-soft);
+  --st-lavender-hover: var(--s-accent-strong);
+  --st-on-accent: var(--s-on-accent);
+  --st-line: var(--s-line);
+  --shadow: var(--s-shadow);
+  --shadow-sm: var(--s-shadow);
+  --ring: var(--gt-ring);
+  accent-color: var(--s-accent);
+}
+
+:root[data-web-design="spectrum"] :is(body, .app-shell.studio-frame[data-edition], .simple-shell, .content-studio[data-edition], .studio-boot, .studio-no-access) {
+  font-family: var(--gt-font);
+  background: var(--s-bg);
+  color: var(--s-ink);
+}
+:root[data-web-design="spectrum"] .studio-frame:not([data-rail]) { --s-sidebar-width: 216px; }
+:root[data-web-design="spectrum"] .studio-frame { --sb-radius: 8px; --sb-row: 38px; --sb-hover: var(--s-bg); --sb-active-ink: var(--s-soft-ink); --sb-active-bar: transparent; }
+:root[data-web-design="spectrum"] .studio-frame :is(.sb-node, .sb-stage.is-here .sb-node) { border: 0; background: transparent; }
+:root[data-web-design="spectrum"] .studio-frame .sb-spine::before { background: transparent; }
+:root[data-web-design="spectrum"] .studio-frame .sb-stage.is-here .sb-node { color: var(--s-soft-ink); }
+:root[data-web-design="spectrum"] .studio-frame .sb-create .sb-kbd { background: rgb(255 255 255 / 16%); }
+:root[data-web-design="spectrum"] .studio-frame .sb-switcher-copy strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-web-design="spectrum"] .studio-frame .studio-bottom-nav button.active { color: var(--s-soft-ink); }
+
+:root[data-web-design="spectrum"] .studio-frame :is(.simple-page-head, .studio-page-head, .pp-top, .ws-page-head, .trend-page-title) h1 {
+  font-weight: 760; letter-spacing: -.04em;
+}
+:root[data-web-design="spectrum"] .studio-frame :is(.simple-hero h1, .voice-intro h2) { font-weight: 760; letter-spacing: -.045em; }
+:root[data-web-design="spectrum"] .studio-frame :is(.simple-page-head, .studio-page-head) p { color: var(--s-muted); }
+:root[data-web-design="spectrum"] .studio-frame[data-edition] :is(input, textarea, select, button, summary, a):focus-visible { outline-color: var(--s-focus); }
+:root[data-web-design="spectrum"] .studio-frame[data-edition] :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--s-accent); }
+:root[data-web-design="spectrum"] ::selection { color: var(--gt-ink); background: #dce3ff; }
+:root[data-web-design="spectrum"] .studio-frame :is(.simple-field, .studio-field, .cs-field) > :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
+  border-color: var(--s-line-strong);
+  border-radius: var(--s-radius-control);
+}
+:root[data-web-design="spectrum"] .studio-frame .simple-shell .simple-askbox:focus-within { box-shadow: var(--gt-ring); }
+:root[data-web-design="spectrum"] .studio-frame .simple-shell :is(.simple-tile, .simple-report-cards button, .simple-asset, .simple-folder):hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+  border-color: var(--s-line-strong);
+}
+:root[data-web-design="spectrum"] .studio-frame .simple-shell .simple-tile.tone-ink { background: var(--gt-navy); border-color: var(--gt-navy); }
+:root[data-web-design="spectrum"] .studio-frame .simple-shell .tone-ink :focus-visible { outline-color: var(--gt-gold); }
+:root[data-web-design="spectrum"] .studio-frame .simple-shell :is(.simple-asset, .simple-folder, .simple-report-cards button, .simple-empty) { border-radius: var(--s-radius-row); }
+
+/* Tabs belong to a view, while compact filter buttons keep their selected fill. */
+:root[data-web-design="spectrum"] .studio-frame .simple-segment[role="tablist"],
+:root[data-web-design="spectrum"] .studio-frame .people-tabs {
+  gap: 16px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--s-line-strong);
+  border-radius: 0;
+}
+:root[data-web-design="spectrum"] .studio-frame :is(.simple-segment[role="tablist"], .people-tabs) [role="tab"] {
+  min-height: 40px;
+  padding: 8px 2px;
+  color: var(--s-muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-web-design="spectrum"] .studio-frame :is(.simple-segment[role="tablist"], .people-tabs) [role="tab"][aria-selected="true"] {
+  color: var(--s-accent);
+  background: transparent;
+  border-bottom-color: var(--s-accent);
+  box-shadow: none;
+}
+:root[data-web-design="spectrum"] .studio-frame .people-tabs [role="tab"][aria-selected="true"]::after { content: none; }
+:root[data-web-design="spectrum"] .studio-frame :is(.simple-filters, .studio-filters) button[aria-pressed="true"],
+:root[data-web-design="spectrum"] .studio-frame .simple-filters button[aria-pressed="true"] span { color: var(--s-soft-ink); }
+:root[data-web-design="spectrum"] .studio-frame .simple-doc-icon.done,
+:root[data-web-design="spectrum"] .studio-frame .simple-tile.tone-purple .simple-tile-icon { color: var(--s-soft-ink); }
+
+/* Readers and the Workbench use semantic accents for selection and provenance. */
+:root[data-web-design="spectrum"] .studio-frame .rd-prose blockquote,
+:root[data-web-design="spectrum"] .studio-frame .rd-quote { border-left-color: var(--gt-gold); }
+:root[data-web-design="spectrum"] .studio-frame .rd-note-mark { background: var(--gt-warning-soft); border-bottom-color: var(--gt-gold); }
+:root[data-web-design="spectrum"] .studio-frame .rd-note-mark:is(:hover, .is-active) { background: color-mix(in srgb, var(--gt-gold) 32%, var(--s-card)); }
+:root[data-web-design="spectrum"] .studio-frame .simple-uses a { color: var(--gt-gold-ink); text-decoration-color: var(--gt-gold); }
+:root[data-web-design="spectrum"] .studio-frame .simple-folder.is-live::before { background: var(--gt-gold); }
+:root[data-web-design="spectrum"] .studio-frame .simple-folder.is-live .simple-folder-copy small { color: var(--gt-gold-ink); }
+:root[data-web-design="spectrum"] .studio-frame .voice {
+  --voice-ink: var(--s-accent);
+  --voice-rule: var(--s-line);
+  --voice-panel: var(--s-card);
+  --voice-text: var(--s-ink);
+  --voice-muted: var(--s-muted);
+  --voice-tint: var(--s-soft);
+}
+:root[data-web-design="spectrum"] .studio-frame .voice .voice-metric-feature { border-color: var(--s-line-strong); }
+:root[data-web-design="spectrum"] .studio-frame .voice-period button[aria-pressed="true"] { box-shadow: var(--s-shadow); }
+:root[data-web-design="spectrum"] .studio-frame .content-studio {
+  --cs-accent: var(--s-soft-ink);
+  --cs-accent-bright: var(--s-accent);
+  --cs-soft: var(--s-soft);
+  --cs-border-accent: var(--s-accent);
+  --cs-ink: var(--s-ink);
+  --cs-muted: var(--s-muted);
+  --cs-border: var(--s-line);
+  --cs-paper: var(--s-card);
+  --cs-button-bg: var(--s-accent);
+  --cs-button-ink: var(--s-on-accent);
+  font-family: var(--gt-font);
+}
+:root[data-web-design="spectrum"] .studio-frame .content-studio .cs-hero { background: var(--s-card); border: 1px solid var(--s-line); }
+:root[data-web-design="spectrum"] .studio-frame .content-studio .cs-hero-pattern { display: none; }
+:root[data-web-design="spectrum"] .app-shell.studio-frame .ws {
+  --ws-accent: var(--s-accent);
+  --ws-accent-soft: var(--s-soft);
+  --ws-accent-ink: var(--s-on-accent);
+  --ws-line: var(--s-line);
+  --ws-soft: var(--s-bg);
+  --ws-paper: var(--s-card);
+}
+:root[data-web-design="spectrum"] .app-shell.studio-frame .sheets-view {
+  --sheet-select: var(--s-accent);
+  --sheet-select-fill: color-mix(in srgb, var(--s-accent) 10%, transparent);
+  --sheet-select-chrome: var(--s-soft);
+  --sheet-bg: var(--s-card);
+  --sheet-chrome: var(--s-bg);
+  --sheet-chrome-ink: var(--s-muted);
+  --sheet-line: var(--s-line);
+  --sheet-line-strong: var(--s-line-strong);
+  --sheet-link: var(--s-accent);
+}
+:root[data-web-design="spectrum"] .app-shell.studio-frame .scraper-view {
+  --scraper-accent: var(--s-accent); --scraper-ink: var(--s-ink); --scraper-muted: var(--s-muted);
+}
+:root[data-web-design="spectrum"] .studio-frame .topbar .ask-ai-button {
+  --ask-button-ink: var(--s-soft-ink);
+  --ask-button-bg: var(--s-soft);
+  --ask-button-line: var(--s-line-strong);
+  --ask-button-ink-hover: var(--s-accent-strong);
+  --ask-button-bg-hover: var(--s-soft);
+  --ask-button-line-hover: var(--s-accent);
+  --ask-button-kbd: var(--s-muted);
+}
+:root[data-web-design="spectrum"] .app-shell.studio-frame .topbar { border-color: var(--s-line); background: var(--s-card); }
+:root[data-web-design="spectrum"] :is(.studio-boot svg, .palette-list button.palette-ask > svg) { color: var(--s-accent); }
+:root[data-web-design="spectrum"] .studio-no-access-mark { background: var(--s-soft); color: var(--s-soft-ink); }
+:root[data-web-design="spectrum"] .studio-no-access .studio-no-access-primary { background: var(--s-accent); color: var(--s-on-accent); }
+:root[data-web-design="spectrum"] .studio-no-access .studio-no-access-primary:hover:not(:disabled) { background: var(--s-accent-strong); }
+
+@media (pointer: coarse) {
+  :root[data-web-design="spectrum"] .studio-frame :is(.simple-segment[role="tablist"], .people-tabs) [role="tab"] { min-height: 44px; }
+}

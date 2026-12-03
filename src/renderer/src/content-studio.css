@@ -463,7 +463,7 @@
 .cs-shell-integrated .cs-create-steps { border: 0; gap: 15px; padding: 0; margin-bottom: 25px; }
 .cs-shell-integrated .cs-create-steps > button { flex-direction: row; align-items: center; gap: 10px; }
 .cs-shell-integrated .cs-create-steps > button > span { width: 31px; height: 31px; background: #f3f6f6; color: #181e15; }
-.cs-shell-integrated .cs-create-steps > button[aria-selected="true"] > span { background: #c190ff; color: #181e15; box-shadow: none; }
+.cs-shell-integrated .cs-create-steps > button[aria-selected="true"] > span { background: var(--gt-accent, #c190ff); color: var(--s-on-accent, #181e15); box-shadow: none; }
 .cs-shell-integrated .cs-create-steps strong { font-size: 11px; font-weight: 500; }
 .cs-shell-integrated .cs-create-steps small { display: block; font-size: 9px; margin-top: 3px; }
 .cs-shell-integrated .cs-create-steps > button > svg { display: block; color: #747873; }
@@ -487,8 +487,8 @@
 .cs-shell-integrated .cs-summary-outputs { gap: 7px; }
 .cs-shell-integrated .cs-summary-config { gap: 11px; }
 .cs-shell-integrated .cs-campaign-summary .cs-field { margin-top: 22px; }
-.cs-shell-integrated .cs-generate { min-height: 41px; margin-top: 9px; background: #c190ff; border-color: #c190ff; color: #181e15; }
-.cs-shell-integrated .cs-generate:disabled { opacity: 1 !important; background: #eee9ff; border-color: #eee9ff; color: #62685e; }
+.cs-shell-integrated .cs-generate { min-height: 41px; margin-top: 9px; background: var(--gt-accent, #c190ff); border-color: var(--gt-accent, #c190ff); color: var(--s-on-accent, #181e15); }
+.cs-shell-integrated .cs-generate:disabled { opacity: 1 !important; background: var(--gt-selected, #eee9ff); border-color: var(--gt-selected, #eee9ff); color: #62685e; }
 .cs-shell-integrated .cs-empty, .cs-shell-integrated .cs-product-record, .cs-shell-integrated .cs-theme-card.selected { background: #f8faf9; }
 @media (max-width: 1250px) {
   .cs-shell-integrated .cs-create-layout { grid-template-columns: minmax(0,1fr) 255px; }
@@ -527,10 +527,10 @@
 .content-studio[data-edition="semrush"] .cs-feature-icon { color: #181e15; background: linear-gradient(135deg, #dceeeb, #eee9ff); border-radius: 18px; }
 .content-studio[data-edition="semrush"] .cs-entry-card { border-color: #dde4df; }
 .content-studio[data-edition="semrush"] .cs-entry-card:hover { border-color: #c190ff; background: #fff; }
-.content-studio[data-edition="semrush"] .cs-mini-icon, .content-studio[data-edition="semrush"] .cs-summary-outputs > div > span { color: #181e15; background: #eee9ff; }
+.content-studio[data-edition="semrush"] .cs-mini-icon, .content-studio[data-edition="semrush"] .cs-summary-outputs > div > span { color: #181e15; background: var(--gt-selected, #eee9ff); }
 .content-studio[data-edition="semrush"] .cs-deliverable-icon { color: #181e15; }
-.content-studio[data-edition="semrush"] .cs-deliverable.selected { background: #fcfaff; border-color: #a276d4; box-shadow: inset 0 0 0 1px #c190ff38; }
-.content-studio[data-edition="semrush"] .cs-create-steps > button[aria-selected="true"] > span { background: #c190ff; color: #181e15; }
+.content-studio[data-edition="semrush"] .cs-deliverable.selected { background: #fcfaff; border-color: var(--gt-accent, #a276d4); box-shadow: inset 0 0 0 1px #c190ff38; }
+.content-studio[data-edition="semrush"] .cs-create-steps > button[aria-selected="true"] > span { background: var(--gt-accent, #c190ff); color: var(--s-on-accent, #181e15); }
 .content-studio[data-edition="semrush"] .cs-draft-note > span { color: #181e15; }
 .content-studio[data-edition="semrush"] .cs-section-heading > button:not(.cs-quiet),
 .content-studio[data-edition="semrush"] .cs-form-actions > button,
@@ -542,18 +542,18 @@
 .content-studio[data-edition="semrush"] .cs-empty > button,
 .content-studio[data-edition="semrush"] .cs-retry-control > button,
 .content-studio[data-edition="semrush"] .cs-google-import > button,
-.content-studio[data-edition="semrush"] .cs-generate { background: #c190ff; color: #181e15; border-color: #c190ff; border-radius: 999px; }
+.content-studio[data-edition="semrush"] .cs-generate { background: var(--gt-accent, #c190ff); color: var(--s-on-accent, #181e15); border-color: var(--gt-accent, #c190ff); border-radius: 999px; }
 .content-studio[data-edition="semrush"] .cs-section-heading > button:not(.cs-quiet):hover,
 .content-studio[data-edition="semrush"] .cs-form-actions > button:hover,
 .content-studio[data-edition="semrush"] .cs-knowledge-save-buttons > button:not(.cs-quiet):hover,
 .content-studio[data-edition="semrush"] .cs-run-cost button:hover,
 .content-studio[data-edition="semrush"] .cs-theme-review > button:hover,
 .content-studio[data-edition="semrush"] .cs-wizard-footer > button:not(.cs-quiet):hover,
-.content-studio[data-edition="semrush"] .cs-generate:hover { background: #e0c7ff; border-color: #e0c7ff; filter: none; }
+.content-studio[data-edition="semrush"] .cs-generate:hover { background: var(--gt-accent-hover, #e0c7ff); border-color: var(--gt-accent-hover, #e0c7ff); filter: none; }
 @media (max-width: 1050px) { .content-studio[data-edition="semrush"] .cs-hero-pattern { width: 275px; right: -21px; opacity: .45; } }
 @media (max-width: 760px) { .content-studio[data-edition="semrush"] .cs-hero-pattern { display: none; } }
 
-.content-studio[data-edition="semrush"] .cs-generate:disabled { background: #eee9ff; border-color: #eee9ff; color: #62685e; }
+.content-studio[data-edition="semrush"] .cs-generate:disabled { background: var(--gt-selected, #eee9ff); border-color: var(--gt-selected, #eee9ff); color: #62685e; }
 
 /* Semrush workspaces: an expressive entry point, quiet focused work surfaces. */
 .content-studio[data-edition="semrush"] .cs-hero { padding: 30px 32px; margin: 2px 0 24px; border-radius: 22px; overflow: hidden; background: linear-gradient(112deg, #dceeeb 0%, #edf5f2 62%, #eee9ff 100%); }
@@ -574,7 +574,7 @@
 .content-studio[data-edition="semrush"] .cs-entry-card p { font-size: 12px; line-height: 1.6; margin-top: 9px; }
 .content-studio[data-edition="semrush"] .cs-entry-card small { display: inline-flex; align-items: center; gap: 7px; margin-top: 17px; font-size: 11px; line-height: 1.5; font-weight: 600; }
 .content-studio[data-edition="semrush"] .cs-entry-card > svg { margin-top: 3px; }
-.content-studio[data-edition="semrush"] .cs-entry-research { background: #c190ff; color: #181e15; }
+.content-studio[data-edition="semrush"] .cs-entry-research { background: var(--gt-accent, #c190ff); color: var(--s-on-accent, #181e15); }
 .content-studio[data-edition="semrush"] .cs-entry-research:hover { background: #d0aaff; border-color: #a97ad9; }
 .content-studio[data-edition="semrush"] .cs-entry-research p, .content-studio[data-edition="semrush"] .cs-entry-research small { color: #2e233c; }
 .content-studio[data-edition="semrush"] .cs-entry-content { background: #181e15; color: #fff; }
@@ -618,7 +618,7 @@
 .content-studio[data-edition="semrush"] .cs-field > input, .content-studio[data-edition="semrush"] .cs-field > select, .content-studio[data-edition="semrush"] .cs-field > textarea { font-size: 13px; border-radius: 10px; padding: 11px 13px; }
 .content-studio[data-edition="semrush"] .cs-field > small, .content-studio[data-edition="semrush"] .cs-check small, .content-studio[data-edition="semrush"] .cs-program-source-options p, .content-studio[data-edition="semrush"] .cs-field-heading p, .content-studio[data-edition="semrush"] .cs-panel-title p { font-size: 11px; }
 .content-studio[data-edition="semrush"] .cs-source-group { padding: 19px; border-radius: 12px; }
-.content-studio[data-edition="semrush"] .cs-source-group.selected { background: #fcfaff; border-color: #a276d4; }
+.content-studio[data-edition="semrush"] .cs-source-group.selected { background: #fcfaff; border-color: var(--gt-accent, #a276d4); }
 .content-studio[data-edition="semrush"] .cs-details > summary { font-size: 12px; }
 .content-studio[data-edition="semrush"] .cs-program-source-options .cs-details > summary { font-size: 11px; }
 .content-studio[data-edition="semrush"] .cs-form-actions > span, .content-studio[data-edition="semrush"] .cs-status { font-size: 10px; }
@@ -639,14 +639,14 @@
 .content-studio[data-edition="semrush"] .cs-dataset-picker, .content-studio[data-edition="semrush"] .cs-review-context, .content-studio[data-edition="semrush"] .cs-product-record, .content-studio[data-edition="semrush"] .cs-inline-empty, .content-studio[data-edition="semrush"] .cs-empty { background: #f3f6f6; }
 .content-studio[data-edition="semrush"] .cs-source-pill { background: #f3f6f6; color: #465342; border-color: #e1e6e2; font-size: 11px; border-radius: 999px; }
 .content-studio[data-edition="semrush"] .cs-theme-card.selected { background: #fcfaff; }
-.content-studio[data-edition="semrush"] .cs-theme-evidence code { background: #eee9ff; color: #181e15; }
+.content-studio[data-edition="semrush"] .cs-theme-evidence code { background: var(--gt-selected, #eee9ff); color: #181e15; }
 .content-studio[data-edition="semrush"] .cs-run-detail > progress, .content-studio[data-edition="semrush"] .cs-run-detail > progress::-webkit-progress-bar { background: #f3f6f6; }
 .content-studio[data-edition="semrush"] .cs-library-list { background: #f3f6f6; border-color: transparent; }
 .content-studio[data-edition="semrush"] .cs-search-input { background: #fff; border-radius: 10px; }
 .content-studio[data-edition="semrush"] .cs-search-input input { font-size: 12px; min-height: 39px; }
 .content-studio[data-edition="semrush"] .cs-library-filters > select { font-size: 11px; border-radius: 10px; }
 .content-studio[data-edition="semrush"] .cs-asset-list > button { padding: 16px 12px; border-radius: 11px; }
-.content-studio[data-edition="semrush"] .cs-asset-list > button.selected { background: #eee9ff; border-color: #a276d4; }
+.content-studio[data-edition="semrush"] .cs-asset-list > button.selected { background: var(--gt-selected, #eee9ff); border-color: var(--gt-accent, #a276d4); }
 .content-studio[data-edition="semrush"] .cs-asset-list > button strong { font-size: 12px; }
 .content-studio[data-edition="semrush"] .cs-asset-list > button small { font-size: 11px; }
 .content-studio[data-edition="semrush"] .cs-asset-tools { gap: 12px; }

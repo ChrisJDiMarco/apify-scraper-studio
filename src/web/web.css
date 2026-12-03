@@ -1,29 +1,121 @@
-/* Browser studio: sign-in and loading screens around the same app the Mac version renders. */
-.web-loading { min-height: 100vh; display: grid; place-items: center; gap: 12px; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #5f6b62; background: #f6f7f3; }
-.web-loading button { margin-left: 8px; }
-.web-login { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; background: radial-gradient(at 80% 20%, #e7eeda, transparent 60%), #f6f7f3; font-family: system-ui, sans-serif; color: #181e15; }
-.web-login form:not(.web-login-admin):not(.web-login-email), .web-login section { width: min(380px, 100%); display: grid; gap: 12px; padding: 28px; border: 1px solid #dfe4df; border-radius: 16px; background: #fff; box-shadow: 0 18px 40px rgba(24, 30, 21, .08); }
-.web-login h1 { margin: 0; font-size: 24px; letter-spacing: -.5px; }
-.web-login p { margin: 0; font-size: 14px; line-height: 1.55; color: #5f6b62; }
-/* Signed out: the sign-in link leads; the admin password sits below for the few who have it. */
-.web-login .web-login-lead { font-size: 15px; color: #181e15; }
-.web-login .web-login-hint { padding: 10px 12px; border-radius: 10px; background: #f1f4ef; color: #3c463a; font-weight: 550; }
-.web-login-admin { display: grid; gap: 10px; margin-top: 6px; padding-top: 16px; border-top: 1px solid #e3e8e4; }
-.web-login-admin h2 { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .4px; text-transform: uppercase; color: #62685e; }
-.web-login label { font-size: 13px; font-weight: 600; }
-.web-login input { min-height: 42px; padding: 8px 12px; border: 1px solid #cfd6cf; border-radius: 10px; font: inherit; font-size: 15px; }
-.web-login button { min-height: 42px; border: 0; border-radius: 999px; background: #181e15; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
-.web-login button:disabled { opacity: .5; cursor: default; }
-.web-login .web-login-error { color: #9a3d22; }
+/* Browser sign-in and loading screens use the same tokens as the studio. */
+.web-loading {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px;
+  color: var(--gt-muted);
+  background: var(--gt-canvas);
+}
+.web-login {
+  height: 100dvh;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: 32px 16px;
+  background: var(--gt-canvas);
+  color: var(--gt-ink);
+}
+.web-login > section {
+  width: min(408px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 28px;
+  border: 1px solid var(--gt-outline);
+  border-radius: 16px;
+  background: var(--gt-surface);
+}
+.web-login h1 { margin: 0; font-size: clamp(24px, 4vw, 36px); font-weight: 760; line-height: 1.13; letter-spacing: -.04em; }
+.web-login p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--gt-muted); }
+.web-login [role="alert"] { color: var(--gt-danger); }
+.web-login .web-login-hint { padding: 10px 12px; border-radius: 8px; background: var(--gt-canvas); color: var(--gt-muted); }
 
-/* Sign in with Google, the "or" divider, the emailed-link form and the admin password tucked under it. */
-.web-login .web-login-google { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; border: 1px solid #cfd6cf; border-radius: 999px; background: #fff; color: #1f1f1f; font-weight: 600; font-size: 15px; text-decoration: none; }
-.web-login .web-login-google:hover { background: #f6f7f3; }
-.web-login .web-login-google:focus-visible, .web-login button:focus-visible, .web-login summary:focus-visible { outline: 3px solid #c190ff; outline-offset: 2px; }
-.web-login .web-login-or { display: flex; align-items: center; gap: 10px; color: #8a938b; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
-.web-login .web-login-or::before, .web-login .web-login-or::after { content: ''; flex: 1; height: 1px; background: #e3e8e4; }
-.web-login-email { display: grid; gap: 10px; }
-.web-login button.web-login-secondary { background: #fff; color: #181e15; border: 1px solid #cfd6cf; }
-.web-login-more { margin-top: 6px; padding-top: 12px; border-top: 1px solid #e3e8e4; }
-.web-login-more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #62685e; }
-.web-login-more .web-login-admin { margin-top: 10px; padding-top: 0; border-top: 0; }
+.web-login-split {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  padding: 0;
+  background: var(--gt-surface);
+}
+.web-login-split > section {
+  width: min(408px, 100%);
+  padding: 32px 24px;
+  border: 0;
+  border-radius: 0;
+}
+.web-login-brand {
+  align-self: stretch;
+  min-width: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 36px;
+  overflow: hidden;
+  padding: clamp(24px, 4vw, 56px);
+  color: #fff;
+  background: var(--gt-navy);
+}
+.web-login-wordmark { display: flex; align-items: center; gap: 12px; font-size: 16px; }
+.web-login-wordmark img { display: block; border-radius: 9px; }
+.web-login-wordmark span { padding: 2px 7px; border: 1px solid rgb(255 255 255 / 26%); border-radius: 7px; font-size: 12px; color: var(--gt-gold); }
+.web-login-thread { width: 100%; height: clamp(160px, 30vh, 280px); display: block; flex: none; }
+.web-login-story { display: grid; gap: 16px; padding-bottom: 12px; }
+.web-login-story p:first-child { color: #fff; font-size: clamp(31px, 4.5vw, 64px); line-height: 1.02; letter-spacing: -.05em; font-weight: 780; }
+.web-login-story p + p { max-width: 400px; color: #d4d9eb; font-size: 15px; }
+
+.web-login :is(.web-login-admin, .web-login-email) { display: grid; gap: 10px; }
+.web-login-admin { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--gt-divider); }
+.web-login-admin h2 { margin: 0; font-size: 13px; font-weight: 680; color: var(--gt-muted); }
+.web-login label { color: var(--gt-ink); font-size: 13px; font-weight: 620; }
+.web-login input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--gt-input-outline);
+  border-radius: 8px;
+  background: var(--gt-surface);
+  color: var(--gt-ink);
+  font: inherit;
+}
+.web-login :is(button, .web-login-google) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--gt-accent);
+  font: inherit;
+  font-weight: 670;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: none;
+  transform: none;
+}
+.web-login :is(button, .web-login-google):hover:not(:disabled) { background: var(--gt-accent-hover); color: #fff; box-shadow: none; transform: none; }
+.web-login button:disabled { background: var(--gt-canvas); color: var(--gt-muted); cursor: default; opacity: 1; }
+.web-login .web-login-google svg { width: 22px; height: 22px; padding: 3px; border-radius: 5px; background: #fff; }
+.web-login :is(input, button, a, summary):focus-visible { outline: 2px solid var(--gt-accent); outline-offset: 3px; }
+.web-login .web-login-or { display: flex; align-items: center; gap: 10px; color: var(--gt-muted); font-size: 12px; }
+.web-login .web-login-or::before, .web-login .web-login-or::after { content: ''; flex: 1; height: 1px; background: var(--gt-divider); }
+.web-login button.web-login-secondary { color: var(--gt-ink); background: var(--gt-surface); border-color: var(--gt-outline); }
+.web-login button.web-login-secondary:hover:not(:disabled) { color: var(--gt-ink); background: var(--gt-canvas); }
+.web-login button.web-login-secondary:disabled { color: var(--gt-muted); background: var(--gt-canvas); }
+.web-login-more { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--gt-divider); }
+.web-login-more summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-size: 13px; font-weight: 620; color: var(--gt-muted); }
+.web-login-more .web-login-admin { margin-top: 2px; padding-top: 0; border-top: 0; }
+
+@media (max-width: 690px) {
+  .web-login-split { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .web-login-brand { min-height: 0; gap: 16px; padding: 20px 24px 22px; }
+  .web-login-thread { height: 108px; }
+  .web-login-story { gap: 7px; padding-bottom: 0; }
+  .web-login-story p:first-child { font-size: clamp(26px, 7.5vw, 42px); }
+  .web-login-story p + p { font-size: 13px; }
+  .web-login-split > section { padding: 28px 24px 40px; }
+}

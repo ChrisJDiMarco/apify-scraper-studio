@@ -13,7 +13,7 @@
 .people-mac-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; color: var(--s-soft-ink); background: var(--s-card); border-radius: 14px; box-shadow: 0 1px 3px rgba(24, 30, 21, .08); }
 .people-steps { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; }
 .people-steps li { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--s-ink); }
-.people-steps li > span { display: grid; place-items: center; width: 24px; height: 24px; font-size: 12.5px; font-weight: 700; background: var(--s-accent); border-radius: 50%; }
+.people-steps li > span { display: grid; place-items: center; width: 24px; height: 24px; font-size: 12.5px; font-weight: 700; color: var(--s-on-accent, var(--s-ink)); background: var(--s-accent); border-radius: 50%; }
 .people-steps li + li::before { content: '→'; margin-right: 10px; color: var(--s-muted); }
 .people-steps.is-stacked { flex-direction: column; gap: 10px; max-width: 640px; }
 .people-steps.is-stacked li { align-items: flex-start; line-height: 1.5; }
