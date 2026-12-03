@@ -13,6 +13,7 @@
   --gt-accent-hover: #243ab3;
   --gt-selected: #ebefff;
   --gt-selected-ink: #2439a5;
+  --gt-text-selection: #dce3ff;
   --gt-navy: #10182b;
   --gt-gold: #e1b758;
   --gt-gold-ink: #725018;
@@ -30,6 +31,15 @@
   font-family: var(--gt-font);
   background: var(--gt-canvas);
   color: var(--gt-ink);
+}
+
+/* Set the accent at the root so workspace menus and dialogs rendered in portals inherit it too. */
+:root[data-web-design="spectrum"]:has(.app-shell.studio-frame[data-edition="semrush"]) {
+  --gt-accent: #6b36b5;
+  --gt-accent-hover: #55258f;
+  --gt-selected: #f4e9ff;
+  --gt-selected-ink: #552887;
+  --gt-text-selection: #e8d6fd;
 }
 
 :root[data-web-design="spectrum"],
@@ -125,7 +135,7 @@
   background: #ff642d;
 }
 :root[data-web-design="spectrum"] .studio-frame .studio-sidebar .sb-switcher[data-workspace-edition="semrush"] + .sb-menu .sb-menu-item[aria-checked="true"] {
-  background: #f4e9ff;
+  background: var(--gt-selected);
 }
 :root[data-web-design="spectrum"] .studio-frame .studio-bottom-nav button.active { color: var(--s-soft-ink); }
 
@@ -136,7 +146,7 @@
 :root[data-web-design="spectrum"] .studio-frame :is(.simple-page-head, .studio-page-head) p { color: var(--s-muted); }
 :root[data-web-design="spectrum"] .studio-frame[data-edition] :is(input, textarea, select, button, summary, a):focus-visible { outline-color: var(--s-focus); }
 :root[data-web-design="spectrum"] .studio-frame[data-edition] :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--s-accent); }
-:root[data-web-design="spectrum"] ::selection { color: var(--gt-ink); background: #dce3ff; }
+:root[data-web-design="spectrum"] ::selection { color: var(--gt-ink); background: var(--gt-text-selection); }
 :root[data-web-design="spectrum"] .studio-frame :is(.simple-field, .studio-field, .cs-field) > :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
   border-color: var(--s-line-strong);
   border-radius: var(--s-radius-control);
