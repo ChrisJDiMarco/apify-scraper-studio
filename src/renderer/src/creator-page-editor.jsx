@@ -5,9 +5,9 @@ import { useConfirm } from './confirm-dialog.jsx';
 import './creator-page-editor.css';
 
 const SECTIONS = [
-  { kind: 'brief', title: 'Briefs', action: 'Add from Trends', icon: FileText },
-  { kind: 'data', title: 'Data drops', action: 'Add data drop', icon: Upload },
-  { kind: 'update', title: 'Updates', action: 'Write an update', icon: Plus },
+  { kind: 'brief', action: 'Add from Trends', icon: FileText },
+  { kind: 'data', action: 'Add data drop', icon: Upload },
+  { kind: 'update', action: 'Write an update', icon: Plus },
 ];
 const newItem = (kind, trend) => ({
   id: crypto.randomUUID(), kind, title: trend?.title || '', body: trend?.summary || '', links: [], files: [],
@@ -79,6 +79,15 @@ export function CreatorPageEditor({ api, channelId, initialTrendId, onDirty, onN
     [list[index], list[other]] = [list[other], list[index]];
     setDraft({ ...draft, items: list });
   }
+  function moveSection(index, direction) {
+    setDraft((current) => {
+      const sections = [...current.sections];
+      const other = index + direction;
+      if (other < 0 || other >= sections.length) return current;
+      [sections[index], sections[other]] = [sections[other], sections[index]];
+      return { ...current, sections };
+    });
+  }
   async function save() {
     const result = await write({ action: 'save', rev: page.rev, draft, ...(password ? { password } : {}) });
     setPage(result);
@@ -110,7 +119,7 @@ export function CreatorPageEditor({ api, channelId, initialTrendId, onDirty, onN
   const live = Boolean(page.published);
   const status = live ? page.published.rev !== page.rev || dirty ? 'Live · Unpublished changes' : 'Live' : 'Draft';
   const baseUrl = live ? new URL(page.url, window.location.origin).href : '';
-  const groups = SECTIONS.map((section) => ({ ...section, items: draft.items.filter((item) => item.kind === section.kind) }));
+  const groups = draft.sections.map((section) => ({ ...section, items: draft.items.filter((item) => item.kind === section.kind) }));
   return <section className="creator-editor" aria-labelledby={titleId}>
     <header className="creator-editor-head">
       <div><h2 id={titleId}>Creator briefing</h2><span className="creator-status" data-live={live}>{status}</span></div>
@@ -164,8 +173,15 @@ export function CreatorPageEditor({ api, channelId, initialTrendId, onDirty, onN
         <option value="">{page.trends.length ? 'Select a trend' : 'No ready trends for this channel'}</option>
         {page.trends.map((trend) => <option key={trend.id} value={trend.id}>{trend.title}</option>)}
       </select></label><button className="simple-primary" type="button" disabled={!trendId} onClick={() => add('brief', page.trends.find((trend) => trend.id === trendId))}>Add brief</button></div>}
-      {groups.map(({ kind, title, items }) => <section className="creator-group" key={kind}>
-        <h3>{title}</h3>
+      {groups.map(({ kind, title, items }, index) => <section className="creator-group" key={kind} aria-label={title || 'Unnamed section'}>
+        <div className="creator-group-head">
+          <label>Section name<input maxLength={80} required value={title} onChange={(event) => {
+            const name = event.target.value;
+            setDraft((current) => ({ ...current, sections: current.sections.map((section) => section.kind === kind ? { ...section, title: name } : section) }));
+          }} /></label>
+          <button type="button" className="creator-icon" aria-label={`Move ${title || 'section'} section up`} disabled={!index} onClick={() => moveSection(index, -1)}><ArrowUp size={16} aria-hidden="true" /></button>
+          <button type="button" className="creator-icon" aria-label={`Move ${title || 'section'} section down`} disabled={index === groups.length - 1} onClick={() => moveSection(index, 1)}><ArrowDown size={16} aria-hidden="true" /></button>
+        </div>
         {items.map((item, index) => <article key={item.id} className="creator-item">
           <div className="creator-item-head">
             <button className="creator-item-title" type="button" aria-expanded={activeId === item.id} onClick={() => setActiveId(activeId === item.id ? '' : item.id)}>{item.title || 'Untitled'}</button>

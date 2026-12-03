@@ -91,6 +91,17 @@ describe('guided setup of a research program', () => {
     expect(overlap).toHaveTextContent('Reddit · r/seo');
     expect(overlap).not.toHaveTextContent('Paused source');
     expect(x).toHaveValue('https://twitter.com/Semrush');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    type('What should research follow?', 'GEO visibility in AI answers');
+    next();
+    expect(screen.getByRole('status')).toHaveTextContent('2 shared sources');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Same research focus');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    type('What should research follow?', 'PPC paid search campaigns');
+    next();
+    fireEvent.change(within(screen.getByRole('group', { name: 'X accounts' })).getByRole('textbox', { name: 'Add your own' }), { target: { value: '@PaidSearchExample' } });
+    fireEvent.change(within(screen.getByRole('group', { name: 'Subreddits' })).getByRole('textbox', { name: 'Add your own' }), { target: { value: 'r/PPC' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No shared sources');
     expect(api.estimateProgramSetup).not.toHaveBeenCalled();
     expect(api.suggestProgramSetup).not.toHaveBeenCalled();
     expect(api.saveResearchProgram).not.toHaveBeenCalled();

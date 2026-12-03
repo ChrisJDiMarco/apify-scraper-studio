@@ -9,6 +9,7 @@ const TYPES = Object.freeze({
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
 });
 const KINDS = Object.freeze({ brief: 'Briefs', data: 'Data drops', update: 'Updates' });
+const defaultSections = () => Object.entries(KINDS).map(([kind, title]) => ({ kind, title }));
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_PAGE_FILES = 100 * 1024 * 1024;
 const MAX_ITEMS = 60;
@@ -21,6 +22,19 @@ const slugPath = (slug) => '/briefing/' + slug;
 const attachmentPath = (slug, id) => slugPath(slug) + '/file/' + id;
 const isId = (value) => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
 const image = (type) => type.startsWith('image/');
+
+function validateSections(value) {
+  if (!Array.isArray(value) || value.length !== Object.keys(KINDS).length || new Set(value.map((section) => section?.kind)).size !== value.length) {
+    throw fail('Choose an order for all three briefing sections.');
+  }
+  return value.map((section) => {
+    const { kind, title } = section || {};
+    if (typeof kind !== 'string' || !Object.hasOwn(KINDS, kind)) throw fail('Choose a valid briefing section.');
+    const name = typeof title === 'string' ? title.trim() : '';
+    if (!name || name.length > 80) throw fail('Give each section a name of up to 80 characters.');
+    return { kind, title: name };
+  });
+}
 
 function pilotChannel(pilot, workspaceId, viewer) {
   if (!pilot || !viewer || viewer.preview || viewer.disabled) return '';
@@ -100,11 +114,12 @@ function createCreatorPages({ root, pilot = '', review = false }) {
       return { id: item.id, kind, ...(trendId ? { trendId } : undefined), title: text(item.title, 160), body: text(item.body, 5000),
         links: array(item.links).slice(0, 8).filter((link) => text(link?.url, 1500)).map((link) => ({ label: text(link.label, 100), url: checkUrl(link.url) })), files };
     });
-    return { title: text(input?.title, 150), intro: text(input?.intro, 800), access: input?.access === 'anyone' ? 'anyone' : 'password', items: nextItems };
+    const sections = input?.sections === undefined ? page.draft.sections || defaultSections() : validateSections(input.sections);
+    return { title: text(input?.title, 150), intro: text(input?.intro, 800), access: input?.access === 'anyone' ? 'anyone' : 'password', sections, items: nextItems };
   }
   function result(page, context) {
     return {
-      rev: page.rev, draft: page.draft, files: Object.values(page.files),
+      rev: page.rev, draft: { ...page.draft, sections: page.draft.sections || defaultSections() }, files: Object.values(page.files),
       published: page.live ? { at: page.live.at, rev: page.live.rev, access: page.live.access } : null,
       hasPassword: Boolean(page.password), url: page.live ? slugPath(page.slug) : '',
       reviewCode: page.live && review ? page.reviewCode : '', review, trends: context.trends,
@@ -207,10 +222,10 @@ function renderPage(contents, { slug, files, review = false, preview = false }) 
       ? `<li><img src="${url}" alt="${escape(item.title)}" loading="lazy"><br><a href="${url}?download=1">Download ${escape(file.name)}</a></li>`
       : `<li><a href="${url}?download=1">Download ${escape(file.name)}</a></li>`;
   }
-  const body = Object.entries(KINDS).map(([kind, title]) => {
+  const body = (contents.sections || defaultSections()).map(({ kind, title }) => {
     const items = contents.items.filter((item) => item.kind === kind);
     if (!items.length) return '';
-    return `<section><h2>${title}</h2>${items.map((item) => `<article><h3>${escape(item.title || 'Untitled')}</h3>${item.body ? `<p>${escape(item.body)}</p>` : ''}
+    return `<section><h2>${escape(title)}</h2>${items.map((item) => `<article><h3>${escape(item.title || 'Untitled')}</h3>${item.body ? `<p>${escape(item.body)}</p>` : ''}
       ${item.links.length ? `<ul>${item.links.map(({ label, url }) => `<li><a href="${escape(url)}" rel="noreferrer">${escape(label || url)}</a></li>`).join('')}</ul>` : ''}
       ${item.files.length ? `<ul>${item.files.map((id) => showFile(id, item)).join('')}</ul>` : ''}</article>`).join('')}</section>`;
   }).join('');

@@ -27,6 +27,8 @@
 .creator-add { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .creator-add > button { min-height: 44px; justify-content: center; }
 .creator-group { display: grid; gap: 8px; }
+.creator-group-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
+.creator-group-head .creator-icon { min-width: 44px; min-height: 44px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-card); }
 .creator-item-head { padding: 8px 12px; flex-wrap: nowrap; }
 .creator-item-fields { border-top: 1px solid var(--s-line, #e3e8e4); }
 .creator-item-title { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; font: inherit; font-weight: 700; }

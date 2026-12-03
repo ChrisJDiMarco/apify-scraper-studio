@@ -39,7 +39,7 @@ const AUDITED = new Set(['saveMember', 'removeMember', 'createSignInLink', 'revo
 // answers from the channel projection only (src/main/ask-channel.js), in that person's channel space of conversations
 // and memory (ask-store.js), with pictures only for a role that makes channel assets.
 const ASK_METHODS = Object.freeze(['readAskProgress', 'cancelAsk', 'askHelp', 'listAskConversations', 'readAskConversation', 'renameAskConversation', 'deleteAskConversation', 'recordAskOutcome', 'listAskMemory', 'saveAskMemory', 'forgetAskMemory', 'createHelpImage', 'saveHelpImage', 'listHelpImages', 'readHelpImage']);
-const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
+const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelFormatExamples', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
 // The methods that read a file the browser uploads first (web-api.js FILE_PICKERS), for studio-server's upload check.
 const UPLOAD_METHODS = Object.freeze(['importStudioSource', 'importWorkbook', 'pickImportFile', 'openSetupFile', 'applySetup', 'addBrandImage', 'addChannelReference', 'stageKitReference']);
 const osName = () => { try { return os.userInfo().username || 'You'; } catch (_) { return 'You'; } };
@@ -249,6 +249,10 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
       return Object.fromEntries(['channelId', 'action', 'rev', 'draft', 'password', 'name', 'data', 'trendId'].map((field) => [field, payload[field]]));
     } },
     readChannelSettings: { channel: (payload, viewer) => ({ channelId: viewer.channelId }) },
+    saveChannelFormatExamples: { channel: (payload, viewer) => {
+      if (payload.channelId !== viewer.channelId) throw policy.refusal('outOfScope');
+      return { channelId: viewer.channelId, formatId: text(payload.formatId), revision: payload.revision, examples: payload.examples };
+    } },
     saveChannelKnowledge: { channel: (payload, viewer) => ({ channelId: viewer.channelId, knowledge: record(payload.knowledge) }) },
     saveChannelInstructions: { channel: (payload, viewer) => ({ channelId: viewer.channelId, ...Object.fromEntries(['promptId', 'blocks', 'expectedVersion', 'note'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },
     revertChannelInstructions: { channel: (payload, viewer) => ({ channelId: viewer.channelId, ...Object.fromEntries(['promptId', 'toVersion', 'expectedVersion', 'note'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },

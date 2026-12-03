@@ -75,6 +75,24 @@ describe('a channel’s settings', () => {
     await waitFor(() => expect(calls.saveChannelAssetType).toHaveBeenLastCalledWith(expect.objectContaining({ channelId: 'social', name: 'Blog hero image', kind: 'image', size: '1024x1536' })));
     expect(await screen.findByRole('region', { name: 'Blog hero image' })).toHaveTextContent('Portrait');
   });
+  it('lets a channel owner save examples on one format without changing the other formats', async () => {
+    const formatExamples = {};
+    const calls = {
+      ...api(),
+      readChannelSettings: vi.fn(async () => ({ ...settings('blog'), formatExamples: { ...formatExamples } })),
+      saveChannelFormatExamples: vi.fn(async ({ formatId, examples, revision }) => (formatExamples[formatId] = { examples, revision: revision + 1 })),
+    };
+    show(<ChannelSettings api={calls} channelId="blog" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Asset types' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add example' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Example 1 title' }), { target: { value: 'Product announcement' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sample or notes' }), { target: { value: 'Lead with the change.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save examples' }));
+    expect(await screen.findByText('Product announcement')).toBeInTheDocument();
+    expect(calls.saveChannelFormatExamples).toHaveBeenCalledWith({ channelId: 'blog', formatId: 'assets.blogshort', revision: 0, examples: [{ title: 'Product announcement', sample: 'Lead with the change.', url: '' }] });
+    fireEvent.click(screen.getByRole('button', { name: /Blog long/ }));
+    expect(screen.queryByText('Product announcement')).not.toBeInTheDocument();
+  });
   it('requires a description before choosing an image and keeps the saved example on the channel', async () => {
     const reference = { id: 'image-1', name: 'example.png', description: 'Bold headline, simple layout.' };
     const calls = { ...api(), addChannelReference: vi.fn(async () => ({ reference, dataUrl: 'data:image/png;base64,YQ==' })), saveChannelReference: vi.fn(async ({ description }) => ({ reference: { ...reference, description } })), removeChannelReference: vi.fn(async () => ({ removed: 'image-1' })) };

@@ -190,6 +190,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   const confirm = useConfirm();
   const detailId = useId();
   const inspection = useRef(null);
+  const guard = useUnsavedGuard();
   const [selected, select] = useState('');
   const [editing, setEditing] = useState(null);
   const [archiving, setArchiving] = useState(false);
@@ -197,6 +198,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
+  const [examplesDirty, setExamplesDirty] = useState(false);
   const prompts = list(data.prompts);
   const savedTypes = list(data.assetTypes);
   const formats = data.formats || prompts.map(detail => ({ id: detail.prompt.id, kind: 'text', name: detail.prompt.name, promptId: detail.prompt.id }));
@@ -238,7 +240,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
     finally { setSaving(false); }
   }
   async function setArchived(type, archived) {
-    if (viewer.preview || archiving) return;
+    if (viewer.preview || archiving || !leaveExamples()) return;
     if (archived && !(await confirm({ title: `Archive “${type.name}”?`, lines: ['This removes the type from new asset sets. You can restore it here, and existing assets stay available.'], confirmLabel: 'Archive asset type', tone: 'danger' }))) return;
     setArchiving(true); setProblem('');
     try {
@@ -248,7 +250,9 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
     finally { setArchiving(false); }
   }
   const archived = savedTypes.filter(type => type.archived);
+  const leaveExamples = () => !examplesDirty || guard.confirmLeave();
   function inspect(type) {
+    if (type.id === current?.id || !leaveExamples()) return;
     select(type.id);
     if (window.matchMedia?.('(max-width: 680px)').matches) window.requestAnimationFrame(() => {
       inspection.current?.focus({ preventScroll: true });
@@ -258,7 +262,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   return <div className="channel-prompts" data-spot="channel.asset-types">
     <header className="channel-types-head">
       <div><h2>Asset types</h2><p>Choose a format to see its output and instructions. These formats appear in Make channel assets.</p></div>
-      {mayManageTypes && !editing && <button type="button" className="simple-primary" {...writeProps(viewer)} onClick={() => setEditing({})}><Plus size={16} aria-hidden="true" />Add format</button>}
+      {mayManageTypes && !editing && <button type="button" className="simple-primary" {...writeProps(viewer)} onClick={() => { if (leaveExamples()) setEditing({}); }}><Plus size={16} aria-hidden="true" />Add format</button>}
     </header>
     <SaveBar changes={changes} saving={saving} saveLabel={changes && changedPrompts.length > 1 ? 'Save instructions' : 'Save instruction'} onSave={saveAll} onDiscard={() => { setDrafts({}); setNote(''); setProblem(''); }} />
     {changes > 0 && <label className="studio-field channel-history-note"><span>Note for the history</span><input value={note} maxLength={200} disabled={saving} placeholder="What changed, and why" onChange={(event) => setNote(event.target.value)} /></label>}
@@ -274,8 +278,9 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
         </div>
         {!current ? <EmptyBlock title="No asset types yet">Add a format to use it when making channel assets.</EmptyBlock> :
           <section ref={inspection} id={detailId} tabIndex={-1} className="channel-type-detail" aria-label={current.name}>
-            <header><div><p>{current.customType ? `Custom ${TYPE_LABELS[current.kind].toLowerCase()} format` : `${TYPE_LABELS[current.kind] || 'Asset'} format`}</p><h3>{current.name}</h3></div>{current.customType && mayManageTypes && <div className="channel-actions"><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => setEditing(current)}><Pencil size={14} aria-hidden="true" />Edit format</button><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => setArchived(current, true)}><Archive size={14} aria-hidden="true" />Archive</button></div>}</header>
+            <header><div><p>{current.customType ? `Custom ${TYPE_LABELS[current.kind].toLowerCase()} format` : `${TYPE_LABELS[current.kind] || 'Asset'} format`}</p><h3>{current.name}</h3></div>{current.customType && mayManageTypes && <div className="channel-actions"><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => { if (leaveExamples()) setEditing(current); }}><Pencil size={14} aria-hidden="true" />Edit format</button><button type="button" className="studio-quiet" {...writeProps(viewer, archiving)} onClick={() => setArchived(current, true)}><Archive size={14} aria-hidden="true" />Archive</button></div>}</header>
             {list(current.sections).length > 0 && <div className="channel-type-sections"><h4>Output sections</h4><ol>{current.sections.map((heading, index) => <li key={index}>{heading}</li>)}</ol></div>}
+            <FormatExamples key={current.id} api={api} viewer={viewer} channelId={data.channelId} formatId={current.id} entry={data.formatExamples?.[current.id]} onDirty={setExamplesDirty} onSaved={onSaved} onNotice={onNotice} />
             {current.customType ? <div className="channel-type-sections">
               {current.kind === 'image' && <p>{IMAGE_FORMAT_SIZES[current.size]} · Uses this channel’s image examples</p>}
               <h4>{current.kind === 'image' ? 'Visual guidance' : 'Writing instructions'}</h4>
@@ -285,6 +290,61 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
                 <div className="channel-type-sections"><h4>Generation guidance</h4><p>{current.kind === 'image' ? 'Image generation uses the studio’s visual prompts and this channel’s image examples.' : 'Short video uses the studio’s video prompts. Select it when making channel assets to include it in a set.'}</p>{can(viewer, 'listPrompts') && <a className="simple-link" href="#/studio/prompts">Open Prompt Library <ChevronRight size={13} aria-hidden="true" /></a>}</div>}
           </section>}
       </div>}
+  </div>;
+}
+
+function FormatExamples({ api, viewer, channelId, formatId, entry, onDirty, onSaved, onNotice }) {
+  const baseRevision = useRef(0);
+  const [saved, setSaved] = useState(entry);
+  const [draft, setDraft] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState('');
+  const examples = list(saved?.examples);
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(examples);
+  useChannelDraft(dirty);
+  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
+  useEffect(() => { setSaved(entry); }, [entry]);
+  const editable = can(viewer, 'saveChannelFormatExamples') && typeof api.saveChannelFormatExamples === 'function';
+  const blank = () => ({ title: '', sample: '', url: '' });
+  const change = (index, key, value) => setDraft((rows) => rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
+  async function save(event) {
+    event.preventDefault();
+    if (!dirty || pending || viewer.preview || !editable) return;
+    setPending(true); setProblem('');
+    try {
+      const next = await api.saveChannelFormatExamples({ channelId, formatId, revision: baseRevision.current,
+        examples: draft.map(({ title, sample, url }) => ({ title: title.trim(), sample: sample.trim(), url: url.trim() })) });
+      setSaved(next); setDraft(null); onSaved?.(); onNotice?.('Format examples saved.');
+    } catch (failure) { setProblem(failure?.message || 'These examples couldn’t be saved.'); }
+    finally { setPending(false); }
+  }
+  return <div className="channel-type-sections">
+    <h4>Format examples</h4>
+    {draft === null ? <>
+      {examples.length ? examples.map((example, index) => <article className="channel-format-example" key={index}>
+        <strong>{example.title}</strong>
+        {example.sample && <p className="channel-type-instruction">{example.sample}</p>}
+        {example.url && <a className="simple-link" href={example.url} target="_blank" rel="noreferrer">Open reference</a>}
+      </article>) : <p className="studio-hint">No examples saved for this format.</p>}
+      {editable && <div><button className="simple-quiet" type="button" {...writeProps(viewer)} onClick={() => {
+        baseRevision.current = saved?.revision || 0;
+        setDraft(examples.length ? examples : [blank()]);
+      }}>
+        {examples.length ? 'Edit examples' : 'Add example'}</button></div>}
+    </> : <form className="channel-format-examples" aria-label="Edit format examples" onSubmit={save}>
+      <fieldset className="channel-format-examples" disabled={pending || viewer.preview}>
+        {draft.map((example, index) => <div className="channel-format-example" key={index}>
+          <label className="studio-field"><span>Example {index + 1} title</span><input required maxLength={100} value={example.title} onChange={event => change(index, 'title', event.target.value)} /></label>
+          <label className="studio-field"><span>Sample or notes</span><textarea rows={2} maxLength={2400} value={example.sample} onChange={event => change(index, 'sample', event.target.value)} /></label>
+          <label className="studio-field"><span>Reference URL</span><input type="url" maxLength={1500} value={example.url} onChange={event => change(index, 'url', event.target.value)} /></label>
+          <button className="simple-link" type="button" onClick={() => setDraft((rows) => rows.filter((_, i) => i !== index))}>Remove example {index + 1}</button>
+        </div>)}
+        <div><button className="simple-quiet" type="button" disabled={draft.length >= 5} onClick={() => setDraft((rows) => [...rows, blank()])}><Plus size={14} aria-hidden="true" />Add another example</button></div>
+        {problem && <p className="studio-error" role="alert">{problem}</p>}
+        <div className="channel-actions"><button className="simple-quiet" type="button" onClick={() => { setDraft(null); setProblem(''); }}>Cancel</button>
+          <button className="simple-primary" type="submit" disabled={!dirty}>{pending ? 'Saving…' : 'Save examples'}</button></div>
+      </fieldset>
+    </form>}
   </div>;
 }
 

@@ -609,6 +609,7 @@
 .simple-decided-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .simple-decided-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; background: var(--s-card); border: 1px solid var(--s-line); border-radius: 14px; }
 .simple-decided-list > li > span:first-child { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.simple-decided-list .simple-trend-program { color: var(--s-muted); font-size: 12px; overflow-wrap: anywhere; }
 .simple-decided-list .tp-decided { flex-basis: 100%; order: 3; }
 .simple-shell .simple-decided-list .simple-link { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; }
 .simple-skipped { display: grid; gap: 10px; }

@@ -44,14 +44,21 @@ describe('Prompt Library in the content workspace', () => {
     let failing = true;
     const h = harness({ fail: () => failing });
     const definition = { channelId: 'social', name: 'Carousel brief', sections: ['Hook', 'Slides'], instruction: 'Give each slide a distinct purpose.' };
+    const examples = [{ title: 'Sample carousel', sample: 'Open with a concrete question.', url: 'https://example.com/sample' }];
     const { assetType } = h.api.saveChannelAssetType(definition);
+    const inputExamples = { channelId: 'social', formatId: assetType.id, revision: 0, examples };
+    const entry = h.api.saveChannelFormatExamples(inputExamples);
     const runInput = { source: { id: 'brief', kind: 'text', title: 'Reporting friction', text: 'The team spends hours compiling reports each week.', evidence: [] }, deliverableIds: [assetType.id] };
-    expect((await h.api.readChannelSettings({ channelId: 'social' })).assetTypes[0]).toMatchObject(definition);
+    expect((await h.api.readChannelSettings({ channelId: 'social' })).formatExamples).toEqual({ [assetType.id]: { revision: 1, examples } });
+    expect((await h.api.readChannelSettings({ channelId: 'blog' })).formatExamples).toEqual({});
+    expect(() => h.api.saveChannelFormatExamples({ ...inputExamples, channelId: 'blog' })).toThrow();
+    expect(() => h.api.saveChannelFormatExamples(inputExamples)).toThrow('changed since');
     expect(h.api.contentCatalog().deliverables.find(row => row.id === assetType.id)).toEqual({ id: assetType.id, label: 'Carousel brief', channel: 'Social', kind: 'text', customType: true });
     expect(h.api.withWorkspace('semrush', () => h.api.contentCatalog().deliverables.some(row => row.id === assetType.id))).toBe(false);
     expect(() => h.api.withWorkspace('semrush', () => h.api.createContentRun(runInput))).toThrow('from this workspace');
     expect(h.api.planAssetKit(runInput).folders.find(row => row.id === 'social').items).toContainEqual(expect.objectContaining({ id: assetType.id, selected: true }));
     expect(() => h.api.saveChannelAssetType({ ...definition, name: 'Another format', sections: ['Hook', 'hook'] })).toThrow('different section names');
+    expect(() => h.api.saveChannelFormatExamples({ ...inputExamples, revision: entry.revision, examples: [{ title: 'Bad', url: 'javascript:alert(1)' }] })).toThrow('HTTP or HTTPS');
     const run = h.api.createContentRun(runInput);
     await h.api.waitForIdle();
     const edit = { channelId: 'social', assetTypeId: assetType.id, revision: assetType.revision };
@@ -67,7 +74,9 @@ describe('Prompt Library in the content workspace', () => {
     expect(completed.status, JSON.stringify(completed.jobs)).toBe('succeeded');
     expect(h.api.readStudioAsset({ assetId: completed.jobs[0].assetId }).markdown).toMatch(/## Hook[\s\S]+## Slides/);
     expect(h.calls.at(-1).prompt).toContain(definition.instruction);
+    expect(h.calls.at(-1).prompt).not.toContain(examples[0].sample);
     h.api.saveChannelAssetType({ ...edit, revision: archived.revision, archived: false });
+    expect((await h.api.readChannelSettings({ channelId: 'social' })).formatExamples[assetType.id].examples).toEqual(examples);
     expect(h.api.contentCatalog().deliverables.some(row => row.id === assetType.id)).toBe(true);
   });
   it('lists every prompt for the edition and reads one with its model and history', async () => {

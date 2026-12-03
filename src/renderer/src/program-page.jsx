@@ -21,6 +21,7 @@ import { researchCostLinesFrom } from './studio-actions.js';
 import { PROGRAM_GROUPS, ProgramEditorFields, checkDraft, draftKey, programDraft, programPayload } from './program-editor.jsx';
 import { scheduleSummary, scheduledDate } from './program-summary.js';
 import { ShareOfVoice } from './share-of-voice.jsx';
+import { ProgramInfluencers } from './program-influencers.jsx';
 import './program-drawer.css';
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -29,7 +30,7 @@ const conflictOf = (error) => error?.status === 409 || error?.code === 'saveConf
 const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value) || 0);
 // Shorter names on the tabs than the form's own group titles.
 const TAB_LABELS = { basics: 'Name & focus', sources: 'Sources', when: 'Schedule', budgets: 'Budget', ai: 'AI models', automation: 'Automation', advanced: 'Advanced' };
-export const PROGRAM_TABS = Object.freeze([['runs', 'Runs'], ['share-of-voice', 'Share of voice'], ...PROGRAM_GROUPS.map(([id, label]) => [id, TAB_LABELS[id] || label])]);
+export const PROGRAM_TABS = Object.freeze([['runs', 'Runs'], ['influencers', 'Influencers'], ['share-of-voice', 'Share of voice'], ...PROGRAM_GROUPS.map(([id, label]) => [id, TAB_LABELS[id] || label])]);
 export const programTab = (value) => (PROGRAM_TABS.some(([id]) => id === value) ? value : 'runs');
 const RUN_STATUS = { queued: 'Queued', running: 'Running', 'awaiting-review': 'Waiting for your OK', succeeded: 'Finished', partial: 'Finished in part', failed: 'Stopped', cancelled: 'Cancelled' };
 const RUN_TONE = { queued: 'working', running: 'working', 'awaiting-review': 'action', succeeded: 'done', partial: 'attention', failed: 'attention', cancelled: 'muted' };
@@ -67,7 +68,8 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
   const codex = state.contentStudio?.capabilities?.aiProvider === 'codex';
   // Spending caps are for roles that see costs, here as in the header and on Research programs.
   const hasVoice = typeof api.readShareOfVoice === 'function' && (mayEdit || program?.shareOfVoiceEnabled);
-  const tabs = PROGRAM_TABS.filter(([id]) => (id !== 'budgets' || seeCosts) && (id !== 'share-of-voice' || hasVoice));
+  const hasInfluencers = Boolean(program?.id) && can('readProgramInfluencers') && typeof api.readProgramInfluencers === 'function';
+  const tabs = PROGRAM_TABS.filter(([id]) => (id !== 'budgets' || seeCosts) && (id !== 'share-of-voice' || hasVoice) && (id !== 'influencers' || hasInfluencers));
   const shown = tabs.some(([id]) => id === programTab(tab)) ? programTab(tab) : 'runs';
 
   useEffect(() => { guard.set(guardKey, dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -175,6 +177,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
         : <div className="simple-empty"><p>This program hasn’t run yet.{canRunNow ? ' Run now reads the sources it follows and brings back the trends it finds.' : ''}</p></div>)}
 
       {shown === 'share-of-voice' && <ShareOfVoice api={api} program={program} viewer={viewer} editable={mayEdit} brand={workspace?.knowledge?.name || ''} />}
+      {shown === 'influencers' && <ProgramInfluencers key={program.id} api={api} programId={program.id} />}
       {/* Every group stays mounted (one draft, and checks that cross groups); the tab decides which one shows. */}
       <form className="pd-sheet pp-fields" data-show={shown} hidden={shown === 'runs' || shown === 'share-of-voice'} noValidate onSubmit={save}>
         <fieldset disabled={saving || preview || !mayEdit}>

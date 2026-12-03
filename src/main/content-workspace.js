@@ -10,6 +10,7 @@ const researchPrompts = require('../shared/research-prompts');
 const intel = require('../shared/research-intel');
 const voice = require('../shared/share-of-voice');
 const programScope = require('./program-scope');
+const { summarizeInfluencers } = require('./program-influencers');
 const recurring = require('../shared/recurring-trends');
 const { trendSimilarity } = require('../shared/trend-history');
 const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast } = require('../shared/research-schedule');
@@ -459,7 +460,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const datasets = researchDatasets(currentWorkspaceId()).map(d => ({ id: d.id, name: d.name, platform: d.platform, itemCount: d.itemCount, createdAt: d.createdAt, ...(d.programId ? { programId: d.programId, researchRunId: d.researchRunId } : {}) }));
     // Reference documents can be long; state carries their metadata and readReferenceDoc returns the text.
     // Brand reference images arrive grouped by picture set; readBrandImage returns a picture's bytes.
-    const activeView = ({ channelAssetTypes: _types, ...w }) => ({ ...w, referenceDocs: (w.referenceDocs || []).map(({ text, ...doc }) => ({ ...doc, characters: String(text || '').length })), brandImageSets: brandImages().brandImageFamilies(w.editionId).map(family => ({ ...family, images: (w.brandImages || []).filter(image => image.family === family.id) })) });
+    const activeView = ({ channelAssetTypes: _types, channelFormatExamples: _examples, ...w }) => ({ ...w, referenceDocs: (w.referenceDocs || []).map(({ text, ...doc }) => ({ ...doc, characters: String(text || '').length })), brandImageSets: brandImages().brandImageFamilies(w.editionId).map(family => ({ ...family, images: (w.brandImages || []).filter(image => image.family === family.id) })) });
     const channelAssetTypes = customChannels.activeAssetTypes().map(({ id, channelId, revision }) => ({ id, channelId, revision }));
     const programs = scoped(state.programs).map(({ shareOfVoice, shareOfVoiceDraft: _shareOfVoiceDraft, ...program }) => ({ ...program, shareOfVoiceRevision: shareOfVoice?.revision || '', schedule: program.schedule || validateResearchSchedule() }));
     return { activeWorkspaceId: currentWorkspaceId(), channelAssetTypes, customChannels: customChannels.customChannels(currentWorkspaceId()).map(({ id, name, short, formats }) => ({ id, name, short, formats: [...formats] })), channelFormats: channelFormats(state.workspaces.find(w => w.id === currentWorkspaceId())?.editionId || 'general'), workspaces: copy(state.workspaces.filter(w => !w.archived).map(w => w.id === currentWorkspaceId() ? activeView(w) : { id: w.id, name: w.name, editionId: w.editionId, createdAt: w.createdAt, updatedAt: w.updatedAt })), workspacePolicy: workspacePolicyView(), programs, researchRuns: state.researchRuns.filter(run => run.workspaceId === currentWorkspaceId()).map(publicRun), contentRuns: scoped(state.contentRuns), themes: scoped(state.themes), assets: scoped(state.assets), availableDatasets: datasets, availableReports: scoped(state.assets).filter(a => ['evidence-report', 'editorial-toolkit', 'scan-report'].includes(a.deliverableId)).map(a => ({ id: a.id, assetId: a.id, title: a.title, createdAt: a.createdAt })), capabilities: { imagesConfigured: !!generateImage, googleConfigured: false, googlePublishConfigured: !!publishCampaign, ...capabilities() }, promptChanges: recentPromptChanges() };
@@ -2382,7 +2383,34 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         return { id, kind: descriptor.kind, name: w.editionId === 'semrush' ? descriptor.semrushLabel || descriptor.label : descriptor.label, promptId: `assets.${customChannels.baseDeliverableId(id)}`, ...(descriptor.kind === 'text' ? { sections: descriptor.sections.map(section => section.heading) } : {}) };
       });
       const assetTypes = (w.channelAssetTypes || []).filter(type => type.channelId === folder.id);
-      return { channelId: folder.id, channelName: folder.name, custom: sharedInstructions(folder), fields: CHANNEL_FIELDS, knowledge: Object.fromEntries(CHANNEL_FIELDS.map((field) => [field.id, saved[field.id] || ''])), updatedAt: saved.updatedAt || '', updatedBy: saved.updatedBy || null, prompts, formats, assetTypes: copy(assetTypes), references: channelImages().list({ workspaceId: w.id, channelId: folder.id }) };
+      const formatExamples = copy(w.channelFormatExamples?.[folder.id] || {});
+      return { channelId: folder.id, channelName: folder.name, custom: sharedInstructions(folder), fields: CHANNEL_FIELDS, knowledge: Object.fromEntries(CHANNEL_FIELDS.map((field) => [field.id, saved[field.id] || ''])), updatedAt: saved.updatedAt || '', updatedBy: saved.updatedBy || null, prompts, formats, assetTypes: copy(assetTypes), formatExamples, references: channelImages().list({ workspaceId: w.id, channelId: folder.id }) };
+    },
+    saveChannelFormatExamples({ channelId, formatId, revision, examples } = {}) {
+      const w = workspace();
+      const folder = channelOf(w, String(channelId || ''));
+      if (!folder.deliverableIds.includes(formatId)) throw refusal('outOfScope', {}, 404);
+      const before = w.channelFormatExamples?.[folder.id] || {};
+      if ((before[formatId]?.revision || 0) !== revision) throw Object.assign(new Error('The examples changed since you opened them. Reopen the channel and try again.'), { status: 409 });
+      const fail = message => Object.assign(new Error(message), { status: 400 });
+      const field = (value, limit) => typeof value === 'string' && value.trim().length <= limit ? value.trim() : '';
+      if (!Array.isArray(examples) || examples.length > 5) throw fail('Save up to five examples per format.');
+      const saved = examples.map((example) => {
+        const title = field(example?.title, 100);
+        const sample = field(example?.sample, 2400);
+        const link = field(example?.url, 1500);
+        if (!title || (!sample && !link) || (example?.sample && !sample) || (example?.url && !link)) {
+          throw fail('Give each example a title and add sample text or a link.');
+        }
+        if (!link) return { title, sample, url: '' };
+        const parsed = URL.parse(link);
+        if (!parsed || !['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) throw fail('Use an HTTP or HTTPS link for the example.');
+        return { title, sample, url: parsed.href };
+      });
+      const entry = { revision: revision + 1, examples: saved };
+      w.channelFormatExamples = { ...w.channelFormatExamples, [folder.id]: { ...before, [formatId]: entry } };
+      w.updatedAt = stamp(); save();
+      return copy(entry);
     },
     saveChannelAssetType({ channelId, assetTypeId, revision, name, kind, sections, size, instruction, archived } = {}) {
       const w = workspace();
@@ -3081,6 +3109,27 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return { items: result.items || [], rawItems: result.rawItems || [] };
     },
     readStudioRun({ runId }) { return publicRun(runRecord(runId)); },
+    readProgramInfluencers({ programId } = {}) {
+      const caps = callerCaps();
+      if (callerRole() !== 'admin' && !caps.has('*') && !caps.has('readResearch')) throw refusal('outOfScope', {}, 403);
+      const program = scopedProgram(programId);
+      const collected = state.researchRuns.filter((run) => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan')
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const included = [];
+      function* batches() {
+        for (const run of collected) {
+          let items;
+          try { items = read(file(run.id, 'evidence.json')).items; }
+          catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+          if (!Array.isArray(items) || !items.length) continue;
+          included.push(run.createdAt || '');
+          yield items;
+          if (included.length === 5) return;
+        }
+      }
+      const result = summarizeInfluencers(batches());
+      return { ...result, runCount: included.length, firstRunAt: included.at(-1) || '', lastRunAt: included[0] || '' };
+    },
     readStudioAsset({ assetId }) { return assetResult(owned(state.assets, assetId)); },
     // Edits a written report or draft in place (D5): the edited Markdown and its page sit beside the generated files, and
     // everything made from the report afterwards uses them. baseEditedAt is the edit the person opened ('' for the

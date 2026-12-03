@@ -458,6 +458,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const canArchive = can('setTrendArchived') && Boolean(onArchive);
   // Which research program a trend came from, on every card, unless the page shows one program only.
   const showProgram = !programFilter;
+  const programLabel = (card) => showProgram && card.programName ? <span className="simple-trend-program" title={`From the research program “${card.programName}”`}>{card.programName}</span> : null;
   // Why research can't start yet, in words (the same reasons as Home's Find new trends).
   const blocked = Boolean(program) && needsSetup;
   const setupHint = onSettings ? 'Connect Apify in Settings first' : `Ask ${askAdmin} to connect Apify first`;
@@ -468,7 +469,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
     : <button type="button" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onStartResearch(program)}><Radar size={15} aria-hidden="true" />Start research with “{program.name}”</button>;
   // A card waiting for an OK says why it matters (novelty, momentum, runs seen, and which of the person's channels it
   // fits), so its momentum badge lives there; every other card keeps the badge here and says who decided it.
-  const meta = (card) => { const trend = trendOf(card); return <div className="simple-trend-meta">{showProgram && card.programName && <span className="simple-trend-program" title={`From the research program “${card.programName}”`}>{card.programName}</span>}{card.priorityTier && <span className={`simple-tier tier-${card.priorityTier.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{readable(card.priorityTier.toLowerCase())}</span>}{trend?.momentum && card.stage !== 'potential' && <MomentumBadge momentum={trend.momentum} />}<span>{plural(card.evidenceCount, 'source')}</span>{card.platforms.length > 0 && <span>{card.platforms.map((platform) => ({ x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit' }[platform] || platform)).join(' · ')}</span>}{mondayChip(card)}</div>; };
+  const meta = (card) => { const trend = trendOf(card); return <div className="simple-trend-meta">{programLabel(card)}{card.priorityTier && <span className={`simple-tier tier-${card.priorityTier.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{readable(card.priorityTier.toLowerCase())}</span>}{trend?.momentum && card.stage !== 'potential' && <MomentumBadge momentum={trend.momentum} />}<span>{plural(card.evidenceCount, 'source')}</span>{card.platforms.length > 0 && <span>{card.platforms.map((platform) => ({ x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit' }[platform] || platform)).join(' · ')}</span>}{mondayChip(card)}</div>; };
   // Monday.com (monday-ui.jsx): where the trend is on the team's board, compact. interactive false inside a button.
   function mondayChip(card, interactive = true) { return monday?.items?.[card.key] ? <MondayChip monday={monday} card={card} compact api={mondayApi} disabled={busy} interactive={interactive} /> : null; }
   const byOf = (card) => decisionOf(researchRuns, card);
@@ -532,12 +533,12 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
       {more('waiting', shownWaiting, 12)}
     </section>}
 
-    {layout === 'list' && canDecide && shownApproved.length > 0 && <ul className="simple-decided-list" aria-label="Approved trends" data-spot="trends.approved">{shownApproved.map((card) => <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{card.name}</span>{mondayChip(card)}<button type="button" className="simple-link" aria-label={`Undo the yes for ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}><Undo2 size={14} aria-hidden="true" />Undo</button></li>)}</ul>}
+    {layout === 'list' && canDecide && shownApproved.length > 0 && <ul className="simple-decided-list" aria-label="Approved trends" data-spot="trends.approved">{shownApproved.map((card) => <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{card.name}</span>{programLabel(card)}{mondayChip(card)}<button type="button" className="simple-link" aria-label={`Undo the yes for ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}><Undo2 size={14} aria-hidden="true" />Undo</button></li>)}</ul>}
     {layout === 'list' && allApproved.length > 0 && <div className="simple-ready-bar"><span><strong>{plural(allApproved.length, 'trend')} approved</strong>{!canDecide && <small>{allApproved.map((card) => card.name).slice(0, 3).join(' · ')}{allApproved.length > 3 ? ' …' : ''}</small>}{canDecide && <small>Take one back with Undo until the reports are written.</small>}</span>{canWrite && <button type="button" data-spot="trends.write" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onWriteReports()}>Write reports<ArrowRight size={15} aria-hidden="true" /></button>}</div>}
 
     {/* Skipped trends stay reachable while their run still takes decisions, "in case you change your mind". */}
     {layout === 'list' && canDecide && skipped.length > 0 && <details className="simple-skipped" data-spot="trends.skipped"><summary>Skipped <span className="simple-pill">{skipped.length}</span></summary>
-      <ul className="simple-decided-list">{cut('skipped', skipped).map((card) => <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{card.name}</span>{decided(card)}{mondayChip(card)}<button type="button" className="simple-link" aria-label={`Reconsider ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}><RotateCcw size={14} aria-hidden="true" />Reconsider</button></li>)}</ul>
+      <ul className="simple-decided-list">{cut('skipped', skipped).map((card) => <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{card.name}</span>{programLabel(card)}{decided(card)}{mondayChip(card)}<button type="button" className="simple-link" aria-label={`Reconsider ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}><RotateCcw size={14} aria-hidden="true" />Reconsider</button></li>)}</ul>
       {more('skipped', skipped)}
     </details>}
 

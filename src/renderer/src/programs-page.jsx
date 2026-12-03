@@ -3,7 +3,8 @@ import { ArrowLeft } from 'lucide-react';
 import { ShareOfVoice } from './share-of-voice.jsx';
 import { ProgramsPanel } from './home-programs.jsx';
 import { Dialog, DialogClose, copyText } from './role-screens.jsx';
-import { useViewer } from './viewer.js';
+import { can, useViewer } from './viewer.js';
+import { ProgramInfluencers } from './program-influencers.jsx';
 import './programs-page.css';
 
 // The Research programs page (the first pipeline stage, for admins with Manage research programs): every program at a
@@ -59,6 +60,7 @@ export function ChannelPrograms({ programs = [], api = {}, viewer = {}, workspac
         {(program.window?.startDate || program.window?.endDate) && <p>Research dates: {program.window.startDate || 'Start not set'} to {program.window.endDate || 'End not set'}</p>}
         {program.schedule?.lookbackDays > 0 && <p>Each scheduled run looks back {program.schedule.lookbackDays} days.</p>}
         {program.brand?.mode === 'own' && <><h3>Brand context</h3><p><strong>{program.brand.name}</strong></p>{program.brand.audience && <p>Audience: {program.brand.audience}</p>}{program.brand.positioning && <p>{program.brand.positioning}</p>}{program.brand.voice && <p>Voice: {program.brand.voice}</p>}</>}
+        {can(viewer, 'readProgramInfluencers') && typeof api.readProgramInfluencers === 'function' && <ProgramInfluencers key={program.id} api={api} programId={program.id} />}
       </div><footer className="workspace-tour-actions"><button type="button" className="studio-quiet" onClick={() => contact(program.name)}>Request a change</button>{hasVoice(program) && <button type="button" className="studio-quiet" onClick={() => select(program.id, 'share-of-voice')}>Share of voice</button>}<button type="button" className="studio-primary" onClick={() => select('')}>Done</button></footer>
     </Dialog>}
     {request && <Dialog labelledBy={requestTitle} onClose={() => setRequest(false)} className="program-admin-request"><header className="studio-dialog-head"><div><h2 id={requestTitle}>Request a research program change</h2><p className="studio-dialog-meta">Send this to {viewer.askAdmin || 'a workspace admin'} in your usual work chat or email.</p></div><DialogClose onClose={() => setRequest(false)} /></header>
