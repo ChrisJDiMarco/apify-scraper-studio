@@ -53,11 +53,11 @@ describe('persistent content workspace orchestration', () => {
   });
 
   it('watches repeats, writes sourced follow-ups with prior links, and persists a corroborated breaking story', async () => {
-    let day = 20; let editorialKind = ''; let theme;
+    let day = 20; let editorialKind = '';
     const h = harness({
       clock: () => new Date(`2026-09-${day}T18:00:00Z`), studioOrigin: () => 'https://studio.example',
       runAI: (request, _calls, outputForRequest) => {
-        const output = theme ? researchOutput(request, { theme }) || outputForRequest(request) : outputForRequest(request);
+        const output = outputForRequest(request);
         if (stageOf(request) === 'matching' && editorialKind) {
           const context = fixture.jsonAfter(request.prompt, 'Do not invent a market-wide surge or fabricate a link.');
           const ids = context.current[0].freshEvidence.map((post) => post.id);
@@ -101,14 +101,20 @@ describe('persistent content workspace orchestration', () => {
     expect(savedFollowUp.every((post) => post.url.endsWith('/23'))).toBe(true);
     expect(h.api.readTrendPosts({ themeId: first.themes[0].id, runId: first.id, followUp: true })).toEqual([]);
 
-    editorialKind = '';
+  }, 30000); // Four full runs share the suite's workers.
+
+  it('keeps distinct SEO, GEO and PPC angles when programs reuse the same evidence', async () => {
+    let theme;
+    const h = harness({ runAI: (request, _calls, outputForRequest) => researchOutput(request, { theme }) || outputForRequest(request) });
+    theme = { name: 'Technical search crawling', description: 'Check whether search engines can crawl revised pages.' };
+    const seo = await discover(h, { id: 'program-seo', name: 'SEO', autoApproveThemes: true });
     theme = { name: 'Citations in generative answers', description: 'Understand which pages AI-generated answers cite.' };
-    const geo = await discover(h, { id: 'program-geo', name: 'GEO', autoApproveThemes: true });
+    const geo = await discover(h, { id: 'program-geo', name: 'GEO' });
     theme = { name: 'Paid search query exclusions', description: 'Reduce wasted spend by reviewing paid search terms.' };
-    const ppc = await discover(h, { id: 'program-ppc', name: 'PPC', autoApproveThemes: true });
-    expect([geo, ppc].map(({ status }) => status)).toEqual(['succeeded', 'succeeded']);
-    expect([first, geo, ppc].map(({ programId }) => programId)).toEqual(['program-seo', 'program-geo', 'program-ppc']);
-    expect(new Set([first, geo, ppc].map(({ themes }) => themes[0].id)).size).toBe(3);
+    const ppc = await discover(h, { id: 'program-ppc', name: 'PPC' });
+    expect([seo, geo, ppc].map(({ status }) => status)).toEqual(['succeeded', 'awaiting-review', 'awaiting-review']);
+    expect([seo, geo, ppc].map(({ programId }) => programId)).toEqual(['program-seo', 'program-geo', 'program-ppc']);
+    expect(new Set([seo, geo, ppc].map(({ themes }) => themes[0].id)).size).toBe(3);
     expect([geo, ppc].every(({ themes }) => !themes[0].editorial && !themes[0].match.matched)).toBe(true);
   });
 

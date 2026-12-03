@@ -679,6 +679,8 @@
 .trend-follow-up { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--s-line); border-radius: var(--s-radius-row); background: var(--s-card); }
 .trend-overview-main .trend-follow-up :is(h2, p) { margin: 0; }
 .trend-follow-up-meta { color: var(--s-muted); font-size: 13px; }
+.trend-follow-up .tp-posts-wrap { display: grid; gap: 8px; }
+.trend-follow-up .tp-posts-toggle { justify-self: start; }
 .trend-overview-none { margin: 0; font-size: 14.5px; color: var(--s-muted); }
 .trend-uses { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .trend-uses li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--s-card); border: 1px solid var(--s-line); border-radius: 14px; font-size: 14.5px; }
