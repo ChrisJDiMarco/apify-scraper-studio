@@ -169,7 +169,12 @@ function createCreatorPages({ root, pilot = '', review = false }) {
     const file = isId(id) && page.live.items.some((item) => item.files.includes(id)) && page.files[id];
     return file ? { ...file, path: filePath(id) } : null;
   }
-  return { edit, published, publishedFile, review };
+  function previewFile(id, viewer) {
+    if (!isId(id) || !pilotChannel(pilot, viewer?.workspaceId, viewer)) return null;
+    const file = read()?.files[id];
+    return file && image(file.type) ? { ...file, path: filePath(id) } : null;
+  }
+  return { edit, published, publishedFile, previewFile, review };
 }
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -188,7 +193,9 @@ function renderPage(contents, { slug, files, review = false, preview = false }) 
   function showFile(id, item) {
     const file = files[id];
     if (!file) return '';
-    if (preview) return `<li>${escape(file.name)}</li>`;
+    if (preview) return image(file.type) && item.kind === 'update'
+      ? `<li><img src="/api/creator-preview/file/${id}" alt="${escape(item.title)}" loading="lazy"><br>${escape(file.name)}</li>`
+      : `<li>${escape(file.name)}</li>`;
     const url = attachmentPath(slug, id);
     return image(file.type) && item.kind === 'update'
       ? `<li><img src="${url}" alt="${escape(item.title)}" loading="lazy"><br><a href="${url}?download=1">Download ${escape(file.name)}</a></li>`

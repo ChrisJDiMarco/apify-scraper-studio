@@ -210,7 +210,7 @@ export function CreatorPageEditor({ api, channelId, initialTrendId, onDirty, onN
     </fieldset>
     {preview && <div className="creator-preview">
       <div><h3>Reader preview</h3><button className="simple-quiet" type="button" onClick={() => setPreview('')}>Close preview</button></div>
-      <iframe title="Creator briefing preview" sandbox="" srcDoc={preview} />
+      <iframe title="Creator briefing preview" sandbox="allow-same-origin" srcDoc={preview} />
     </div>}
   </section>;
 }

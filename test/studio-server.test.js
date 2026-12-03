@@ -31,6 +31,7 @@ function fakeRuntime(root, handlers, providers = {}) {
 async function fixture({ people, creators, handlers = {}, ...extra } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-server-test-')); const webRoot = path.join(root, 'public'); fs.mkdirSync(webRoot);
   fs.writeFileSync(path.join(webRoot, 'index.html'), '<!doctype html><title>Fixture</title>'); fs.writeFileSync(path.join(webRoot, 'app.js'), 'window.fixture = true;'); fs.writeFileSync(path.join(root, 'private.txt'), 'PRIVATE FIXTURE OUTSIDE WEB ROOT');
+  const creatorPages = creators?.(root);
   const runtime = fakeRuntime(root, {
     state: () => ({ big: 'x'.repeat(40000) }),
     'app-meta': () => ({ runtime: 'web' }),
@@ -40,7 +41,8 @@ async function fixture({ people, creators, handlers = {}, ...extra } = {}) {
     'open-source-url': (url) => ({ result: null, opens: [url, 'javascript:alert(1)'] }),
     'internal:not-in-ui': () => 'should never run',
     ...handlers,
-  }, { people, creatorPages: creators?.(root) });
+  }, { people, creatorPages, creatorPreviewFile: (_, session, id) => session?.kind === 'password'
+    ? creatorPages?.previewFile(id, { base: 'admin', workspaceId: 'semrush' }) : null });
   const logs = [];
   const { server } = createStudioServer({ webRoot, password: PASSWORD, sessionSecret: 'isolated test session key only', runtime, logEvent: (entry) => logs.push(entry), ...extra });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); const base = `http://127.0.0.1:${server.address().port}`;
@@ -621,7 +623,14 @@ describe('creator briefing reader', () => {
 
   it('requires independent reviewer access on staging, even in anyone-with-link mode', async () => {
     const { h, edit, saved, draft, fileId } = await makeCase({ review: true });
-    const before = edit({ action: 'publish', rev: saved.rev });
+    const png = edit({ action: 'upload', rev: saved.rev, name: 'update.png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG9sAAAAASUVORK5CYII=' }).file;
+    draft.items[2].files.push(png.id);
+    const previewPath = `/api/creator-preview/file/${png.id}`;
+    expect(edit({ action: 'preview', rev: saved.rev, draft }).html).toContain(previewPath);
+    expect((await h.request(previewPath)).status).toBe(401);
+    expect((await h.request(previewPath, { cookie: await h.login() })).headers.get('content-type')).toBe('image/png');
+    const withImage = edit({ action: 'save', rev: saved.rev, draft });
+    const before = edit({ action: 'publish', rev: withImage.rev });
     const readerCookie = cookieOf(await postCode(h, before.url, before.reviewCode));
     expect(await (await h.request(before.url, { cookie: readerCookie })).text()).toContain('Page password');
     const opened = await postCode(h, before.url, 'creator-example', readerCookie);

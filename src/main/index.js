@@ -522,6 +522,7 @@ function emit(channel, payload) {
 // View as preview survives every push. The browser studio broadcasts the base, and studio-server writes each live-update
 // stream through the people provider's view(), which projects it per person; nothing goes to a browser unprojected.
 function emitState() {
+  if (statePushClosed) return;
   mondayEngine?.noteChange(); // Monday.com 'As changes happen': a push 15 s after the first change
   if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
   pushedAt = Date.now();
@@ -535,9 +536,9 @@ function emitState() {
 // else (a click's own result, a role or preview change, a settings save) still calls emitState and is pushed at once,
 // which also clears a push that was waiting.
 const PUSH_GAP_MS = 100;
-let pushedAt = 0; let pushTimer = null;
+let pushedAt = 0; let pushTimer = null; let statePushClosed = false;
 function emitStateSoon() {
-  if (pushTimer) return;
+  if (statePushClosed || pushTimer) return;
   const wait = PUSH_GAP_MS - (Date.now() - pushedAt);
   if (wait <= 0 || typeof setTimeout !== 'function') { emitState(); return; }
   pushTimer = setTimeout(() => { pushTimer = null; emitState(); }, wait);
@@ -2025,6 +2026,7 @@ const creatorReview = WEB_RUNTIME && process.env.STUDIO_CREATOR_REVIEW === '1';
 const creatorPages = creatorPilot && require('./creator-pages').createCreatorPages({ root: dataPath('content-studio', 'creator-pages'), pilot: creatorPilot, review: creatorReview });
 if (creatorPages) require('./web-runtime').provide('creatorPages', creatorPages);
 const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor, creatorPilot });
+if (creatorPages) require('./web-runtime').provide('creatorPreviewFile', (identity, session, id) => creatorPages.previewFile(id, access.viewerFor(identity, session)));
 const OWNER_IDENTITY = Object.freeze({ id: 'owner', name: 'Studio admin', email: '', role: 'admin', channelId: null, via: 'password', disabled: false, memberSince: null });
 // The browser studio's sign-in, for studio-server.js: the admin password, a trusted SSO email, Google or a one-time
 // sign-in link becomes an identity, and each live-update stream is written as that person's projection of the state.
@@ -4457,6 +4459,9 @@ function stopAllWork() {
 if (WEB_RUNTIME) {
   require('./web-runtime').provide('work', { active: ({ paidOnly }) => activeWorkSummary({ paidOnly, includeInterrupted: true }) });
   app.once('quit', () => {
+    statePushClosed = true;
+    clearTimeout(pushTimer);
+    pushTimer = null;
     contentWorkspace.stopResearchScheduler(); workflowEngine?.stop(); mondayEngine?.stop(); driveSync?.stop();
     try { contentWorkspace.interruptActiveWork(); }
     finally { stopAllWork(); contentWorkspace.flushSave(); }

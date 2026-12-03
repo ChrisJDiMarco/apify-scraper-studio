@@ -817,6 +817,14 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
         if (url.pathname === '/api/events' && req.method === 'GET') return events(req, res, who);
         if (url.pathname === '/api/rpc' && req.method === 'POST') { inFlight++; try { return await rpc(req, res, who); } finally { inFlight--; } }
         if (url.pathname === '/api/upload' && req.method === 'POST') { inFlight++; try { return await upload(req, res, who); } finally { inFlight--; } }
+        const previewId = url.pathname.match(/^\/api\/creator-preview\/file\/([a-f0-9-]{36})$/)?.[1];
+        if (previewId && ['GET', 'HEAD'].includes(req.method)) {
+          const resolver = runtime.provided?.('creatorPreviewFile');
+          const file = resolver?.(who.identity, who.session, previewId);
+          if (!file || !fs.existsSync(file.path)) return send(res, 404, { error: 'Image unavailable.' });
+          res.writeHead(200, { 'Content-Type': file.type, 'Content-Length': file.size, 'Cache-Control': 'private, no-store' });
+          return req.method === 'HEAD' ? res.end() : sendFile(file.path, res);
+        }
         const downloadId = url.pathname.match(/^\/api\/download\/([a-f0-9]{64})$/)?.[1];
         if (downloadId && ['GET', 'HEAD'].includes(req.method)) return download(downloadId, res, req.method === 'HEAD', who);
         return send(res, 404, { error: 'Unknown endpoint.' });
