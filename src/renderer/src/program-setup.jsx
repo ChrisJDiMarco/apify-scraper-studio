@@ -7,6 +7,7 @@ import { emptyProgram, programPayload } from './program-editor.jsx';
 import { ProgramPeople } from './programs-page.jsx';
 import { useViewer, writeProps } from './viewer.js';
 import { WebsiteSetup, WebsiteSourceLink, fillEmptyFields } from './website-setup.jsx';
+import { ProgramOverlap } from './program-overlap.jsx';
 import './program-setup.css';
 
 // Guided setup: a research program from what the person knows (their company, its website, its vertical, what to follow)
@@ -23,7 +24,7 @@ const BRAND_FIELDS = [['name', 'Brand name', 160], ['audience', 'Who it serves',
 const WORKSPACE_FIELDS = [...BRAND_FIELDS, ['icp', 'Ideal customer profile', 6000], ['productContext', 'Product context', 6000]];
 const lines = (value) => [...new Set(String(value || '').split(/[\n,]+/).map((row) => row.trim()).filter(Boolean))];
 
-export function ProgramSetup({ api, workspace, firstRun = false, onClose, onSaved, onNotice, onStartResearch }) {
+export function ProgramSetup({ api, workspace, programs = [], firstRun = false, onClose, onSaved, onNotice, onStartResearch }) {
   const viewer = useViewer();
   const confirm = useConfirm();
   const titleId = useId();
@@ -48,36 +49,43 @@ export function ProgramSetup({ api, workspace, firstRun = false, onClose, onSave
   const name = about.name.trim() || [about.company.trim(), about.focus.trim()].filter(Boolean).join(' · ').slice(0, 120);
   const set = (setter) => (key) => (event) => setter((current) => ({ ...current, [key]: event.target.value }));
 
-  function applyWebsiteDraft(result) {
-    const keepCompany = companyEdited.current;
-    setAbout((current) => fillEmptyFields(keepCompany ? current : { ...current, company: '' }, { ...result.about, company: result.about.company || current.company }));
-    setBrand((current) => fillEmptyFields(current, { ...result.knowledge, name: result.about.company || about.company }));
+  function addSuggestedSources(result) {
     const nextSources = {};
     const additions = [];
     for (const [platform] of PLATFORMS) {
       const current = list(suggested?.sources?.[platform]);
-      const next = list(result.sources[platform]).filter((row) => !current.some((source) => source.target === row.target));
+      const next = list(result.sources?.[platform]).filter((row) => !current.some((source) => source.target === row.target));
       nextSources[platform] = [...current, ...next].slice(0, 15);
       additions.push(...nextSources[platform].slice(current.length).map((row) => `${platform}:${row.target}`));
     }
-    setSuggested({ ...suggested, sources: nextSources });
+    setSuggested({ ...suggested, ...result, sources: nextSources });
     setPicked((current) => new Set([...current, ...additions]));
+  }
+
+  function applyWebsiteDraft(result) {
+    const keepCompany = companyEdited.current;
+    setAbout((current) => fillEmptyFields(keepCompany ? current : { ...current, company: '' }, { ...result.about, company: result.about.company || current.company }));
+    setBrand((current) => fillEmptyFields(current, { ...result.knowledge, name: result.about.company || about.company }));
+    addSuggestedSources({ sources: result.sources });
     setWebsiteDraft(result);
   }
 
   async function suggest() {
     setProblem('');
     if (!about.company.trim() || !about.vertical.trim()) { setStep(0); setProblem('Add the company and its vertical first.'); return; }
-    const request = { company: about.company, website: about.website, vertical: about.vertical, focus: about.focus, wantBrand: brandMode === 'own' || (firstRun && workspaceBrandEmpty), wantSources: true };
+    const request = { company: about.company, website: about.website, vertical: about.vertical, focus: about.focus, wantBrand: !websiteDraft && (brandMode === 'own' || (firstRun && workspaceBrandEmpty)), wantSources: true };
     let estimate = null; try { estimate = await api.estimateProgramSetup(request); } catch (failure) { setProblem(failure?.message || 'The estimate couldn’t be made.'); return; }
     if (estimate?.problem) { setProblem(estimate.problem); return; }
-    const ok = await confirm({ title: 'Ask AI for suggestions?', lines: [estimate?.metered === false ? `Runs on ${estimate.routeLabel}, which doesn’t report what it spends.` : `About ${money(estimate?.estimateUsd) || 'a few cents'} on ${estimate?.modelLabel || 'the studio’s model'} (${estimate?.routeLabel || 'Settings › Model routing'}).`, 'It suggests sources to follow and drafts the brand. Nothing is saved until you save the program.'], confirmLabel: 'Suggest' });
+    const ok = await confirm({ title: 'Ask AI for suggestions?', lines: [estimate?.metered === false ? `Runs on ${estimate.routeLabel}, which doesn’t report what it spends.` : `About ${money(estimate?.estimateUsd) || 'a few cents'} on ${estimate?.modelLabel || 'the studio’s model'} (${estimate?.routeLabel || 'Settings › Model routing'}).`, request.wantBrand ? 'Review the suggested sources and brand before you save the program.' : 'Review the suggested sources before you save the program.'], confirmLabel: 'Suggest' });
     if (!ok) return;
     setWorking('suggest');
     try {
       const result = await api.suggestProgramSetup(request);
-      setSuggested(result);
-      setPicked(new Set(PLATFORMS.flatMap(([platform]) => list(result?.sources?.[platform]).map((row) => `${platform}:${row.target}`))));
+      if (websiteDraft) addSuggestedSources(result);
+      else {
+        setSuggested(result);
+        setPicked(new Set(PLATFORMS.flatMap(([platform]) => list(result?.sources?.[platform]).map((row) => `${platform}:${row.target}`))));
+      }
       if (request.wantBrand && result?.brand) setBrand((current) => ({ ...current, name: current.name || about.company, ...Object.fromEntries(Object.entries(result.brand).filter(([, text]) => text)) }));
     } catch (failure) { setProblem(failure?.message || 'Ask AI couldn’t make suggestions. Add sources yourself, or try again.'); }
     finally { setWorking(''); }
@@ -93,7 +101,8 @@ export function ProgramSetup({ api, workspace, firstRun = false, onClose, onSave
     if (brandMode === 'own') draft.brand = { mode: 'own', ...Object.fromEntries(BRAND_FIELDS.map(([key]) => [key, String(brand[key] || '').trim()])) };
     return programPayload(draft, workspace?.id);
   }
-  const sourceCount = (() => { const value = program(); return list(value.sourceGroups).filter((group) => group.enabled).reduce((sum, group) => sum + list(group.targets).length, 0); })();
+  const currentProgram = program();
+  const sourceCount = currentProgram.sourceGroups.filter((group) => group.enabled).reduce((sum, group) => sum + group.targets.length, 0);
 
   async function save() {
     setProblem('');
@@ -140,14 +149,17 @@ export function ProgramSetup({ api, workspace, firstRun = false, onClose, onSave
         <label className="studio-field"><span>Vertical or industry</span><input value={about.vertical} maxLength={200} onChange={set(setAbout)('vertical')} placeholder="e.g. Outdoor retail, or B2B software" /></label>
         <label className="studio-field"><span>What should research follow?</span><textarea rows={3} value={about.focus} maxLength={500} onChange={set(setAbout)('focus')} placeholder="e.g. What customers say about the problems your product solves" /></label>
         <label className="studio-field"><span>Program name <em>(optional)</em></span><input value={about.name} maxLength={120} onChange={set(setAbout)('name')} placeholder={name || 'Company · focus'} /></label>
+        <ProgramOverlap draft={currentProgram} programs={programs} />
         <fieldset className="program-setup-choice"><legend>Whose brand do its reports and assets speak for?</legend>
           <label><input type="radio" name={`${titleId}-brand`} checked={brandMode === 'workspace'} onChange={() => setBrandMode('workspace')} /><span><strong>{workspaceBrandEmpty ? 'This studio’s brand' : knowledge.name}</strong><small>{workspaceBrandEmpty ? (firstWorkspaceBrand ? 'Saved as the studio’s brand knowledge.' : 'The studio has no brand knowledge yet.') : 'Its brand knowledge, products and channels.'}</small></span></label>
           <label><input type="radio" name={`${titleId}-brand`} checked={brandMode === 'own'} onChange={() => setBrandMode('own')} /><span><strong>Another brand</strong><small>{websiteDraft ? `Use the website’s drafted brand knowledge for this program.` : 'Give this program its own brand knowledge.'}</small></span></label>
         </fieldset>
       </>}
       {STEPS[step][0] === 'sources' && <>
-        {websiteDraft ? <p className="studio-hint">Review the results from website research. Choose the sources to follow or add your own below.</p> : <div className="program-setup-suggest"><p>Ask AI can suggest X accounts, LinkedIn people and pages, and subreddits for {about.company || 'this company'}. Each is checked before it’s shown; keep the ones you want.</p>
-          <button type="button" className="simple-primary" {...writeProps(viewer, Boolean(working))} onClick={suggest}>{working === 'suggest' ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}{suggested ? 'Suggest again' : 'Suggest sources'}</button></div>}
+        {websiteDraft && <p className="studio-hint">Review the sources from website research. You can look for more or add your own below.</p>}
+        {typeof api.estimateProgramSetup === 'function' && typeof api.suggestProgramSetup === 'function' && <div className="program-setup-suggest"><div><strong>Find sources and influencers</strong><p>Get suggestions for X accounts, LinkedIn people and pages, and subreddits for {about.company || 'this company'}.</p></div>
+          <button type="button" className="simple-primary" {...writeProps(viewer, Boolean(working))} onClick={suggest}>{working === 'suggest' ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}{websiteDraft ? 'Find more sources' : suggested ? 'Suggest again' : 'Suggest sources'}</button></div>}
+        <ProgramOverlap draft={currentProgram} programs={programs} compareFocus={false} />
         {suggested?.notes && <p className="studio-hint">{suggested.notes}</p>}
         {suggested?.dropped > 0 && <p className="studio-hint">{suggested.dropped} suggestion{suggested.dropped === 1 ? ' wasn’t' : 's weren’t'} a valid account, page or subreddit, so {suggested.dropped === 1 ? 'it was' : 'they were'} left out.</p>}
         {PLATFORMS.map(([platform, label, , hint]) => <fieldset key={platform} className="program-setup-platform"><legend>{label}</legend>
@@ -166,12 +178,12 @@ export function ProgramSetup({ api, workspace, firstRun = false, onClose, onSave
           <label className="studio-field"><span>Collection cap per run (USD)</span><input type="number" min={1} max={1000} value={schedule.collectionUsd} onChange={set(setSchedule)('collectionUsd')} /></label>
           <label className="studio-field"><span>AI cap per run (USD)</span><input type="number" min={1} max={1000} value={schedule.aiUsd} onChange={set(setSchedule)('aiUsd')} /></label>
         </div>
-        <ProgramEstimate draft={program()} api={api} projection />
+        <ProgramEstimate draft={currentProgram} api={api} projection />
         <p className="studio-hint">A run never spends past these caps, and Run now shows its estimate first. Change anything later in Research programs → Edit.</p>
       </>}
       {STEPS[step][0] === 'review' && <dl className="program-setup-review">
         <dt>Program</dt><dd>{name || '—'}</dd>
-        <dt>Follows</dt><dd>{sourceCount ? PLATFORMS.map(([platform, label, sourceId]) => { const group = program().sourceGroups.find((row) => row.sourceId === sourceId); return list(group?.targets).length ? `${list(group.targets).length} ${label}` : ''; }).filter(Boolean).join(' · ') : 'No sources yet'}</dd>
+        <dt>Follows</dt><dd>{sourceCount ? PLATFORMS.map(([platform, label, sourceId]) => { const group = currentProgram.sourceGroups.find((row) => row.sourceId === sourceId); return list(group?.targets).length ? `${list(group.targets).length} ${label}` : ''; }).filter(Boolean).join(' · ') : 'No sources yet'}</dd>
         <dt>Brand</dt><dd>{brandMode === 'own' ? brand.name || '—' : knowledge.name || brand.name || 'The studio’s'}</dd>
         <dt>Runs</dt><dd>{schedule.frequency === 'manual' ? 'When you start it' : `Every ${schedule.frequency === 'daily' ? 'day' : 'week'}`} · up to {money(schedule.collectionUsd)} collection + {money(schedule.aiUsd)} AI</dd>
       </dl>}

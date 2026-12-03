@@ -27,7 +27,7 @@
 .pe-group > h3 { margin: 0; font-size: 15px; letter-spacing: -.2px; }
 .pe-group.has-error > h3::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--s-danger, #8a2f1c); vertical-align: middle; }
 .pe-group .cs-group-intro, .pd-sheet .cs-estimate-note { margin: 0; font-size: 13px; color: var(--s-muted, #62685e); }
-.pd-sheet :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { width: 100%; min-height: 38px; padding: 7px 10px; font: inherit; font-size: 14px; color: var(--s-ink, #181e15); background: var(--s-card, #fff); border: 1px solid var(--s-line-strong, #cfd6d0); border-radius: var(--s-radius-control, 12px); box-sizing: border-box; }
+.pd-sheet :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):not(:where(.ai-picker-field input)) { width: 100%; min-height: 38px; padding: 7px 10px; font: inherit; font-size: 14px; color: var(--s-ink, #181e15); background: var(--s-card, #fff); border: 1px solid var(--s-line-strong, #cfd6d0); border-radius: var(--s-radius-control, 12px); box-sizing: border-box; }
 .pd-sheet textarea { min-height: 96px; resize: vertical; }
 .pd-sheet :is(input, select, textarea):focus-visible { outline: 2px solid var(--s-focus, var(--s-ink, #181e15)); outline-offset: 1px; }
 .pd-sheet .cs-source-group { background: var(--s-card, #fff); border-color: var(--s-line, #e3e8e4); }

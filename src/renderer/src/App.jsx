@@ -1678,7 +1678,7 @@ function StudioApp({ api }) {
   // Guided setup of a research program, over whatever page is open.
   const activeWorkspace = list(studioState.workspaces).find((row) => row.id === studioState.activeWorkspaceId) || null;
   const workspaceGuideHost = mode !== 'channel' && workspaceGuide && <WorkspaceSetupGuide key={workspaceGuide.key} name={workspaceGuide.name} steps={workspaceGuideSteps()} onClose={() => closeWorkspaceGuide()} onTour={() => closeWorkspaceGuide({ tour: true })} />;
-  const programSetupHost = mode !== 'channel' && programSetup && activeWorkspace && <ProgramSetup key={programSetup.key} api={api} workspace={activeWorkspace} firstRun={programSetup.firstRun} onNotice={setNotice}
+  const programSetupHost = mode !== 'channel' && programSetup && activeWorkspace && <ProgramSetup key={programSetup.key} api={api} workspace={activeWorkspace} programs={studioState.programs} firstRun={programSetup.firstRun} onNotice={setNotice}
     onClose={() => setProgramSetup(null)} onSaved={(program) => { setNotice(`Saved “${program?.name || 'the program'}”.`); refresh().catch(() => {}); }}
     onStartResearch={can('startResearchRun') && typeof api.startResearchRun === 'function' ? (program) => startProgramResearch(program.id) : undefined} />;
   // The playbook setup sheet, over whatever page is open in either layout; saving lands on Workflows with it selected.

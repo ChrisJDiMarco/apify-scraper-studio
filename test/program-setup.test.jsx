@@ -11,7 +11,7 @@ import research from '../src/shared/research-program.js';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const workspace = { id: 'semrush', name: 'Main', editionId: 'semrush', knowledge: { name: 'Semrush', audience: 'Marketers' }, products: [{ id: 'p1' }] };
 const answer = { sources: { x: [{ target: 'acmeai', name: 'Acme AI', why: 'The official account.' }], linkedin: [{ target: 'https://www.linkedin.com/company/acme', name: 'Acme', why: 'Company page.' }], reddit: [{ target: 'generativeai', name: 'r/generativeAI', why: 'Practitioners compare tools.' }] }, brand: { audience: 'Creators and marketing teams', positioning: 'Commercially safe AI images', voice: 'Clear', forbiddenClaims: 'No guaranteed results' }, notes: '', dropped: 1 };
-function open({ firstRun = false, space = workspace } = {}) {
+function open({ firstRun = false, space = workspace, programs = [] } = {}) {
   const api = {
     estimateProgramSetup: vi.fn(async () => ({ route: 'claude-api', routeLabel: 'Claude API', modelLabel: 'Claude Opus 5.5', metered: true, estimateUsd: 0.06 })),
     suggestProgramSetup: vi.fn(async () => answer),
@@ -19,7 +19,7 @@ function open({ firstRun = false, space = workspace } = {}) {
     saveContentWorkspace: vi.fn(async () => ({})),
   };
   const onSaved = vi.fn();
-  render(<ViewerContext.Provider value={{ id: 'local', role: 'admin', base: 'admin', preview: false, allowed: null }}><ProgramSetup api={api} workspace={space} firstRun={firstRun} onClose={() => {}} onSaved={onSaved} /></ViewerContext.Provider>);
+  render(<ViewerContext.Provider value={{ id: 'local', role: 'admin', base: 'admin', preview: false, allowed: null }}><ProgramSetup api={api} workspace={space} programs={programs} firstRun={firstRun} onClose={() => {}} onSaved={onSaved} /></ViewerContext.Provider>);
   return { api, onSaved };
 }
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -67,6 +67,35 @@ describe('guided setup of a research program', () => {
     expect(api.saveResearchProgram).not.toHaveBeenCalled();
   });
 
+  it('reports matching focus and shared active sources within the workspace without changing the draft', () => {
+    const seo = { id: 'seo', workspaceId: 'semrush', name: 'SEO', query: 'AI search visibility', sourceGroups: [
+      { sourceId: 'x', enabled: true, targets: ['@Semrush'] },
+      { sourceId: 'reddit', enabled: true, targets: ['r/SEO'] },
+    ] };
+    const { api } = open({ programs: [seo,
+      { ...seo, id: 'hidden', workspaceId: 'other', name: 'Other workspace' },
+      { ...seo, id: 'paused', name: 'Paused source', query: 'Search ads', sourceGroups: [{ ...seo.sourceGroups[0], enabled: false }] },
+    ] });
+    type('Vertical or industry', 'Digital marketing');
+    type('What should research follow?', 'AI  SEARCH visibility');
+    expect(screen.getByRole('status')).toHaveTextContent('Same research focus');
+    expect(screen.queryByText('Other workspace')).toBeNull();
+    next();
+    const x = within(screen.getByRole('group', { name: 'X accounts' })).getByRole('textbox', { name: 'Add your own' });
+    const reddit = within(screen.getByRole('group', { name: 'Subreddits' })).getByRole('textbox', { name: 'Add your own' });
+    fireEvent.change(x, { target: { value: 'https://twitter.com/Semrush' } });
+    fireEvent.change(reddit, { target: { value: 'https://old.reddit.com/r/SEO' } });
+    const overlap = screen.getByRole('status');
+    expect(overlap).toHaveTextContent('2 shared sources');
+    expect(overlap).toHaveTextContent('X · @semrush');
+    expect(overlap).toHaveTextContent('Reddit · r/seo');
+    expect(overlap).not.toHaveTextContent('Paused source');
+    expect(x).toHaveValue('https://twitter.com/Semrush');
+    expect(api.estimateProgramSetup).not.toHaveBeenCalled();
+    expect(api.suggestProgramSetup).not.toHaveBeenCalled();
+    expect(api.saveResearchProgram).not.toHaveBeenCalled();
+  });
+
   it('fills from a URL, keeps manual edits, and saves the chosen sources and edited brand on confirmation', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { api } = open();
@@ -89,6 +118,12 @@ describe('guided setup of a research program', () => {
     next();
     expect(screen.getByRole('checkbox', { name: /acmeai/i })).toBeChecked();
     expect(screen.getByRole('link', { name: 'View source for acmeai' })).toHaveAttribute('href', url);
+    fireEvent.click(screen.getByRole('checkbox', { name: /acmeai/i }));
+    api.suggestProgramSetup.mockResolvedValue(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Find more sources' }));
+    expect(await screen.findByRole('checkbox', { name: /r\/generativeAI/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /acmeai/i })).not.toBeChecked();
+    expect(api.suggestProgramSetup).toHaveBeenLastCalledWith(expect.objectContaining({ wantBrand: false, wantSources: true }));
     next();
     expect(screen.getByRole('textbox', { name: 'Who it serves' })).toHaveValue('Illustrators');
     type('Voice', 'Plain and direct');

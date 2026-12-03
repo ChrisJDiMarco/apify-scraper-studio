@@ -109,6 +109,7 @@ const copies = [
   ['src/shared/channel-knowledge.json', 'out/shared/channel-knowledge.json'], // content-workspace.js reads the channel knowledge fields
   ['src/shared/brand-images.js', 'out/shared/brand-images.js'],
   ['src/shared/research-program.js', 'out/shared/research-program.js'],
+  ['src/shared/research-source-target.mjs', 'out/shared/research-source-target.mjs'],
   ['src/shared/program-setup.js', 'out/shared/program-setup.js'], // guided setup's suggestions (index.js suggestProgramSetup)
   ['src/main/website-setup.js', 'out/main/website-setup.js'],
   ['src/shared/research-quick-scan.js', 'out/shared/research-quick-scan.js'], // quick scans sized from chat

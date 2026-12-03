@@ -289,8 +289,8 @@ describe('research and content studio workspace', () => {
     expect(screen.getByRole('checkbox', { name: /Also filter account and community collection/ })).not.toBeChecked();
     // Every stage follows Settings → Model routing until the program chooses its own (ai.overrides).
     expect(document.getElementById('cs-ai-choice-tagging')).toHaveValue('studio');
-    expect(document.getElementById('cs-ai-choice-tagging').selectedOptions[0].textContent).toContain('Claude Fable 5.1 · low');
-    expect(document.getElementById('cs-ai-choice-discovery').selectedOptions[0].textContent).toContain('Claude Opus 5.5 · medium');
+    expect(document.getElementById('cs-ai-choice-tagging')).toHaveAccessibleDescription(/Claude Fable 5\.1 · low/);
+    expect(document.getElementById('cs-ai-choice-discovery')).toHaveAccessibleDescription(/Claude Opus 5\.5 · medium/);
     fireEvent.change(document.getElementById('cs-ai-choice-tagging'), { target: { value: 'own' } });
     fireEvent.focus(document.getElementById('cs-model-tagging'));
     fireEvent.mouseDown(within(screen.getByRole('listbox', { name: 'Post tagging model' })).getByRole('option', { name: /Claude Opus 5\.5/ }));

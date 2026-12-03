@@ -309,6 +309,7 @@ function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
   const [instruction, setInstruction] = useState(assetType.instruction || '');
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState('');
+  const instructionInput = useRef(null);
   const groupId = useId();
   const isImage = kind === 'image';
   const title = assetType.id ? 'Edit format' : 'Add format';
@@ -322,6 +323,14 @@ function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
     setSections(preset.sections || '');
     setSize(preset.size || DEFAULT_IMAGE_SIZE);
     setInstruction(preset.instruction);
+  }
+  function draftInstruction() {
+    if (!name.trim() || instruction.trim()) return;
+    const format = `“${name.trim()}”`;
+    setInstruction(isImage
+      ? `Create a ${format} image for this channel. Use the source’s main idea as the subject, with one clear focal point and enough space around it to read at a glance. Follow the channel’s visual and brand guidance.`
+      : `Write a ${format} draft for this channel’s audience. Open with a specific point from the source, explain why it matters, and finish with a useful next step. Follow the output sections and use the channel’s voice.`);
+    instructionInput.current?.focus();
   }
   async function save(event) {
     event.preventDefault();
@@ -353,7 +362,8 @@ function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
         {Object.entries(IMAGE_FORMAT_SIZES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label> : <label className="studio-field"><span>Output sections</span><textarea required rows={4} disabled={pending} value={sections}
         placeholder={'Opening hook\nSlide outline\nCall to action'} onChange={event => setSections(event.target.value)} /><small>Enter one heading per line. Use up to 12.</small></label>}
-      <label className="studio-field"><span>{isImage ? 'Visual guidance' : 'Writing instructions'}</span><textarea required rows={5} maxLength={8000} disabled={pending} value={instruction}
+      {!assetType.id && !instruction.trim() && <div><button type="button" className="simple-quiet" disabled={pending || !name.trim()} onClick={draftInstruction}><Pencil size={14} aria-hidden="true" />Draft guidance</button></div>}
+      <label className="studio-field"><span>{isImage ? 'Visual guidance' : 'Writing instructions'}</span><textarea ref={instructionInput} required rows={5} maxLength={8000} disabled={pending} value={instruction}
         placeholder={isImage ? 'Describe the image’s purpose, subject and composition.' : 'Describe what to write, the audience and any length or style requirements.'}
         onChange={event => setInstruction(event.target.value)} /><small>{isImage ? 'Used alongside brand guidance and image examples saved on this channel.' : 'Used alongside brand and channel knowledge when a draft is generated.'}</small></label>
     </>}

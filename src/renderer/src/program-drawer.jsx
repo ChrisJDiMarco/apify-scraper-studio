@@ -128,7 +128,7 @@ export function ProgramDrawer({ program = null, missing = false, workspace, stat
       <div className="pd-body" ref={bodyRef}>
         <form id="pd-form" noValidate onSubmit={save}>
           <fieldset disabled={saving || preview}>
-            <ProgramEditorFields grouped idPrefix="pd" draft={draft} setDraft={setDraft} capabilities={state.contentStudio?.capabilities || {}} api={api} canEstimate={can('estimateResearchProgram')} onEdit={() => setError(null)} onEstimate={(result) => { estimate.current = result; }} nameRef={nameRef} errorGroup={error?.group || ''} />
+            <ProgramEditorFields grouped idPrefix="pd" draft={draft} setDraft={setDraft} programs={state.contentStudio?.programs} capabilities={state.contentStudio?.capabilities || {}} api={api} canEstimate={can('estimateResearchProgram')} onEdit={() => setError(null)} onEstimate={(result) => { estimate.current = result; }} nameRef={nameRef} errorGroup={error?.group || ''} />
           </fieldset>
         </form>
       </div>

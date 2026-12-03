@@ -54,6 +54,10 @@ describe('a channel’s settings', () => {
     expect(screen.getByRole('button', { name: /Short social video/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add format' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Written' }));
+    expect(screen.getByRole('button', { name: 'Draft guidance' })).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Format name' }), { target: { value: 'Interview summary' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Draft guidance' }));
+    expect(screen.getByRole('textbox', { name: /Writing instructions/ }).value).toContain('“Interview summary”');
     fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Carousel brief' } });
     expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Carousel brief');
     fireEvent.change(screen.getByRole('textbox', { name: /Output sections/ }), { target: { value: 'Hook\nSlides' } });

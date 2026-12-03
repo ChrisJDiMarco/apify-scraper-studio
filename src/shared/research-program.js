@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const { validateResearchSchedule } = require('./research-schedule');
 const intel = require('./research-intel');
+const { normalizeSourceTarget, safeUrl } = require('./research-source-target.mjs');
 
 // Pure research contracts. No provider calls, files, clocks, or workflow-global state.
 // Defaults and formulas follow the n8n "Golden Thread" workflow node by node.
@@ -67,9 +68,6 @@ function datetime(v, field) {
   return new Date(Math.floor(Date.parse(value) / 1000) * 1000).toISOString();
 }
 function platform(v) { const p = text(v).toLowerCase(); return p === 'twitter' ? 'x' : p.startsWith('linkedin') ? 'linkedin' : p; }
-function safeUrl(v) {
-  try { const u = new URL(text(v)); if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.port || [...u.searchParams.keys()].some((key) => /^(token|access_token|api_key|apikey|signature|password)$/i.test(key))) return ''; for (const key of [...u.searchParams.keys()]) if (/^utm_|^(fbclid|gclid|trk)$/i.test(key)) u.searchParams.delete(key); u.hash = ''; return u.href; } catch { return ''; }
-}
 function boundedOptions(v = {}, field) {
   object(v, field);
   if (Object.keys(v).length > 40) fail(field, 'Too many source options.');
@@ -81,22 +79,9 @@ function boundedOptions(v = {}, field) {
   }));
 }
 function normalizeTarget(value, p, field) {
-  let target = string(value, field, 2000, true);
-  if (/^https?:/i.test(target)) {
-    const safe = safeUrl(target); if (!safe) fail(field, 'Use public platform URLs without credentials or ports.');
-    const u = new URL(safe); const host = u.hostname.toLowerCase().replace(/^www\./, '');
-    if (p === 'linkedin') {
-      if (host !== 'linkedin.com' || !/^\/(in|company)\/[^/]+\/?$/.test(u.pathname)) fail(field, 'Use LinkedIn profile or company URLs.');
-      return `https://www.linkedin.com${u.pathname.replace(/\/$/, '')}`;
-    }
-    if (p === 'reddit' && (host === 'reddit.com' || host === 'old.reddit.com') && /^\/r\/[^/]+\/?$/.test(u.pathname)) target = u.pathname.replace(/^\/r\//, '').replace(/\/$/, '');
-    else if (p === 'x' && ['x.com', 'twitter.com'].includes(host) && /^\/[^/]+\/?$/.test(u.pathname)) target = u.pathname.replace(/^\//, '').replace(/\/$/, '');
-    else fail(field, 'Use the selected platform’s account or community URLs.');
-  }
-  if (p === 'linkedin') fail(field, 'LinkedIn targets must be full profile or company URLs.');
-  target = target.replace(p === 'reddit' ? /^\/?r\//i : /^@/, '').replace(/\/$/, '').toLowerCase();
-  if (!(p === 'reddit' ? /^[a-z0-9_]{2,21}$/ : /^[a-z0-9_]{1,15}$/).test(target)) fail(field, 'Enter a valid subreddit or account handle.');
-  return target;
+  const target = string(value, field, 2000, true);
+  try { return normalizeSourceTarget(target, p); }
+  catch (error) { return fail(field, error.message); }
 }
 // A stage model is a Claude ID unless the program routes the stage to another connection (ai.overrides[stage].route), whose
 // own ID pattern then applies (ai-providers.json modelPatterns), e.g. an OpenRouter ID such as anthropic/claude-opus-5.5.
