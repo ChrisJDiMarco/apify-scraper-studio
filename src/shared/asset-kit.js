@@ -36,7 +36,7 @@ const offered = (id, editionId) => { const descriptor = descriptorOf(id); return
 const round = (value) => Math.round(value * 100) / 100;
 
 function kitFolders(editionId = 'general') {
-  return allFolders().map((folder) => ({ id: folder.id, name: editionId === 'semrush' ? folder.semrush : folder.general, short: editionId === 'semrush' ? folder.semrushShort : folder.generalShort, deliverableIds: folder.deliverables.filter((id) => offered(id, editionId)) })).filter((folder) => folder.deliverableIds.length);
+  return allFolders().map((folder) => ({ id: folder.id, name: editionId === 'semrush' ? folder.semrush : folder.general, short: editionId === 'semrush' ? folder.semrushShort : folder.generalShort, deliverableIds: folder.deliverables.filter((id) => offered(id, editionId)) }));
 }
 function kitDeliverableIds(editionId = 'general', { images = true } = {}) {
   return kitFolders(editionId).flatMap((folder) => folder.deliverableIds).filter((id) => images || descriptorOf(id).kind !== 'image');

@@ -22,6 +22,19 @@ const api = () => ({
 const show = (ui) => render(<ViewerContext.Provider value={{ id: 'm-alex', role: 'channel', base: 'channel', preview: false, allowed: null }}>{ui}</ViewerContext.Provider>);
 
 describe('a channel’s settings', () => {
+  it('offers generic starters on Add channel and opens the format editor after saving', async () => {
+    const calls = { ...api(), saveCustomChannel: vi.fn(async () => ({ channel: { id: 'c-podcast', name: 'Podcast', formats: [] } })), saveChannelAssetType: vi.fn() };
+    render(<ChannelSettings api={calls} formats={[{ id: 'backlinko', label: 'Backlinko video script', channel: 'Backlinko' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add channel' }));
+    const form = screen.getByRole('form', { name: 'Add a channel' });
+    expect(within(form).getAllByRole('checkbox').map(box => box.labels[0].textContent)).toEqual(['Article', 'Social caption', 'Newsletter', 'Script']);
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Channel name' }), { target: { value: 'Podcast' } });
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Script' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Add channel' }));
+    await waitFor(() => expect(calls.saveCustomChannel).toHaveBeenCalledWith({ name: 'Podcast', short: '', starterIds: ['script'] }));
+    expect(await screen.findByRole('button', { name: 'Add asset type' })).toBeInTheDocument();
+  });
+
   it('opens the requested tour tab for an owner and after an editor chooses a channel', async () => {
     const calls = api(); const request = { section: 'instructions' };
     const owner = show(<ChannelSettings api={calls} channelId="blog" tabRequest={request} />);

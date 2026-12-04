@@ -330,7 +330,8 @@ describe('Simple mode', () => {
     expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual(['Open Sky whales', 'Open Campaign hero']);
     expect(screen.getByRole('button', { name: /Made in Ask AI/ })).toBeInTheDocument();
     fireEvent.click(cards[0]);
-    expect(await screen.findByText('Whales above a city')).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'Sky whales' })).toBeInTheDocument();
+    expect(screen.queryByText('Whales above a city')).not.toBeInTheDocument();
   });
 
   it('opens a legacy tool link in place, with no layout to switch, and a Simple page closes it again', async () => {

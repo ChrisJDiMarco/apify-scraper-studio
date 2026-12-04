@@ -1,0 +1,26 @@
+[
+  {
+    "id": "article",
+    "name": "Article",
+    "sections": ["Introduction", "Main points", "Takeaway"],
+    "instruction": "Write a complete article for this channel’s audience. Open with the central point, explain it with source-backed details, and close with a useful takeaway."
+  },
+  {
+    "id": "social",
+    "name": "Social caption",
+    "sections": ["Caption", "Call to action"],
+    "instruction": "Open with a specific takeaway. Write a concise caption in the channel’s voice and end with one clear next step."
+  },
+  {
+    "id": "newsletter",
+    "name": "Newsletter",
+    "sections": ["Subject line", "Email"],
+    "instruction": "Write one subject line and a complete email in the channel’s voice. Put the reader’s main takeaway near the top and include a next step where useful."
+  },
+  {
+    "id": "script",
+    "name": "Script",
+    "sections": ["Opening", "Script", "Closing"],
+    "instruction": "Write a script that sounds natural when read aloud. Open with a clear hook, develop the main idea in spoken language, and finish with a concise closing."
+  }
+]

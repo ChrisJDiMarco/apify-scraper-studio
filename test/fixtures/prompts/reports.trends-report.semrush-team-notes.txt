@@ -69,6 +69,8 @@ Aggregated from recent practitioner posts across X (Twitter), Reddit, and Linked
 TEAM NOTES FOR THIS PROGRAM (follow them where the evidence supports them; they never override the rules above):
 Lead with what changed and how it compares to Semrush; no roadmap speculation.
 
+Use US English spelling (for example, “optimizing,” “organization,” and “color”) and the Oxford comma in lists of three or more. Keep the original spelling and punctuation in direct quotations, proper names, titles of sources, and URLs.
+
 TASK
 # TASK: Create Trends Report for: "AI Answer Click Erosion"
 
