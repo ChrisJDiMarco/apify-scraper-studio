@@ -5,7 +5,7 @@
 // Pure: no files, network or clock. Registry and reference documents are supplied data.
 const { CONTENT_EDITIONS, validateProductRegistry } = require('./content-studio');
 // Editable instruction blocks (Prompt Library). `blocks` is a run's snapshot of one prompt; without it the defaults apply.
-const { promptBlocks, teamNotesBlock } = require('./prompt-template');
+const { promptBlocks, teamNotesBlock, EDITORIAL_STYLE } = require('./prompt-template');
 
 const TREND_REPORT_LAYOUT = 'golden-thread-trend-report';
 const TOOLKIT_LAYOUT = 'golden-thread-toolkit';
@@ -370,7 +370,7 @@ function buildTrendReportRequest({ theme, selection, editionId = 'general', bran
         : 'Prior coverage exists. State what is evidenced in this sample and separate returning discussion from any independently supported change. Do not imply a new event based on attention alone.',
     JSON.stringify({ kind: coverage.kind, newInformation: coverage.newInformation, supportingEvidenceIds: support }),
   ].join('\n') : '';
-  const prompt = `SYSTEM INSTRUCTIONS\n${trendSystemMessage(b, vars)}${teamNotesBlock(notes)}${editorialGuidance ? `\n\n${editorialGuidance}` : ''}\n\nTASK\n${trendUserPrompt(theme, selection).trimEnd()}\n\n${trendOutputInstruction(selection, b)}`;
+  const prompt = `SYSTEM INSTRUCTIONS\n${trendSystemMessage(b, vars)}${teamNotesBlock(notes)}\n\n${EDITORIAL_STYLE}${editorialGuidance ? `\n\n${editorialGuidance}` : ''}\n\nTASK\n${trendUserPrompt(theme, selection).trimEnd()}\n\n${trendOutputInstruction(selection, b)}`;
   return { prompt, schema: TREND_REPORT_SCHEMA, context: { editionId, brandName: brand, theme: summary, selection, ...(coverage ? { editorial: coverage } : {}) } };
 }
 
@@ -821,7 +821,7 @@ function buildToolkitRequest({ theme, trendReport, trendReportMarkdown = '', met
   // The alignment check reads the same registry text the model saw (n8n semantics), falling back to the products.
   const toolkits = { ...toolkitsFromProducts(registry), ...(parsed?.toolkits || {}) };
   return {
-    prompt: `SYSTEM INSTRUCTIONS\n${system}${teamNotesBlock(notes)}\n\nTASK\n${user}`,
+    prompt: `SYSTEM INSTRUCTIONS\n${system}${teamNotesBlock(notes)}\n\n${EDITORIAL_STYLE}\n\nTASK\n${user}`,
     schema: toolkitSchema(enterprise.map(product => product.id), selfServe.map(product => product.id)),
     context: { editionId, brandName: brand, theme: summary, products: registry, enterpriseProducts: enterpriseNames, toolkits, metrics: aggregate, trendsDocUrl: docUrl, registryWarnings: parsed?.warnings || [] },
   };

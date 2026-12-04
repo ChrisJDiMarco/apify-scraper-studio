@@ -103,6 +103,8 @@ SELF-SERVE (PLG) segment (SELF-SERVE ANGLE and Also fits only):
 - Stats only + link to full brief
 - No inline quotes, no evidence links
 
+Use US English spelling (for example, “optimizing,” “organization,” and “color”) and the Oxford comma in lists of three or more. Keep the original spelling and punctuation in direct quotations, proper names, titles of sources, and URLs.
+
 TASK
 # TASK: Transform the trends brief below into the editorial toolkit format.
 

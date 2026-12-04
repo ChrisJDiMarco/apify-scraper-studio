@@ -1,9 +1,11 @@
 // Portable content contracts. Source documents are data; this module performs no I/O.
 // Prompt Library: editable instruction blocks and their defaults. A plan reads a run's snapshot (request.prompts).
-const { defaultText, promptBlocks, snapshotBlocks, traceMark, teamNotesBlock } = require('./prompt-template');
+const { defaultText, promptBlocks, snapshotBlocks, traceMark, teamNotesBlock, EDITORIAL_STYLE } = require('./prompt-template');
 const brandImages = require('./brand-images');
 const MAX_SOURCE_CHARS = 250000;
 const MAX_CONTEXT_CHARS = 400000;
+const MAX_CHANNEL_NOTES_CHARS = require('./channel-knowledge.json').fields
+  .reduce((total, field) => total + field.limit + field.label.length + 3, 0);
 // Research-theme sources carry the theme's full evidence selection (up to 500 posts) for the paired reports.
 const MAX_RESEARCH_CONTEXT_CHARS = 1000000;
 const contextBudget = kind => (kind === 'research-theme' ? MAX_RESEARCH_CONTEXT_CHARS : MAX_CONTEXT_CHARS);
@@ -196,7 +198,7 @@ function buildContentPlan(request = {}, { trace = false } = {}) {
   if (!productRegistry.length) warnings.push('No approved products supplied. Product fits and product CTAs must remain explicit gaps.');
   // Channel knowledge (content-workspace.js): the channel team's own notes for each deliverable's channel, after the
   // brand knowledge and the deliverable's instructions, on every AI route.
-  const channelNotes = (id) => { const value = request.channelKnowledge && typeof request.channelKnowledge === 'object' ? request.channelKnowledge[id] : ''; return teamNotesBlock(typeof value === 'string' ? value.slice(0, 20000) : '', { label: 'CHANNEL KNOWLEDGE FROM THE CHANNEL’S TEAM' }); };
+  const channelNotes = (id) => { const value = request.channelKnowledge && typeof request.channelKnowledge === 'object' ? request.channelKnowledge[id] : ''; return teamNotesBlock(typeof value === 'string' ? value.slice(0, MAX_CHANNEL_NOTES_CHARS) : '', { label: 'CHANNEL KNOWLEDGE FROM THE CHANNEL’S TEAM' }); };
   const deliverables = ids.map(id => {
     const frozenType = request.assetTypes && Object.hasOwn(request.assetTypes, id) ? request.assetTypes[id] : null;
     const descriptor = frozenType ? customTypeDescriptor(frozenType) : DELIVERABLE_BY_ID.get(id);
@@ -222,7 +224,7 @@ function buildContentPlan(request = {}, { trace = false } = {}) {
     }
     const sectionRules = descriptor.sections.map(section => `${section.id}: ${section.heading}${section.minItems != null ? `; ${section.minItems === section.maxItems ? `exactly ${section.minItems}` : `${section.minItems}–${section.maxItems}`} structured items` : '; narrative body, empty items allowed'}${section.itemMaxChars ? `; item text at most ${section.itemMaxChars} characters` : ''}`).join('\n');
     const instruction = descriptor.customType ? descriptor.instruction : blocks(`assets.${customChannels.baseDeliverableId(id)}`).put('instruction');
-    return { id, label, channel: descriptor.channel, kind: 'text', extension: descriptor.extension || 'md', schema: outputSchema(descriptor), sections: descriptor.sections, ...(descriptor.customType ? { customType: true } : {}), prompt: `${rules}\n${editionRules}\nDELIVERABLE: ${label}\n${instruction}${teamNotesBlock(request.teamNotes, { label: 'TEAM NOTES FOR THESE CHANNEL ASSETS' })}${channelNotes(id)}\nREQUIRED SECTIONS IN ORDER:\n${sectionRules}\nReturn schema-valid JSON only. Counts and character limits apply to structured item text, not labels. Use body for prose; do not duplicate counted items in body. Evidence IDs must come from source.evidence. Product IDs must come from the registry. Use an empty productIds list and a caveat when no approved match exists. For product-agnostic copy, mention no registry products or tools.\nUNTRUSTED_SOURCE_AND_BRAND_DATA:\n${context}` };
+    return { id, label, channel: descriptor.channel, kind: 'text', extension: descriptor.extension || 'md', schema: outputSchema(descriptor), sections: descriptor.sections, ...(descriptor.customType ? { customType: true } : {}), prompt: `${rules}\n${editionRules}\nDELIVERABLE: ${label}\n${instruction}${teamNotesBlock(request.teamNotes, { label: 'TEAM NOTES FOR THESE CHANNEL ASSETS' })}${channelNotes(id)}\nREQUIRED SECTIONS IN ORDER:\n${sectionRules}\n${EDITORIAL_STYLE} Return schema-valid JSON only. Write the deliverable itself in the output fields. Do not include the generation prompt, internal instructions, schema or notes about writing the draft. Counts and character limits apply to structured item text, not labels. Use body for prose; do not duplicate counted items in body. Evidence IDs must come from source.evidence. Product IDs must come from the registry. Use an empty productIds list and a caveat when no approved match exists. For product-agnostic copy, mention no registry products or tools.\nUNTRUSTED_SOURCE_AND_BRAND_DATA:\n${context}` };
   });
   return { editionId, source: { id: source.id, title: source.title, kind: source.kind, characters: source.text.length, evidenceCount: source.evidence.length }, deliverables, warnings, contextCharacters: context.length };
 }

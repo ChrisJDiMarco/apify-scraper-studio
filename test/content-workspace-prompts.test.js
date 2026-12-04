@@ -40,6 +40,43 @@ const OUTLIER = 'OUTLIER RULE: When a viral post has nothing to do with {{outlie
 const STUDIO_SET = 'This prompt is set by the studio. Only the prompts that write channel assets can be changed.';
 
 describe('Prompt Library in the content workspace', () => {
+  it('creates editable generic starters in a Semrush channel and supports a custom-only channel', async () => {
+    const h = harness();
+    await h.api.withWorkspace('semrush', async () => {
+      const legacy = h.api.saveCustomChannel({ name: 'Legacy channel', formats: ['backlinko'] }).channel;
+      const channel = h.api.saveCustomChannel({ name: 'Podcast', starterIds: ['script', 'article'] }).channel;
+      const blank = h.api.saveCustomChannel({ name: 'Interviews', starterIds: [] }).channel;
+      expect(h.api.saveCustomChannel({ channelId: legacy.id, name: 'Legacy renamed' }).channel.formats).toEqual(['backlinko']);
+      const settings = await h.api.readChannelSettings({ channelId: channel.id });
+      expect(settings.formats).toEqual([]);
+      expect(settings.prompts).toEqual([]);
+      expect(settings.assetTypes.map(type => type.name)).toEqual(['Script', 'Article']);
+      const [script] = settings.assetTypes;
+      expect(h.api.saveChannelAssetType({ ...script, assetTypeId: script.id, name: 'Podcast script' }).assetType.name).toBe('Podcast script');
+      expect(await h.api.readChannelSettings({ channelId: blank.id })).toMatchObject({ assetTypes: [], formats: [] });
+      expect(h.api.publicState().customChannels.map(row => row.id)).toEqual([legacy.id, channel.id, blank.id]);
+    });
+  });
+
+  it('uses long channel examples in generation and keeps prompt inputs out of the exported pack', async () => {
+    const h = harness();
+    const example = 'Example article notes. '.repeat(1250) + 'End of saved examples.';
+    const { channel } = h.api.saveCustomChannel({ name: 'Blog review', formats: ['blogshort'] });
+    expect(h.api.saveChannelKnowledge({ channelId: channel.id, knowledge: { examples: example } }).knowledge.examples).toBe(example);
+    const source = { id: 'brief', kind: 'text', title: 'Reporting friction', text: 'The team spends hours compiling reports each week.' };
+    const { assetType } = h.api.saveChannelAssetType({ channelId: channel.id, name: 'Opinion article', sections: ['Brief', 'Outlook'], instruction: 'Use our internal editorial rubric.' });
+    const run = h.api.createContentRun({ source, deliverableIds: [assetType.id] });
+    await h.api.waitForIdle();
+    expect(h.api.readStudioRun({ runId: run.id }).status).toBe('succeeded');
+    expect(h.calls.at(-1).prompt).toContain(example);
+    expect(h.calls.at(-1).prompt).toContain('Use our internal editorial rubric.');
+    expect(input(h, run.id).prompts['assets.shared']).toHaveProperty('blocks');
+    const exported = h.api.exportStudioRun({ runId: run.id });
+    const sourceFile = JSON.parse(fs.readFileSync(path.join(exported.path, `${run.id}-source.json`), 'utf8'));
+    expect(sourceFile.source.text).toBe(source.text);
+    for (const key of ['prompts', 'assetTypes', 'channelKnowledge']) expect(sourceFile).not.toHaveProperty(key);
+  });
+
   it('saves custom written types in one workspace and freezes their format on a run through edits, archive and retry', async () => {
     let failing = true;
     const h = harness({ fail: () => failing });

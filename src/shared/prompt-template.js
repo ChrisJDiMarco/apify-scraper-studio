@@ -5,6 +5,7 @@
 const { createHash } = require('crypto');
 const RAW_REGISTRY = require('./prompt-registry.json');
 const DEFAULTS = require('./prompt-defaults.json');
+const EDITORIAL_STYLE = 'Use US English spelling (for example, “optimizing,” “organization,” and “color”) and the Oxford comma in lists of three or more. Keep the original spelling and punctuation in direct quotations, proper names, titles of sources, and URLs.';
 // Only the prompts that make channel assets (their words, pictures and videos) can be changed. Every other prompt
 // (research, reports, Ask AI, the data tools) is set by the studio: its blocks are view only for everyone, admins too,
 // so saves, restores and Ask AI's suggested edits are refused and runs use the studio's default text.
@@ -189,7 +190,7 @@ function teamNotesBlock(notes, { label = 'TEAM NOTES FOR THIS PROGRAM' } = {}) {
 }
 
 module.exports = {
-  REGISTRY, DEFAULTS, EDITIONS, RESERVED, MAX_PROMPT_CHARS, PLACEHOLDER, MARK_OPEN, MARK_MID, MARK_CLOSE,
+  REGISTRY, DEFAULTS, EDITIONS, EDITORIAL_STYLE, RESERVED, MAX_PROMPT_CHARS, PLACEHOLDER, MARK_OPEN, MARK_MID, MARK_CLOSE,
   prompt, blockOf, inEdition, defaultText, defaultsFor, blocksFor, fill, promptBlocks, snapshotBlocks, segmentsOf, placeholders, traceMark: mark,
   validateBlocks, lineDiff, hashOf, looksSecret, normalize, registryFor, teamNotesBlock,
 };
