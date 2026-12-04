@@ -34,6 +34,7 @@ const promptLabModule = () => require('./prompt-lab');
 const KIT_TEXT_TASKS = new Set(require('../shared/ai-tasks.json').tasks.filter(task => task.group === 'assets').map(task => task.id));
 // Channel knowledge (shared/channel-knowledge.json): each channel team's own notes on writing for it, per workspace.
 const CHANNEL_FIELDS = require('../shared/channel-knowledge.json').fields;
+const CHANNEL_STARTERS = new Map(require('../shared/channel-starters.json').map(({ id, ...format }) => [id, format]));
 // Error codes raised before an AI call is dispatched (ai-connections.js, text-router.js, ai-limits.js).
 const NEVER_SENT = new Set(['AI_NOT_CONNECTED', 'AI_ROUTING_PROBLEM', 'AI_MODEL_UNAVAILABLE', 'AI_PRICE_UNKNOWN', 'dailyAiBudget']);
 function cleanChannelKnowledge(input = {}) {
@@ -2480,10 +2481,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return { images: result.references, prompt: result.prompt };
     },
     // ---------- Custom channels (Studio setup › Channels › Add channel; custom-channels.js) ----------
-    // A channel an admin adds: its name, a short name for narrow columns, and the built-in written formats it makes (each
-    // writes with that format's instructions plus this channel's knowledge). Removing one archives it: it leaves every
-    // list and its owner loses it, while the assets it already has keep its name.
-    saveCustomChannel({ channelId = '', name, short, formats } = {}) {
+    // Starter types are created with the channel so they can be edited independently from other channels' templates.
+    // Built-in format IDs are still accepted for callers and channels using the older format picker.
+    saveCustomChannel({ channelId = '', name, short, formats, starterIds } = {}) {
       const w = workspace();
       const rows = Array.isArray(w.customChannels) ? w.customChannels : (w.customChannels = []);
       const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -2491,10 +2491,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const existing = channelId ? rows.find(row => row.id === String(channelId) && !row.archived) : null;
       if (channelId && !existing) throw Object.assign(new Error('That channel no longer exists.'), { status: 404 });
       const offered = channelFormats(w.editionId).map(format => format.id);
-      const picked = [...new Set((Array.isArray(formats) ? formats : []).map(String))];
-      if (!picked.length) throw Object.assign(new Error('Choose at least one kind of asset this channel makes.'), { status: 400 });
+      const savedFormats = Array.isArray(existing?.formats) ? existing.formats : [];
+      const picked = [...new Set((Array.isArray(formats) ? formats : savedFormats).map(String))];
+      if (!picked.length && starterIds === undefined && (!existing || savedFormats.length)) throw Object.assign(new Error('Choose at least one kind of asset this channel makes.'), { status: 400 });
       if (picked.length > customChannels.MAX_FORMATS) throw Object.assign(new Error(`Choose up to ${customChannels.MAX_FORMATS} kinds of asset.`), { status: 400 });
       if (picked.some(format => !offered.includes(format))) throw Object.assign(new Error('Choose kinds of asset from the list.'), { status: 400 });
+      if (starterIds !== undefined && (existing || picked.length || !Array.isArray(starterIds) || starterIds.some(key => !CHANNEL_STARTERS.has(key)))) {
+        throw Object.assign(new Error('Choose starter formats from the list when adding a channel.'), { status: 400 });
+      }
       if (kit().kitFolders(w.editionId).some(folder => folder.id !== existing?.id && String(folder.name).toLowerCase() === label.toLowerCase())) throw Object.assign(new Error('A channel already has that name.'), { status: 409 });
       if (!existing && rows.filter(row => !row.archived).length >= customChannels.MAX_CHANNELS) throw Object.assign(new Error(`A workspace can add up to ${customChannels.MAX_CHANNELS} channels.`), { status: 400 });
       const shortName = String(short || '').replace(/\s+/g, ' ').trim().slice(0, 24) || label.slice(0, 24);
@@ -2502,7 +2506,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (existing) Object.assign(existing, { name: label, short: shortName, formats: picked, updatedAt: stamp(), updatedBy: who() });
       else {
         const taken = [...kit().KIT_FOLDERS.map(folder => folder.id), ...state.workspaces.flatMap(row => (Array.isArray(row.customChannels) ? row.customChannels : []).map(entry => entry.id))];
-        channel = { id: customChannels.newChannelId(label, taken), name: label, short: shortName, formats: picked, createdAt: stamp(), createdBy: who() };
+        const channelKey = customChannels.newChannelId(label, taken);
+        const createdAt = stamp();
+        channel = { id: channelKey, name: label, short: shortName, formats: picked, createdAt, createdBy: who() };
+        const starters = Array.from(new Set(starterIds || []), key => ({
+          ...CHANNEL_STARTERS.get(key), id: id(`a-${channelKey}-`), channelId: channelKey, channelName: label, kind: 'text', revision: 1, updatedAt: createdAt,
+        }));
+        if (starters.length) w.channelAssetTypes = [...(w.channelAssetTypes || []), ...starters];
         rows.push(channel);
       }
       registerCustomChannels(); w.updatedAt = stamp(); save();
@@ -3217,7 +3227,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const exportId = id('export'); const dir = path.join(root, 'exports', exportId); fs.mkdirSync(dir, { recursive: true });
       for (const asset of assets) { const channel = asset.channel.replace(/[^a-zA-Z0-9_-]/g, '-'); const dest = path.join(dir, channel); fs.mkdirSync(dest, { recursive: true }); for (const extension of asset.kind === 'video' ? videoExtensions(asset) : asset.kind === 'image' ? ['png', 'svg'] : ['md', 'html', 'json']) fs.copyFileSync(assetFile(asset, extension), path.join(dest, `${asset.deliverableId}-${asset.id}.${extension}`)); }
       write(path.join(dir, 'manifest.json'), { exportedAt: stamp(), workspaceId: run.workspaceId, run: copy(run), assets, notice: 'Drafts require editorial review. SVG files embed raster images; they are not editable vectors.' });
-      for (const childId of ids) fs.copyFileSync(file(childId, 'input.json'), path.join(dir, `${childId}-source.json`));
+      for (const childId of ids) {
+        const { prompts: _prompts, assetTypes: _types, channelKnowledge: _knowledge, teamNotes: _notes, ...sourceDetails } = read(file(childId, 'input.json'));
+        write(path.join(dir, `${childId}-source.json`), sourceDetails);
+      }
       const result = { id: exportId, workspaceId: run.workspaceId, runId, path: dir, assetCount: assets.length, createdAt: stamp() }; if (!temporary) recordExport(result); return result;
     },
     // Export copies older than `olderThanDays` (the browser studio's leftovers from before downloads were temporary), and

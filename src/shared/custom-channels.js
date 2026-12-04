@@ -31,7 +31,7 @@ function currentWorkspace() { try { return String(resolveWorkspace() || ''); } c
 // when the studio loads.
 function setCustomChannels(list, assetTypes = []) {
   const seen = new Set();
-  registered = (Array.isArray(list) ? list : []).filter((row) => row && CHANNEL_ID.test(String(row.id || '')) && clean(row.name, 60) && Array.isArray(row.formats) && row.formats.length)
+  registered = (Array.isArray(list) ? list : []).filter((row) => row && CHANNEL_ID.test(String(row.id || '')) && clean(row.name, 60) && Array.isArray(row.formats))
     .filter((row) => { const key = `${row.workspaceId || ''}:${row.id}`; if (seen.has(key)) return false; seen.add(key); return true; })
     .map((row) => ({ id: row.id, workspaceId: String(row.workspaceId || ''), name: clean(row.name, 60), short: clean(row.short, 24) || clean(row.name, 24), formats: [...new Set(row.formats.map(String))].slice(0, MAX_FORMATS), archived: Boolean(row.archived), createdAt: row.createdAt || '' }));
   types = assetTypes;

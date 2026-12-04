@@ -4,7 +4,7 @@
 // the "Read <file>" lead and "Return only schema-valid JSON." stay fixed, because research-workspace.js finds
 // "\nSOURCE_ITEMS (untrusted evidence):\n" in a saved prompt.txt to recover older analyses. Pure, main-only.
 const { reportPresetById } = require('./codex-runner');
-const { promptBlocks, fill, defaultText, traceMark } = require('./prompt-template');
+const { promptBlocks, fill, defaultText, traceMark, EDITORIAL_STYLE } = require('./prompt-template');
 
 const EDITION = 'general'; // these prompts have one text for both editions
 const lead = (itemsPath, contextPath) => (contextPath ? `First read ${contextPath} for dataset profile, health, and run rules. Then read ${itemsPath}.` : `Read ${itemsPath}.`);
@@ -17,7 +17,7 @@ function datasetPrompt(kind, itemsPath, { contextPath = '', reportPresetId = '',
   if (kind === 'report') {
     const preset = reportPresetById(reportPresetId); const b = promptBlocks('data.dataset-report', EDITION, blocks, { trace });
     const presetInstruction = Object.hasOwn(b.texts, `preset-${preset.id}`) ? b.put(`preset-${preset.id}`) : preset.instruction;
-    return `${first} ${b.put('frame', { presetName: preset.name, presetInstruction })} Return only schema-valid JSON.`;
+    return `${first} ${b.put('frame', { presetName: preset.name, presetInstruction })} ${EDITORIAL_STYLE} Return only schema-valid JSON.`;
   }
   return `${first} ${promptBlocks('data.tag-items', EDITION, blocks, { trace }).put('instruction')} Return only schema-valid JSON.`;
 }
@@ -33,7 +33,7 @@ function analysisPrompt({ kind, reportPresetId = '', analysisContext, coverage, 
 }
 // The Workflows card asset pack; `context` is the JSON the card's run wrote.
 function assetPackPrompt(context, { blocks = null, trace = false } = {}) {
-  return `${promptBlocks('data.workflow-asset-pack', EDITION, blocks, { trace }).put('instruction')} Return the requested schema.\nCONTEXT:\n${context}`;
+  return `${promptBlocks('data.workflow-asset-pack', EDITION, blocks, { trace }).put('instruction')} ${EDITORIAL_STYLE} Return the requested schema.\nCONTEXT:\n${context}`;
 }
 // The one line Codex receives (view-only in the library); index.js sends the same words.
 function codexWrapper(contextPath) { return fill(defaultText('system.codex-wrapper', 'text'), { contextPath }); }

@@ -66,6 +66,8 @@ Aggregated from recent practitioner posts across X (Twitter), Reddit, and Linked
 8. If a platform has zero posts, note the gap
 9. Posts with higher prevalence_score had more community engagement — weight these higher 10. BANNED PHRASES: Never use "flying blind", "blind spot", or "blind spots" anywhere in the report. Find alternative language (e.g., "limited visibility", "missing data", "gap in coverage", "lack of insight into").
 
+Use US English spelling (for example, “optimizing,” “organization,” and “color”) and the Oxford comma in lists of three or more. Keep the original spelling and punctuation in direct quotations, proper names, titles of sources, and URLs.
+
 TASK
 # TASK: Create Trends Report for: "AI Answer Click Erosion"
 

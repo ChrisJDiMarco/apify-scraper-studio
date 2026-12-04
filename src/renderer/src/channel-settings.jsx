@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Archive, ArrowLeft, ChevronRight, FileText, History, Image, ImagePlus, LoaderCircle, Pencil, Plus, Save, Trash2, Video } from 'lucide-react';
 import IMAGE_FORMAT_SIZES from '../../shared/image-format-sizes.json';
+import CHANNEL_STARTERS from '../../shared/channel-starters.json';
 import KIT, { customChannelList, isCustomChannel } from '../../shared/channel-table.js';
 import { EmptyBlock, SaveBar } from './studio-kit.jsx';
 import { can, formatDay, plural, useViewer, writeProps } from './viewer.js';
@@ -54,9 +55,9 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
   }, [channelId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setEditing(false); setData(null); }, [channelId]);
   useEffect(() => { if (tabRequest) { setTab(tabRequest.section); if (!fixed && tabRequest.channelId) setChannelId(tabRequest.channelId); } }, [tabRequest, fixed]);
-  function openChannel(id) {
+  function openChannel(id, section = tabRequest?.section) {
     if (id === channelId || !guard.confirmLeave()) return;
-    setTab(tabRequest?.section && tabRequest.section !== 'published' ? tabRequest.section : 'knowledge');
+    setTab(section && section !== 'published' ? section : 'knowledge');
     setChannelId(id);
   }
   const name = data?.channelName || list(channels).find((row) => row.id === channelId)?.name || 'this channel';
@@ -161,6 +162,7 @@ function ChannelImages({ api, data, viewer, onNotice }) {
 }
 
 function KnowledgeForm({ api, data, viewer, onNotice }) {
+  const examplesLimitId = useId();
   const [values, setValues] = useState(data.knowledge || {});
   const [saved, setSaved] = useState(data.knowledge || {}); // what the server has, so the save bar leaves once it's saved
   const [saving, setSaving] = useState(false);
@@ -177,8 +179,10 @@ function KnowledgeForm({ api, data, viewer, onNotice }) {
   return <form id="channel-knowledge-form" className="channel-knowledge" onSubmit={save} data-spot="channel.knowledge">
     <SaveBar changes={changes} form="channel-knowledge-form" saving={saving} saveLabel="Save channel knowledge" onDiscard={() => { setValues({ ...saved }); setProblem(''); }} />
     <p className="studio-hint">The AI reads this when it writes {data.channelName}’s assets, after the studio’s brand knowledge.{data.updatedAt ? ` Last saved ${formatDay(data.updatedAt)}${data.updatedBy?.name ? ` by ${data.updatedBy.name}` : ''}.` : ''}</p>
-    {list(data.fields).map((field) => <label key={field.id} className="studio-field"><span>{field.label}</span>
-      <textarea rows={field.id === 'examples' ? 6 : 3} maxLength={field.limit} value={values[field.id] || ''} placeholder={field.placeholder} disabled={viewer.preview} onChange={(event) => setValues((current) => ({ ...current, [field.id]: event.target.value }))} /></label>)}
+    {list(data.fields).map((field) => <div key={field.id} className="studio-field"><label className="studio-field"><span>{field.label}</span>
+      <textarea rows={field.id === 'examples' ? 10 : 3} maxLength={field.limit} aria-describedby={field.id === 'examples' ? examplesLimitId : undefined} value={values[field.id] || ''} placeholder={field.placeholder} disabled={viewer.preview} onChange={(event) => setValues((current) => ({ ...current, [field.id]: event.target.value }))} /></label>
+      {field.id === 'examples' && <small id={examplesLimitId}>{(values.examples || '').length.toLocaleString()} / {field.limit.toLocaleString()} characters</small>}
+    </div>)}
     {problem && <p className="studio-error" role="alert">{problem}</p>}
   </form>;
 }
@@ -351,7 +355,7 @@ function FormatExamples({ api, viewer, channelId, formatId, entry, onDirty, onSa
 const FORMAT_STARTERS = {
   text: [
     { name: 'Carousel brief', sections: 'Opening hook\nSlide outline\nCall to action', instruction: 'Build a short carousel from one well-supported idea. Give each slide a clear point and close with a practical call to action.' },
-    { name: 'Social caption', sections: 'Caption\nCall to action', instruction: 'Open with a specific takeaway. Write a concise caption in the channel’s voice and end with one clear next step.' },
+    ...CHANNEL_STARTERS.map(({ name, sections, instruction }) => ({ name, sections: sections.join('\n'), instruction })),
   ],
   image: [
     { name: 'Blog hero image', size: '1536x1024', instruction: 'Illustrate the report’s main idea with one strong focal point and generous negative space. Keep it legible as a thumbnail. Avoid on-image text.' },
@@ -462,7 +466,7 @@ const assetCount = (data) => list(data.formats || data.prompts).length + list(da
 function ChannelTable({ api, channels = [], formats = [], onOpen, onNotice }) {
   const viewer = useViewer();
   const [adding, setAdding] = useState(false);
-  const mayAdd = can(viewer, 'saveCustomChannel') && typeof api?.saveCustomChannel === 'function' && list(formats).length > 0;
+  const mayAdd = can(viewer, 'saveCustomChannel') && typeof api?.saveCustomChannel === 'function';
   const [rows, setRows] = useState({}); // channelId → settings, or { problem }
   const [owners, setOwners] = useState(null); // channelId → [name], null when People can't be read
   const ids = list(channels).map((row) => row.id).join('|');
@@ -482,8 +486,8 @@ function ChannelTable({ api, channels = [], formats = [], onOpen, onNotice }) {
   const empty = loaded.filter((channel) => knowledgeFilled(rows[channel.id]).filled === 0).length;
   const unowned = owners ? list(channels).filter((channel) => !list(owners[channel.id]).length).length : 0;
   return <div className="simple-page channel-settings" data-spot="channel.settings">
-    <div className="simple-page-head"><div><h1>Channels</h1><p>Each channel’s knowledge and the instructions that write its assets. Channel owners edit their own.</p></div>{mayAdd && !adding && <div className="simple-head-actions"><button type="button" className="simple-primary" {...writeProps(viewer)} onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" />Add channel</button></div>}</div>
-    {adding && <ChannelForm api={api} formats={formats} onCancel={() => setAdding(false)} onSaved={(saved) => { setAdding(false); onNotice?.(`Added “${saved?.name || 'the channel'}”. Tell it about its audience and format below.`); if (saved?.id) onOpen(saved.id); }} />}
+    <div className="simple-page-head"><div><h1>Channels</h1><p>Each channel’s knowledge and the instructions that write its assets. Channel owners edit their own.</p></div>{mayAdd && !adding && channels.length > 0 && <div className="simple-head-actions"><button type="button" className="simple-primary" {...writeProps(viewer)} onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" />Add channel</button></div>}</div>
+    {adding && <ChannelForm api={api} onCancel={() => setAdding(false)} onSaved={(saved) => { setAdding(false); onNotice?.(`Added “${saved?.name || 'the channel'}”.`); if (saved?.id) onOpen(saved.id, 'instructions'); }} />}
     {/* One notice for what needs doing; the table itself states facts in plain grey, never alarm red. */}
     {unowned > 0 && <div className="channel-notice" role="status"><span><strong>{unowned === list(channels).length ? 'No channel has an owner yet.' : `${unowned} ${unowned === 1 ? 'channel has' : 'channels have'} no owner.`}</strong> Owners get their channel’s briefs and say what they used.</span><a className="studio-quiet" href="#/studio/people">Assign owners</a></div>}
     {loaded.length === list(channels).length && empty > 0 && <p className="channel-table-note">{empty === list(channels).length ? 'No channel has channel knowledge yet' : `${empty} of ${list(channels).length} ${empty === 1 ? 'has' : 'have'} no channel knowledge yet`}: their assets are written from the brand knowledge alone.</p>}
@@ -496,16 +500,14 @@ function ChannelTable({ api, channels = [], formats = [], onOpen, onNotice }) {
         <td>{fill ? plural(assetCount(data), 'asset type') : ''}</td>
         <td className="simple-file-date">{fill && data.updatedAt ? `${formatDay(data.updatedAt)}${data.updatedBy?.name ? `, ${data.updatedBy.name}` : ''}` : fill ? 'Never' : ''}</td>
       </tr>; })}</tbody>
-    </table></div> : <EmptyBlock title="No channels yet" action={mayAdd ? <button type="button" className="simple-primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" />Add channel</button> : null}>Channels are where the team publishes. Each gets its own knowledge, owner and assets.</EmptyBlock>}
+    </table></div> : <EmptyBlock title="No channels yet" action={mayAdd && !adding ? <button type="button" className="simple-primary" {...writeProps(viewer)} onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" />Add channel</button> : null}>Channels are where the team publishes. Each gets its own knowledge, owner and assets.</EmptyBlock>}
     {/* Under 600px the table is a list: the name, then its facts on one line; the whole row opens the channel. */}
     {list(channels).length > 0 && <ul className="channel-list-narrow" aria-label="Channels">{list(channels).map((channel) => { const data = rows[channel.id]; const fill = data && !data.problem ? knowledgeFilled(data) : null; const own = list(owners?.[channel.id]); return <li key={channel.id}><button type="button" onClick={() => onOpen(channel.id)}><strong>{channel.name}{isCustomChannel(channel.id) && <span className="channel-added-tag">Added</span>}</strong><small>{[owners ? (own.length ? own.join(', ') : 'No owner') : '', !data ? 'Loading…' : data.problem ? data.problem : fill.filled === 0 ? 'No knowledge yet' : `Knowledge ${fill.filled} of ${fill.total}`, fill ? plural(assetCount(data), 'asset type') : ''].filter(Boolean).join(', ')}</small></button></li>; })}</ul>}
   </div>;
 }
 
 
-// Add channel / Edit channel: a name, a short name for narrow columns, and up to four built-in kinds of written asset the
-// channel makes (each writes with that format's instructions plus this channel's own knowledge). Saving goes through
-// saveCustomChannel (custom-channels.js on the server).
+// Add channel offers generic starters. Existing channels can still edit the built-in formats they use.
 function ChannelForm({ api, formats = [], channel = null, onCancel, onSaved }) {
   const viewer = useViewer();
   const nameId = useId(); const shortId = useId(); const groupId = useId();
@@ -515,32 +517,34 @@ function ChannelForm({ api, formats = [], channel = null, onCancel, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   const [nameError, setNameError] = useState('');
-  const [formatError, setFormatError] = useState('');
-  const toggle = (id) => { setFormatError(''); setPicked((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else if (next.size < 4) next.add(id); return next; }); };
+  const legacyFormats = Boolean(channel?.formats?.length);
+  const options = channel?.id ? list(formats) : CHANNEL_STARTERS;
+  const toggle = (id) => setPicked((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else if (next.size < 4) next.add(id); return next; });
   async function submit(event) {
     event.preventDefault(); setProblem('');
-    const missingName = !name.trim(); const missingFormat = !picked.size;
-    setNameError(missingName ? 'Name the channel.' : ''); setFormatError(missingFormat ? 'Choose at least one kind of asset.' : '');
+    const missingName = !name.trim();
+    setNameError(missingName ? 'Name the channel.' : '');
     if (missingName) { document.getElementById(nameId)?.focus(); return; }
-    if (missingFormat) return;
+    if (legacyFormats && !picked.size) { setProblem('Choose at least one kind of asset.'); return; }
     setSaving(true);
     try {
-      const result = await api.saveCustomChannel({ ...(channel?.id ? { channelId: channel.id } : {}), name: name.trim(), short: short.trim(), formats: [...picked] });
+      const formatSettings = channel?.id ? { channelId: channel.id, ...(legacyFormats ? { formats: [...picked] } : {}) } : { starterIds: [...picked] };
+      const result = await api.saveCustomChannel({ name: name.trim(), short: short.trim(), ...formatSettings });
       onSaved?.(result?.channel || { name: name.trim() });
     } catch (failure) { setProblem(failure?.message || 'That channel couldn’t be saved. Try again.'); }
     finally { setSaving(false); }
   }
   return <form className="cs-panel channel-form" onSubmit={submit} aria-label={channel?.id ? 'Edit channel' : 'Add a channel'}>
-    <div className="cs-panel-title"><div><h3>{channel?.id ? 'Edit channel' : 'Add a channel'}</h3><p>Name it and choose what it makes. Each kind of asset writes with the built-in format’s instructions plus this channel’s own knowledge, which you can add next.</p></div></div>
+    <div className="cs-panel-title"><div><h3>{channel?.id ? 'Edit channel' : 'Add a channel'}</h3></div></div>
     <div className="channel-form-names">
       <label className="studio-field" htmlFor={nameId}><span>Channel name</span><input id={nameId} value={name} maxLength={60} placeholder="e.g. Podcast" disabled={saving} aria-invalid={nameError ? 'true' : undefined} aria-describedby={nameError ? `${nameId}-error` : undefined} onChange={(event) => { setName(event.target.value); setNameError(''); }} />{nameError && <small id={`${nameId}-error`} className="channel-field-error" role="alert">{nameError}</small>}</label>
       <label className="studio-field" htmlFor={shortId}><span>Short name <small>Optional, for narrow columns</small></span><input id={shortId} value={short} maxLength={24} placeholder={name.trim().slice(0, 24) || 'e.g. Podcast'} disabled={saving} onChange={(event) => setShort(event.target.value)} /></label>
     </div>
-    <fieldset className="channel-form-formats" aria-describedby={groupId} disabled={saving}>
-      <legend>What it makes</legend>
-      <p id={groupId} className="studio-hint">Choose up to four. {picked.size ? `${picked.size} chosen.` : ''}</p>{formatError && <small className="channel-field-error" role="alert">{formatError}</small>}
-      <div className="channel-format-grid">{list(formats).map((format) => <label key={format.id} className={`channel-format${picked.has(format.id) ? ' is-on' : ''}`}><input type="checkbox" checked={picked.has(format.id)} disabled={!picked.has(format.id) && picked.size >= 4} onChange={() => toggle(format.id)} /><span><strong>{format.label}</strong><small>Like {format.channel}</small></span></label>)}</div>
-    </fieldset>
+    {(!channel?.id || legacyFormats) && <fieldset className="channel-form-formats" aria-describedby={groupId} disabled={saving}>
+      <legend>{legacyFormats ? 'What it makes' : 'Starter formats'}</legend>
+      <p id={groupId} className="studio-hint">{legacyFormats ? 'Choose up to four.' : 'Optional. You can edit these or add your own under Asset types after saving.'}</p>
+      <div className="channel-format-grid">{options.map((format) => <label key={format.id} className={`channel-format${picked.has(format.id) ? ' is-on' : ''}`}><input type="checkbox" checked={picked.has(format.id)} disabled={!picked.has(format.id) && picked.size >= 4} onChange={() => toggle(format.id)} /><span><strong>{format.name || format.label}</strong></span></label>)}</div>
+    </fieldset>}
     {problem && <p className="studio-error" role="alert">{problem}</p>}
     <div className="channel-actions"><button type="button" className="studio-quiet" disabled={saving} onClick={onCancel}>Cancel</button><button type="submit" className="simple-primary" {...writeProps(viewer, saving)}>{saving ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}{channel?.id ? 'Save channel' : 'Add channel'}</button></div>
   </form>;

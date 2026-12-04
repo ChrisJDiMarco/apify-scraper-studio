@@ -10,7 +10,7 @@ let custom = [];
 let lastKey = '';
 
 export function setCustomChannels(list, assetTypes = []) {
-  const rows = (Array.isArray(list) ? list : []).filter((row) => row && !row.archived && /^c-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(row.id || '')) && Array.isArray(row.formats) && row.formats.length);
+  const rows = (Array.isArray(list) ? list : []).filter((row) => row && !row.archived && /^c-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(row.id || '')) && Array.isArray(row.formats));
   const key = JSON.stringify([rows.map((row) => [row.id, row.name, row.short, row.formats]), assetTypes]);
   if (key === lastKey) return;
   lastKey = key;

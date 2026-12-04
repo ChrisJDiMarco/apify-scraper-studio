@@ -283,7 +283,6 @@
 .simple-lightbox-media .simple-asset-placeholder { min-height: 360px; color: rgba(255, 255, 255, .7); }
 .simple-lightbox-side { position: relative; display: grid; align-content: start; gap: 12px; padding: 28px 26px; overflow-y: auto; }
 .simple-lightbox-side h2 { margin: 0; padding-right: 36px; font-size: 22px; line-height: 1.25; letter-spacing: -.4px; }
-.simple-prompt { margin: 0; padding: 12px 14px; font-size: 13px; line-height: 1.6; color: var(--s-muted); background: var(--s-bg); border-radius: 12px; max-height: 260px; overflow-y: auto; }
 .simple-lightbox-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .simple-shell .simple-lightbox-close { position: absolute; top: 18px; right: 18px; display: grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; color: var(--s-muted); background: var(--s-bg); border: 0; border-radius: 50%; }
 .simple-shell .simple-lightbox-close:hover { color: var(--s-ink); background: var(--s-line); }

@@ -451,7 +451,6 @@ function PictureLightbox({ api, picture, cache, busy, web, saved, viewer, onClos
         <button type="button" className="simple-lightbox-close" aria-label="Close" onClick={onClose}><X size={18} /></button>
         <small className="simple-doc-meta">{[picture.label, formatDate(picture.createdAt)].filter(Boolean).join(' · ')}</small>
         <h2>{picture.title}</h2>
-        {picture.prompt && <p className="simple-prompt">{picture.prompt}</p>}
         <div className="simple-lightbox-actions">
           <button type="button" className="simple-primary" disabled={busy} onClick={onDownload}>{saved ? <Check size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}{saved ? 'Saved' : picture.source === 'help' || web ? 'Download' : 'Open file'}</button>
           {onVariation && <button type="button" className="simple-quiet" {...writeProps(viewer)} onClick={onVariation}><Wand2 size={15} aria-hidden="true" />Make a variation</button>}

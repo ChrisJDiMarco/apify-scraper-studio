@@ -6,7 +6,7 @@
     { "id": "format", "label": "Format rules", "limit": 3000, "placeholder": "Length, structure, headings, hashtags, emoji, links and calls to action this channel uses." },
     { "id": "dos", "label": "Always do", "limit": 2000, "placeholder": "What every piece for this channel should do." },
     { "id": "donts", "label": "Never do", "limit": 2000, "placeholder": "Words, claims or styles this channel avoids." },
-    { "id": "examples", "label": "Examples that worked", "limit": 6000, "placeholder": "Paste a few posts or intros that did well, so the AI can follow their shape." },
+    { "id": "examples", "label": "Examples that worked", "limit": 30000, "placeholder": "Paste posts, articles, emails or scripts that worked well." },
     { "id": "links", "label": "Reference links", "limit": 2000, "placeholder": "Style guides, past pieces or pages the team uses, one per line." }
   ]
 }

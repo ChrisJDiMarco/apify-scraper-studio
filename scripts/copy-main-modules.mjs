@@ -108,6 +108,7 @@ const copies = [
   ['src/shared/kit-folders.json', 'out/shared/kit-folders.json'], // asset-kit.js reads its channel folders from it
   ['src/shared/custom-channels.js', 'out/shared/custom-channels.js'], // channels an admin added to a workspace
   ['src/shared/channel-knowledge.json', 'out/shared/channel-knowledge.json'], // content-workspace.js reads the channel knowledge fields
+  ['src/shared/channel-starters.json', 'out/shared/channel-starters.json'],
   ['src/shared/brand-images.js', 'out/shared/brand-images.js'],
   ['src/shared/research-program.js', 'out/shared/research-program.js'],
   ['src/shared/research-source-target.mjs', 'out/shared/research-source-target.mjs'],
