@@ -1,4 +1,5 @@
 const REPORT_PRESETS = require('./report-presets.json');
+const { EDITORIAL_STYLE } = require('./prompt-template');
 
 const TAG_SCHEMA = {
   type: 'object',
@@ -154,13 +155,13 @@ function buildPrompt(kind, itemsPath, options = {}) {
   }
   if (kind === 'report') {
     const preset = reportPresetById(options.reportPresetId);
-    return `${contextInstruction} Produce a ${preset.name} analyst report for the collected source data. ${preset.instruction} Mention only evidence present in the file, include data-quality caveats when the context warns about coverage, and make recommendedNextSteps directly actionable. Return only schema-valid JSON.`;
+    return `${contextInstruction} Produce a ${preset.name} analyst report for the collected source data. ${preset.instruction} Mention only evidence present in the file, include data-quality caveats when the context warns about coverage, and make recommendedNextSteps directly actionable. ${EDITORIAL_STYLE} Return only schema-valid JSON.`;
   }
   return `${contextInstruction} Tag every normalized social item. Keep summaries short, classify intent/sentiment/stance consistently, and cite item IDs in evidenceIds. Return only schema-valid JSON.`;
 }
 
 function buildAssetPrompt(contextPath) {
-  return `Read ${contextPath}. Generate every requested marketing asset for the selected trend card. Use only the provided card, dataset, and analysis evidence. Return schema-valid JSON with one assets[] entry per requested assetType.`;
+  return `Read ${contextPath}. Generate every requested marketing asset for the selected trend card. Use only the provided card, dataset, and analysis evidence. ${EDITORIAL_STYLE} Return schema-valid JSON with one assets[] entry per requested assetType.`;
 }
 
 // Tools a structured answer never needs. With them off Codex can't run commands or read files, which is what keeps it
