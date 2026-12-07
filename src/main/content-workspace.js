@@ -2257,11 +2257,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         // rolling window. Older missed occurrences are not replayed.
         const scheduledFor = latestResearchScheduleAt(validated.schedule, { at: now });
         const nextRunAt = nextResearchScheduleAt(validated.schedule, { from: now });
-        // Quick scans read the program's accounts but are not its runs; they never hold a scheduled run back.
-        const pending = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && run.origin !== 'quick-scan' && (active.has(run.id) || ['queued', 'running', 'awaiting-review'].includes(run.status)));
-        if (pending) {
-          Object.assign(schedule, { nextRunAt, skippedAt: now, skippedReason: pending.status === 'awaiting-review' ? 'The previous run is waiting for theme review.' : 'The previous run is still active.' });
-          save(); results.push({ programId: program.id, status: 'skipped', runId: pending.id }); return;
+        // Trends waiting for review can accumulate on the board. Only work in progress on this program blocks its schedule.
+        const inProgress = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && run.origin !== 'quick-scan' && (active.has(run.id) || ['queued', 'running'].includes(run.status)));
+        if (inProgress) {
+          Object.assign(schedule, { nextRunAt, skippedAt: now, skippedReason: 'The previous run is still active.' });
+          save(); results.push({ programId: program.id, status: 'skipped', runId: inProgress.id }); return;
         }
         schedule.nextRunAt = nextRunAt;
         const run = startResearchRun(program, [], scheduledFor);
