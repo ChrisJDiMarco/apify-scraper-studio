@@ -577,6 +577,25 @@ describe('creator briefing reader', () => {
   ] };
   const postCode = (h, url, code, cookie) => h.request(url, { method: 'POST', raw: new URLSearchParams({ code }), cookie, redirect: 'manual' });
   const cookieOf = (response) => response.headers.get('set-cookie')?.split(';')[0];
+  it('starts with Briefs and drops empty legacy defaults while keeping customized sections', async () => {
+    let pages;
+    await fixture({ creators: (root) => (pages = creatorModule.createCreatorPages({ root, pilot: 'semrush/social', review: true })) });
+    expect(pages.edit({ action: 'read' }, scope).draft.sections).toEqual([{ kind: 'brief', title: 'Briefs' }]);
+    const saved = pages.edit({ action: 'save', rev: 0, draft: { ...initial, items: [], sections: [
+      { kind: 'brief', title: 'Briefs' }, { kind: 'data', title: 'Data drops' }, { kind: 'update', title: 'Release notes' },
+    ] } }, scope);
+    expect(saved.draft.sections).toEqual([{ kind: 'brief', title: 'Briefs' }, { kind: 'update', title: 'Release notes' }]);
+  });
+  it('uses the toolkit’s reader-facing copy and shares only original public posts', () => {
+    const brief = creatorModule.creatorTrendBrief({ id: 'trend-1', title: 'Trend', summary: 'Teaser' }, {
+      origin: scope.origin,
+      toolkit: { output: { whatHappened: 'The platform changed its reporting.', whyMatters: { intro: 'Creators can compare changes over time.' }, caveats: ['Internal note'] } },
+      report: { evidence: [{ url: 'https://linkedin.com/posts/public-example?tracking=1' }, { url: 'https://linkedin.com/posts/public-example' },
+        { url: 'https://studio.example.test/report/1' }, { url: 'https://drive.google.com/document/d/private' }] },
+    });
+    expect(brief).toEqual({ id: 'trend-1', title: 'Trend', summary: 'Teaser', body: 'The platform changed its reporting.',
+      context: 'Creators can compare changes over time.', links: [{ label: 'Original post on LinkedIn', url: 'https://linkedin.com/posts/public-example' }] });
+  });
   async function makeCase({ review = false } = {}) {
     let creators;
     const h = await fixture({ creators: (root) => { creators = creatorModule.createCreatorPages({ root, pilot: 'semrush/social', review }); return creators; } });

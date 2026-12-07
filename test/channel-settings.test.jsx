@@ -24,8 +24,14 @@ const show = (ui) => render(<ViewerContext.Provider value={{ id: 'm-alex', role:
 describe('a channel’s settings', () => {
   it('adds a trend in one click or drop and gives an owner an editable custom section', async () => {
     const trends = [{ id: 'new', title: 'AI citation tracking', summary: 'Recent summary' }, { id: 'old', title: 'Earlier reporting', summary: 'Historical summary' }];
-    const calls = { ...api(), creatorPage: vi.fn(async ({ action, query, draft }) => {
+    const calls = { ...api(), creatorPage: vi.fn(async ({ action, query, draft, trendId }) => {
       if (action === 'trends') return { trends: trends.filter(({ title }) => title.toLowerCase().includes(query.toLowerCase())), hasMore: false };
+      if (action === 'brief') return { brief: {
+        ...trends.find(({ id }) => id === trendId),
+        body: trendId === 'new' ? 'Report details for readers' : 'Historical report details',
+        context: 'What creators should understand',
+        links: [{ label: 'Original post on X', url: 'https://x.com/example/status/2' }],
+      } };
       return { rev: action === 'save' ? 1 : 0, published: null, draft: draft || {
         title: 'Blog briefing', intro: '', access: 'anyone', sections: [{ kind: 'brief', title: 'Briefs' }], items: [],
       } };
@@ -36,7 +42,9 @@ describe('a channel’s settings', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Published page' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add AI citation tracking to draft' }));
     const briefs = screen.getByRole('region', { name: 'Briefs' });
-    expect(within(briefs).getByRole('textbox', { name: 'Summary' })).toHaveValue('Recent summary');
+    expect(await within(briefs).findByRole('textbox', { name: 'Summary' })).toHaveValue('Report details for readers');
+    expect(within(briefs).getByRole('textbox', { name: 'Why it matters' })).toHaveValue('What creators should understand');
+    expect(within(briefs).getByRole('textbox', { name: 'URL' })).toHaveValue('https://x.com/example/status/2');
     expect(screen.getByRole('button', { name: 'AI citation tracking, added to draft' })).toBeDisabled();
     expect(calls.creatorPage.mock.calls.some(([input]) => input.action === 'publish')).toBe(false);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search trends' }), { target: { value: 'Earlier' } });
@@ -45,7 +53,7 @@ describe('a channel’s settings', () => {
     const dataTransfer = { setData: (type, value) => data.set(type, value), getData: (type) => data.get(type) };
     fireEvent.dragStart(earlier, { dataTransfer });
     fireEvent.drop(briefs, { dataTransfer });
-    expect(within(briefs).getByRole('textbox', { name: 'Summary' })).toHaveValue('Historical summary');
+    await waitFor(() => expect(within(briefs).getByRole('textbox', { name: 'Summary' })).toHaveValue('Historical report details'));
     fireEvent.click(screen.getByRole('button', { name: 'Add section' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Custom section title' }), { target: { value: 'Creator checklist' } });
     const section = screen.getByRole('region', { name: 'Creator checklist' });

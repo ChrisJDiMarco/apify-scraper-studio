@@ -9,7 +9,6 @@ const TYPES = Object.freeze({
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
 });
 const KINDS = Object.freeze({ brief: 'Briefs', data: 'Data drops', update: 'Updates' });
-const defaultSections = () => Object.entries(KINDS).map(([kind, title]) => ({ kind, title }));
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_PAGE_FILES = 100 * 1024 * 1024;
 const MAX_ITEMS = 60;
@@ -25,6 +24,11 @@ const isId = (value) => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(valu
 const image = (type) => type.startsWith('image/');
 const sectionKey = (section) => section.id || section.kind;
 const itemSection = (item) => item.sectionId || item.kind;
+function sectionsFor({ sections, items }) {
+  const occupied = new Set(array(items).map(itemSection));
+  const defaults = Object.entries(KINDS).map(([kind, title]) => ({ kind, title }));
+  return (sections || defaults).filter(({ kind, title }) => !['data', 'update'].includes(kind) || occupied.has(kind) || title !== KINDS[kind]);
+}
 
 function validateSections(value) {
   if (!Array.isArray(value) || value.length > MAX_SECTIONS) throw fail('A briefing can hold up to 20 sections.');
@@ -46,6 +50,32 @@ function externalUrl(value, origin) {
   const url = new URL(text(value, 1500));
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.origin === origin) throw new Error('Unsupported link');
   return url.href;
+}
+function creatorTrendBrief(trend, { toolkit, report, origin }) {
+  const section = (asset, headings) => array(asset?.output?.sections)
+    .find(({ heading }) => headings.includes(String(heading).trim().toLowerCase()))?.body;
+  const body = toolkit?.output?.whatHappened || report?.output?.trendSummary || report?.output?.executiveSummary
+    || section(report, ['what happened', 'trend summary', 'executive summary']) || section(toolkit, ['what happened']) || trend.summary;
+  const context = toolkit?.output?.whyMatters?.intro || section(toolkit, ['why this matters to marketers', 'why it matters'])
+    || array(report?.output?.keyTakeaways).filter((line) => typeof line === 'string').slice(0, 3).join('\n\n');
+  const links = new Map();
+  const records = [...array(report?.output?.evidenceLinks), ...array(report?.output?.evidenceRegister),
+    ...array(report?.evidence), ...array(toolkit?.evidence)];
+  for (const record of records) {
+    if (links.size >= 3) break;
+    try {
+      const url = new URL(externalUrl(record?.url, origin));
+      const host = url.hostname.replace(/^(www\.|old\.|mobile\.)/i, '');
+      const name = (host === 'x.com' || host === 'twitter.com') && /^\/[^/]+\/status\/\d+/i.test(url.pathname) ? 'X'
+        : host === 'linkedin.com' && /^\/(?:posts\/[^/]+|feed\/update\/urn:li:)/i.test(url.pathname) ? 'LinkedIn'
+          : (host === 'reddit.com' && /^\/r\/[^/]+\/comments\/[^/]+/i.test(url.pathname)) || (host === 'redd.it' && /^\/[a-z0-9]+\/?$/i.test(url.pathname)) ? 'Reddit' : '';
+      if (!name) continue;
+      url.search = ''; url.hash = '';
+      links.set(url.href, { label: `Original post on ${name}`, url: url.href });
+    } catch (_) { /* The draft only suggests public post links. */ }
+  }
+  return { id: trend.id, title: text(trend.title, 160), summary: text(trend.summary, 5000),
+    body: text(body, 5000), context: text(context, 2500), links: [...links.values()] };
 }
 function matches(a, b) {
   const left = Buffer.from(a); const right = Buffer.from(b);
@@ -157,9 +187,9 @@ function createChannelPage({ dir, review }) {
       catch { throw fail('Enter an external web link starting with https:// or http://.'); }
     };
     const seen = new Set();
-    const sections = input?.sections === undefined ? page.draft.sections || defaultSections() : validateSections(input.sections);
-    const sectionKinds = new Map(sections.map((section) => [sectionKey(section), section.kind]));
     const items = array(input?.items);
+    const sections = input?.sections === undefined ? sectionsFor({ ...page.draft, items }) : validateSections(input.sections);
+    const sectionKinds = new Map(sections.map((section) => [sectionKey(section), section.kind]));
     if (items.length > MAX_ITEMS) throw fail('A briefing can hold up to 60 items.');
     const nextItems = items.map((item) => {
       const { kind, sectionId } = item || {};
@@ -176,14 +206,15 @@ function createChannelPage({ dir, review }) {
         if (kind === 'update' && !image(page.files[id].type)) throw fail('Updates support image attachments.');
         return id;
       });
-      return { id: item.id, kind, ...(kind === 'note' ? { sectionId } : {}), ...(trendId ? { trendId } : {}), title: text(item.title, 160), body: text(item.body, 5000),
+      const whyItMatters = kind === 'brief' ? text(item.context, 2500) : '';
+      return { id: item.id, kind, ...(kind === 'note' ? { sectionId } : {}), ...(trendId ? { trendId } : {}), ...(whyItMatters ? { context: whyItMatters } : {}), title: text(item.title, 160), body: text(item.body, 5000),
         links: array(item.links).slice(0, 8).filter((link) => text(link?.url, 1500)).map((link) => ({ label: text(link.label, 100), url: checkUrl(link.url) })), files };
     });
     return { title: text(input?.title, 150), intro: text(input?.intro, 800), access: input?.access === 'anyone' ? 'anyone' : 'password', sections, items: nextItems };
   }
   function result(page, context) {
     return {
-      rev: page.rev, draft: { ...page.draft, sections: page.draft.sections || defaultSections() }, files: Object.values(page.files),
+      rev: page.rev, draft: { ...page.draft, sections: sectionsFor(page.draft) }, files: Object.values(page.files),
       published: page.live ? { at: page.live.at, rev: page.live.rev, access: page.live.access } : null,
       hasPassword: Boolean(page.password), url: page.live ? slugPath(page.slug) : '',
       reviewCode: page.live && review && !context.viewer.preview ? page.reviewCode : '', review,
@@ -263,7 +294,7 @@ function readerShell(title, body, { review = false, preview = false } = {}) {
   *{box-sizing:border-box}body{margin:0}main{max-width:800px;margin:0 auto;padding:clamp(24px,6vw,68px) clamp(18px,5vw,42px)}
   header{border-top:3px solid var(--gold);padding-top:clamp(16px,4vw,28px);margin-bottom:28px}header p{color:var(--muted)}
   h1{font-size:clamp(2rem,6vw,3.5rem);font-weight:780;line-height:1.06;letter-spacing:-.045em;margin:0 0 16px;overflow-wrap:anywhere}
-  h2{font-size:1.375rem;line-height:1.25;letter-spacing:-.026em;margin:28px 0 12px}h3{font-size:1.125rem;line-height:1.3;margin:0 0 7px}
+  h2{font-size:1.375rem;line-height:1.25;letter-spacing:-.026em;margin:28px 0 12px}h3{font-size:1.125rem;line-height:1.3;margin:0 0 7px}h4{font-size:.95rem;line-height:1.4;margin:16px 0 2px}
   p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.4rem 0 .9rem}section{margin-bottom:28px}
   article{padding:18px 20px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
   article :last-child{margin-bottom:0}img{max-width:100%;height:auto;border-radius:8px;margin:.7rem 0}a{color:var(--accent);text-underline-offset:3px}ul{padding-left:20px}
@@ -287,10 +318,11 @@ function renderPage(contents, { slug, files, review = false, preview = false }) 
       ? `<li><img src="${url}" alt="${escape(item.title)}" loading="lazy"><br><a href="${url}?download=1">Download ${escape(file.name)}</a></li>`
       : `<li><a href="${url}?download=1">Download ${escape(file.name)}</a></li>`;
   }
-  const body = (contents.sections || defaultSections()).map((section) => {
+  const body = sectionsFor(contents).map((section) => {
     const items = contents.items.filter((item) => itemSection(item) === sectionKey(section));
     if (!items.length) return '';
     return `<section><h2>${escape(section.title)}</h2>${items.map((item) => `<article>${item.title ? `<h3>${escape(item.title)}</h3>` : ''}${item.body ? `<p>${escape(item.body)}</p>` : ''}
+      ${item.kind === 'brief' && item.context ? `<h4>Why it matters</h4><p>${escape(item.context)}</p>` : ''}
       ${item.links.length ? `<ul>${item.links.map(({ label, url }) => `<li><a href="${escape(url)}" rel="noreferrer">${escape(label || url)}</a></li>`).join('')}</ul>` : ''}
       ${item.files.length ? `<ul>${item.files.map((id) => showFile(id, item)).join('')}</ul>` : ''}</article>`).join('')}</section>`;
   }).join('');
@@ -307,4 +339,4 @@ function renderUnlock(slug, gate, review, error = '') {
   </form>`, { review });
 }
 
-module.exports = { createCreatorPages, verifiesPassword, matches, slugPath, renderPage, renderUnlock, readerShell };
+module.exports = { createCreatorPages, creatorTrendBrief, verifiesPassword, matches, slugPath, renderPage, renderUnlock, readerShell };

@@ -8,8 +8,8 @@ const TREND_DRAG_TYPE = 'application/x-golden-thread-trend';
 const sectionKey = (section) => section.id || section.kind;
 const itemSection = (item) => item.sectionId || item.kind;
 const newItem = (kind, trend) => ({
-  id: crypto.randomUUID(), kind, title: trend?.title || '', body: trend?.summary || '', links: [], files: [],
-  ...(trend ? { trendId: trend.id } : {}),
+  id: crypto.randomUUID(), kind, title: trend?.title || '', body: trend?.body || trend?.summary || '', links: trend?.links || [], files: [],
+  ...(trend ? { trendId: trend.id, context: trend.context || '' } : {}),
 });
 function encodeFile(file) {
   return new Promise((resolve, reject) => {
@@ -20,7 +20,7 @@ function encodeFile(file) {
   });
 }
 
-function TrendLibrary({ api, channelId, added, onAdd, onDrag }) {
+function TrendLibrary({ api, channelId, added, busy, onAdd, onDrag }) {
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState({ trends: [], hasMore: false });
@@ -54,7 +54,7 @@ function TrendLibrary({ api, channelId, added, onAdd, onDrag }) {
         : <ul className="creator-library-list">{result.trends.map((trend) => {
           const present = added.has(trend.id);
           return <li key={trend.id}>
-            <button type="button" className="creator-trend-option" disabled={present} draggable={!present}
+            <button type="button" className="creator-trend-option" disabled={present || busy} draggable={!present && !busy}
               aria-label={present ? `${trend.title}, added to draft` : `Add ${trend.title} to draft`}
               onClick={() => onAdd(trend)}
               onDragStart={(event) => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData(TREND_DRAG_TYPE, trend.id); onDrag(trend); }}
@@ -127,6 +127,25 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
     setDraft((current) => ({ ...current, items: [...current.items, item] }));
     setActiveId(item.id);
     if (trend) setFeedback(`Added “${trend.title}” to the draft.`);
+  }
+  function addTrend(trend) {
+    if (readOnly || busy || draft.items.some((item) => item.trendId === trend.id)) return;
+    setFeedback('');
+    void perform(async () => {
+      const { brief } = await write({ action: 'brief', trendId: trend.id });
+      add('brief', brief);
+    });
+  }
+  function fillFromTrend(item) {
+    void perform(async () => {
+      const { brief } = await write({ action: 'brief', trendId: item.trendId });
+      replace(item, {
+        body: !item.body || item.body.trim() === brief.summary ? brief.body : item.body,
+        context: item.context || brief.context,
+        links: item.links.length ? item.links : brief.links,
+      });
+      setFeedback(`Filled available details for “${item.title}”.`);
+    });
   }
   function addSection() {
     const section = { kind: 'custom', id: crypto.randomUUID(), title: 'New section' };
@@ -285,7 +304,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
       </fieldset>
     </details>
     <div className={'creator-workspace' + (readOnly ? ' is-readonly' : '')}>
-      {!readOnly && <TrendLibrary api={api} channelId={channelId} added={added} onAdd={(trend) => add('brief', trend)} onDrag={setDraggedTrend} />}
+      {!readOnly && <TrendLibrary api={api} channelId={channelId} added={added} busy={busy} onAdd={addTrend} onDrag={setDraggedTrend} />}
       <fieldset className="creator-fields creator-content" disabled={busy || readOnly}>
         <div className="creator-content-head">
           <div><h3>Briefing content</h3>
@@ -298,7 +317,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
           onDrop={kind === 'brief' ? (event) => {
             if (!draggedTrend || event.dataTransfer.getData(TREND_DRAG_TYPE) !== draggedTrend.id) return;
             event.preventDefault();
-            add('brief', draggedTrend);
+            addTrend(draggedTrend);
             setDraggedTrend(null);
           } : undefined}>
           <div className="creator-section-title">
@@ -324,6 +343,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
             {(readOnly || activeId === item.id) && <div className="creator-item-fields">
               <label>{kind === 'custom' ? 'Title (optional)' : 'Title'}<input value={item.title} maxLength={160} onChange={(event) => replace(item, { title: event.target.value })} /></label>
               <label>{kind === 'brief' ? 'Summary' : kind === 'data' ? 'Context for creators' : kind === 'custom' ? 'Text' : 'Update'}<textarea rows={4} value={item.body} maxLength={5000} onChange={(event) => replace(item, { body: event.target.value })} /></label>
+              {kind === 'brief' && <label>Why it matters<textarea rows={3} value={item.context || ''} maxLength={2500} onChange={(event) => replace(item, { context: event.target.value })} /></label>}
               {item.links.map((link, linkIndex) => <div className="creator-link" key={linkIndex}>
                 <label>Link label<input value={link.label} maxLength={100} onChange={(event) => replace(item, { links: item.links.map((row, i) => i === linkIndex ? { ...row, label: event.target.value } : row) })} /></label>
                 <label>URL<input type="url" value={link.url} maxLength={1500} onChange={(event) => replace(item, { links: item.links.map((row, i) => i === linkIndex ? { ...row, url: event.target.value } : row) })} /></label>
@@ -332,6 +352,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
               <div className="creator-actions">
                 <button type="button" className="simple-quiet" disabled={item.links.length >= 8} onClick={() => replace(item, { links: [...item.links, { label: '', url: '' }] })}>Add link</button>
                 {kind === 'brief' && <button type="button" className="simple-quiet" onClick={() => openSources(item)}>Choose sources</button>}
+                {kind === 'brief' && item.trendId && (!item.context || !item.links.length) && <button type="button" className="simple-quiet" onClick={() => fillFromTrend(item)}>Fill from trend</button>}
                 <label className="creator-file">{kind === 'update' ? 'Attach image' : 'Attach file'}
                   <input type="file" disabled={item.files.length >= (kind === 'update' ? 1 : 5)} accept={kind === 'update' ? '.png,.jpg,.jpeg,.webp' : '.pdf,.csv,.xlsx,.png,.jpg,.jpeg,.webp'} onChange={(event) => {
                     const file = event.currentTarget.files?.[0];

@@ -2171,7 +2171,7 @@ handle('studio:creatorPage', async (_, input = {}) => {
     const targets = trend.decidedBy?.channels;
     return trend.offered !== false && (!targets?.length || targets.includes(channelId));
   }).map((trend) => ({
-    id: trend.themeId, title: trend.name, summary: trend.description, assetId: trend.primaryReportId, readyAt: trend.readyAt,
+    id: trend.themeId, title: trend.name, summary: trend.description, assetId: trend.primaryReportId, readyAt: trend.readyAt, reportAssets: trend.reportAssets,
   }));
   if (input.action === 'trends') {
     const query = typeof input.query === 'string' ? input.query.trim().slice(0, 120).toLowerCase() : '';
@@ -2187,9 +2187,27 @@ handle('studio:creatorPage', async (_, input = {}) => {
       hasMore: offset + limit < matches.length,
     };
   }
-  if (input.action === 'read' && input.trendId) {
+  if (input.action === 'brief' || (input.action === 'read' && input.trendId && !viewer.preview)) {
     const trend = context.trends.find((row) => row.id === input.trendId);
-    if (trend) context.initialTrend = { id: trend.id, title: trend.title, summary: trend.summary };
+    if (input.action === 'brief' && (!trend || viewer.preview)) throw refuse('Choose a trend available to your channel.', 403);
+    if (trend) {
+      function readReport(deliverableId) {
+        const file = trend.reportAssets?.find((asset) => asset.deliverableId === deliverableId);
+        if (!file) return null;
+        try {
+          const payload = access.check('readStudioAsset', { assetId: file.id }, viewer);
+          return contentWorkspace.readStudioAsset(payload);
+        } catch (error) {
+          if (error.code === 'ENOENT' || error.code === 'outOfScope') return null;
+          throw error;
+        }
+      }
+      const brief = require('./creator-pages').creatorTrendBrief(trend, {
+        toolkit: readReport('editorial-toolkit'), report: readReport('evidence-report'), origin: context.origin,
+      });
+      if (input.action === 'brief') return { brief };
+      context.initialTrend = brief;
+    }
   }
   if (input.action === 'sources') {
     const trend = context.trends.find((row) => row.id === input.trendId);
