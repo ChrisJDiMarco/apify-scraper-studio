@@ -14,7 +14,7 @@ afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursiv
 const theme = (id, name) => ({ id, name, description: `${name}.`, matchingKeywords: [], taxonomyCategory: 'AI Search', evidenceCount: 10, platforms: ['x'] });
 const run = (id, programId, day, themes) => ({ id, workspaceId: 'general', programId, type: 'research', title: `Run ${id}`, status: 'succeeded', stage: 'reports', createdAt: `2026-10-${day}T10:00:00Z`, updatedAt: `2026-10-${day}T11:00:00Z`, counts: { retained: 100, discoveryEligible: 100, platforms: { x: 100 } }, discoveredThemes: themes, themes, decisions: {}, jobs: [] });
 
-function studio({ shared = false } = {}) {
+function studio({ shared = false, influencers = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'program-scope-trends-')); roots.push(root);
   let scope = null;
   const deps = { root, runAI: async () => ({ output: {}, receipt: {} }), clock: () => new Date('2026-10-20T12:00:00Z'), getCallerPrograms: () => scope };
@@ -55,6 +55,19 @@ function studio({ shared = false } = {}) {
       );
     }
   }
+  if (influencers) {
+    state.programs.push({ ...state.programs[0], id: 'program-theirs', name: 'Private program' });
+    state.researchRuns.push(run('run-mine-newer', 'program-mine', '14', []));
+    const post = { platform: 'x', author: 'example_author', type: 'post', url: 'https://x.com/example_author/status/1', text: 'A useful observation.', metrics: { likes: 12 } };
+    for (const [runId, items] of [
+      ['run-mine', [post]],
+      ['run-mine-newer', [{ ...post, url: 'https://twitter.com/example_author/status/1?ref=fixture' }, { ...post, type: 'comment', externalId: 'comment-1' }, { ...post, platform: 'reddit', url: 'https://www.reddit.com/r/seo/comments/xyz/' }, { ...post, author: '' }, { ...post, url: '' }]],
+      ['run-theirs', [{ ...post, author: 'private_author' }]],
+    ]) {
+      fs.mkdirSync(path.join(root, 'runs', runId), { recursive: true });
+      fs.writeFileSync(path.join(root, 'runs', runId, 'evidence.json'), JSON.stringify({ items }));
+    }
+  }
   fs.writeFileSync(file, JSON.stringify(state));
   const workspace = createContentWorkspace(deps);
   const workbooks = createWorkbookStore({ root: path.join(root, 'workbooks'), contentWorkspace: workspace, activeWorkspaceId: () => workspace.publicState().activeWorkspaceId, clock: () => new Date('2026-10-20T12:00:00Z') });
@@ -63,6 +76,19 @@ function studio({ shared = false } = {}) {
 const names = (history) => history.trends.map((trend) => trend.name).sort();
 
 describe('trend reads follow the caller’s research programs', () => {
+  it('summarizes linked authors from this program’s stored evidence, deduplicating repeat posts by platform', () => {
+    const h = studio({ influencers: true });
+    h.as(['program-mine']);
+    const result = h.workspace.readProgramInfluencers({ programId: 'program-mine' });
+    expect(result).toMatchObject({ runCount: 2, total: 2, candidates: [
+      { author: 'example_author', platform: 'x', evidenceCount: 2, example: { metrics: { likes: 12 } } },
+      { author: 'example_author', platform: 'reddit', evidenceCount: 1 },
+    ] });
+    expect(JSON.stringify(result)).not.toContain('private_author');
+    expect(() => h.workspace.readProgramInfluencers({ programId: 'program-theirs' })).toThrow('unavailable');
+    expect(h.workspace.readProgramInfluencers({ programId: 'program-mine', runId: 'run-mine' })).toMatchObject({ runCount: 1, total: 1, candidates: [{ author: 'example_author', evidenceCount: 1 }] });
+    expect(() => h.workspace.readProgramInfluencers({ programId: 'program-mine', runId: 'run-theirs' })).toThrow();
+  });
   it('gives an admin every program’s trends', () => {
     const h = studio();
     expect(names(h.workspace.readTrendHistory({}))).toEqual(['Agentic checkout', 'Firefly licensing leak']);

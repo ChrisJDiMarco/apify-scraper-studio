@@ -31,7 +31,7 @@ describe('runRows', () => {
 
 describe('programTab', () => {
   it('knows the page’s tabs and falls back to Runs', () => {
-    expect(PROGRAM_TABS.map(([id]) => id)).toEqual(['runs', 'share-of-voice', 'basics', 'sources', 'when', 'budgets', 'ai', 'automation', 'advanced']);
+    expect(PROGRAM_TABS.map(([id]) => id)).toEqual(['runs', 'influencers', 'share-of-voice', 'basics', 'sources', 'when', 'budgets', 'ai', 'automation', 'advanced']);
     expect(programTab('budgets')).toBe('budgets');
     expect(programTab('prompts')).toBe('runs');
     expect(programTab('')).toBe('runs');
@@ -39,6 +39,13 @@ describe('programTab', () => {
 });
 
 describe('ProgramPage', () => {
+  it('shows traceable evidence for this program to people who can read it', async () => {
+    const readProgramInfluencers = vi.fn(async () => ({ runCount: 1, total: 1, candidates: [{ key: 'x:example', author: 'example', name: 'Example author', platform: 'x', evidenceCount: 2, example: { url: 'https://x.com/example/status/1', text: 'Relevant topic', metrics: { likes: 12 } } }] }));
+    page({ tab: 'influencers', api: { readProgramInfluencers } });
+    expect(await screen.findByRole('link', { name: 'Open source for Example author' })).toHaveAttribute('href', 'https://x.com/example/status/1');
+    expect(screen.getByText('X · example · 2 evidence items')).toBeInTheDocument();
+    expect(readProgramInfluencers).toHaveBeenCalledWith({ programId: program.id });
+  });
   it('opens on the program’s runs, with Run now and a row per run', () => {
     const onOpenRun = vi.fn(); const onStartResearch = vi.fn();
     page({ onOpenRun, onStartResearch });

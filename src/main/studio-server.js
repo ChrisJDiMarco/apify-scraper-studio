@@ -20,6 +20,7 @@ const { copy: COPY, capabilities: CAPABILITIES = [], readMethods: READ_METHODS =
 const { effectiveRole } = require('./roles');
 const { createServerLog, errorFields } = require('./server-log');
 const { writeFileDurable } = require('../shared/durable-write');
+const { matches, verifiesPassword, slugPath, renderPage, renderUnlock, readerShell } = require('./creator-pages');
 
 const CHANNEL_OF = Object.fromEntries(Object.entries(methods).map(([method, entry]) => [method, typeof entry === 'string' ? entry : entry.channel]));
 const UI_CHANNELS = new Set(Object.values(CHANNEL_OF));
@@ -146,7 +147,9 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
   // everywhere bumps it, which ends the session. proxySessions: email → { viewAs }, so an SSO admin's View as lasts until
   // the server restarts. googlePending: state → { verifier, nonce, expires } while someone is at Google.
   const sessions = new Map(); const proxySessions = new Map(); const attempts = new Map(); const uploads = new Map(); const downloads = new Map(); const streams = new Set();
-  const googlePending = new Map(); const emailAsks = new Map();
+  const googlePending = new Map(); const emailAsks = new Map(); const briefingAttempts = new Map();
+  const creatorPages = runtime.provided?.('creatorPages');
+  const staging = process.env.STUDIO_CREATOR_REVIEW === '1';
   const storePath = sessionFile !== undefined ? sessionFile : runtime.settings?.dataDir ? path.join(runtime.settings.dataDir, 'web-sessions.json') : '';
   const passwordGeneration = !trustedHeader && sessionSecret ? createHmac('sha256', sessionSecret).update('studio password sessions\0').update(password).digest('hex') : '';
   let savedJson = '';
@@ -270,6 +273,7 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     for (const [id, entry] of sessions) if (entry.expires < now) endSession(id);
     for (const [key, entry] of attempts) if (entry.until < now) attempts.delete(key);
     for (const [key, entry] of emailAsks) if (entry.until < now) emailAsks.delete(key);
+    for (const [key, entry] of briefingAttempts) if (entry.until < now) briefingAttempts.delete(key);
     for (const [state, entry] of googlePending) if (entry.expires < now) googlePending.delete(state);
     saveSessions();
   }
@@ -561,13 +565,63 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
     res.end();
   }
   // How this studio signs people in, for the signed-out page.
-  const signInMethods = () => ({ password: Boolean(password) && !trustedHeader, google: Boolean(google), email: Boolean(password) && !trustedHeader && Boolean(people()?.emailReady?.()) });
+  const signInMethods = () => ({ password: Boolean(password) && !trustedHeader, google: Boolean(google), email: Boolean(password) && !trustedHeader && Boolean(people()?.emailReady?.()), ...(staging ? { staging: true } : {}) });
   const signedOutBody = () => ({ error: 'Sign in to this studio.', signIn: password && !trustedHeader ? 'password' : 'proxy', methods: signInMethods() });
   // Counts one try against a { count, ms } window; true while under the limit.
   function underLimit(table, key, limit) {
     const now = Date.now(); const entry = table.get(key) || { count: 0, until: now + limit.ms };
     if (entry.until < now) { entry.count = 0; entry.until = now + limit.ms; }
     entry.count++; table.set(key, entry); return entry.count <= limit.count;
+  }
+  async function briefing(req, res, url) {
+    const route = /^\/briefing\/([a-f0-9]{36})(?:\/file\/([a-f0-9-]{36}))?\/?$/.exec(url.pathname);
+    const contentHeaders = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
+    function html(status, body) {
+      res.writeHead(status, { ...contentHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    }
+    const unavailable = () => html(404, readerShell('Briefing unavailable', '<header><h1>Briefing unavailable</h1></header>', { review: staging }));
+    if (!route || !creatorPages || !sessionSecret) return unavailable();
+    const [, slug, attachment] = route;
+    const page = creatorPages.published(slug);
+    if (!page) return unavailable();
+    const valueFor = (gate, until) => createHmac('sha256', sessionSecret)
+      .update(JSON.stringify(['creator-briefing', slug, gate, until, page.readerEpoch, gate === 'review' ? page.reviewCode : page.live.password?.hash]))
+      .digest('hex');
+    const authorized = (gate) => {
+      const value = String(req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith('creator_' + gate + '='));
+      const valid = /^([0-9]{13})\.([a-f0-9]{64})$/.exec(value?.split('=')[1] || '');
+      return Boolean(valid && Number(valid[1]) > Date.now() && matches(valueFor(gate, valid[1]), valid[2]));
+    };
+    const gate = creatorPages.review && !authorized('review') ? 'review' : page.live.password && !authorized('page') ? 'page' : '';
+    if (attachment) {
+      if (gate) return unavailable();
+      if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, { error: 'Unsupported method.' });
+      const file = creatorPages.publishedFile(page, attachment);
+      if (!file || !fs.existsSync(file.path)) return unavailable();
+      const inline = file.type.startsWith('image/') && !url.searchParams.has('download');
+      res.writeHead(200, { ...contentHeaders, 'Content-Type': file.type, 'Content-Length': file.size,
+        'Content-Disposition': (inline ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(file.name) });
+      return req.method === 'HEAD' ? res.end() : sendFile(file.path, res);
+    }
+    if (req.method === 'POST') {
+      if (!gate) return sendRedirect(res, slugPath(slug));
+      const limit = { count: 15, ms: 60000 };
+      if (!underLimit(briefingAttempts, 'all', { count: 60, ms: 60000 }) || !underLimit(briefingAttempts, clientKey(req), limit)) {
+        return html(429, renderUnlock(slug, gate, creatorPages.review, 'Too many attempts. Try again in a minute.'));
+      }
+      const body = new URLSearchParams((await readBody(req, 2048)).toString('utf8'));
+      const code = body.get('code') || '';
+      const ok = code.length <= 128 && (gate === 'review' ? matches(code.trim(), page.reviewCode) : verifiesPassword(code, page.live.password));
+      if (!ok) return html(403, renderUnlock(slug, gate, creatorPages.review, 'That code did not match.'));
+      const seconds = 12 * 3600;
+      const until = String(Date.now() + seconds * 1000);
+      const cookie = `creator_${gate}=${until}.${valueFor(gate, until)}; Path=${slugPath(slug)}; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secureCookie ? '; Secure' : ''}`;
+      return sendRedirect(res, slugPath(slug), [cookie]);
+    }
+    if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, { error: 'Unsupported method.' });
+    if (gate) return html(200, renderUnlock(slug, gate, creatorPages.review));
+    return html(200, renderPage(page.live, { slug, files: page.files, review: creatorPages.review }));
   }
   async function login(req, res) {
     if (!password) return send(res, 400, { error: 'This studio signs in through your company login.' });
@@ -740,6 +794,7 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
         try { const parsed = new URL(origin); if (['http:', 'https:'].includes(parsed.protocol)) originHost = parsed.host; } catch (_) { originHost = ''; }
         if (!origin || !originHost || (originHost !== req.headers.host && originHost !== publicHost)) return send(res, 403, { error: 'Use the studio page to make requests.' });
       }
+      if (url.pathname === '/briefing' || url.pathname.startsWith('/briefing/')) return await briefing(req, res, url);
       if (url.pathname === '/api/login' && req.method === 'POST') return await login(req, res);
       if (url.pathname === '/api/login/link' && req.method === 'POST') return await linkInfo(req, res);
       if (url.pathname === '/api/login/email' && req.method === 'POST') return await emailLink(req, res);
@@ -762,6 +817,14 @@ function createStudioServer({ webRoot, password, sessionSecret, secureCookies = 
         if (url.pathname === '/api/events' && req.method === 'GET') return events(req, res, who);
         if (url.pathname === '/api/rpc' && req.method === 'POST') { inFlight++; try { return await rpc(req, res, who); } finally { inFlight--; } }
         if (url.pathname === '/api/upload' && req.method === 'POST') { inFlight++; try { return await upload(req, res, who); } finally { inFlight--; } }
+        const previewId = url.pathname.match(/^\/api\/creator-preview\/file\/([a-f0-9-]{36})$/)?.[1];
+        if (previewId && ['GET', 'HEAD'].includes(req.method)) {
+          const resolver = runtime.provided?.('creatorPreviewFile');
+          const file = resolver?.(who.identity, who.session, previewId);
+          if (!file || !fs.existsSync(file.path)) return send(res, 404, { error: 'Image unavailable.' });
+          res.writeHead(200, { 'Content-Type': file.type, 'Content-Length': file.size, 'Cache-Control': 'private, no-store' });
+          return req.method === 'HEAD' ? res.end() : sendFile(file.path, res);
+        }
         const downloadId = url.pathname.match(/^\/api\/download\/([a-f0-9]{64})$/)?.[1];
         if (downloadId && ['GET', 'HEAD'].includes(req.method)) return download(downloadId, res, req.method === 'HEAD', who);
         return send(res, 404, { error: 'Unknown endpoint.' });

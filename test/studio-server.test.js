@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import serverModule from '../src/main/studio-server.js';
+import creatorModule from '../src/main/creator-pages.js';
 import roles from '../src/shared/roles.json';
 import { canSymlink } from './helpers/can-symlink.js';
 const { createStudioServer } = serverModule;
@@ -27,9 +28,10 @@ function fakeRuntime(root, handlers, providers = {}) {
     broadcast: (state) => { for (const listener of listeners) listener(state); },
   };
 }
-async function fixture({ people, handlers = {}, ...extra } = {}) {
+async function fixture({ people, creators, handlers = {}, ...extra } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-server-test-')); const webRoot = path.join(root, 'public'); fs.mkdirSync(webRoot);
   fs.writeFileSync(path.join(webRoot, 'index.html'), '<!doctype html><title>Fixture</title>'); fs.writeFileSync(path.join(webRoot, 'app.js'), 'window.fixture = true;'); fs.writeFileSync(path.join(root, 'private.txt'), 'PRIVATE FIXTURE OUTSIDE WEB ROOT');
+  const creatorPages = creators?.(root);
   const runtime = fakeRuntime(root, {
     state: () => ({ big: 'x'.repeat(40000) }),
     'app-meta': () => ({ runtime: 'web' }),
@@ -39,7 +41,8 @@ async function fixture({ people, handlers = {}, ...extra } = {}) {
     'open-source-url': (url) => ({ result: null, opens: [url, 'javascript:alert(1)'] }),
     'internal:not-in-ui': () => 'should never run',
     ...handlers,
-  }, people ? { people } : {});
+  }, { people, creatorPages, creatorPreviewFile: (_, session, id) => session?.kind === 'password'
+    ? creatorPages?.previewFile(id, { base: 'admin', workspaceId: 'semrush' }) : null });
   const logs = [];
   const { server } = createStudioServer({ webRoot, password: PASSWORD, sessionSecret: 'isolated test session key only', runtime, logEvent: (entry) => logs.push(entry), ...extra });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); const base = `http://127.0.0.1:${server.address().port}`;
@@ -561,5 +564,95 @@ describe('one-time links, emailed links, Google sign-in and saved sessions', () 
       const h = await fixture({ people: peopleStub() });
       expect((await h.request('/api/auth/google/start', { redirect: 'manual' })).headers.get('location')).toBe('/#signin-error=google-off');
     });
+  });
+});
+
+describe('creator briefing reader', () => {
+  const scope = { workspaceId: 'semrush', channelId: 'social', channelName: 'Semrush Social', viewer: { base: 'admin' },
+    origin: 'https://studio.example.test', trends: [{ id: 'trend-1' }] };
+  const initial = { title: 'December creator briefing', intro: '<script>private()</script>', access: 'password', items: [
+    { id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', kind: 'brief', trendId: 'trend-1', title: 'Brief', body: 'Published summary', files: [], links: [] },
+    { id: 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb', kind: 'data', title: 'Data drop', files: [], links: [] },
+    { id: 'cccccccc-cccc-4ccc-cccc-cccccccccccc', kind: 'update', title: 'Semrush news', body: 'A manual update', files: [], links: [] },
+  ] };
+  const postCode = (h, url, code, cookie) => h.request(url, { method: 'POST', raw: new URLSearchParams({ code }), cookie, redirect: 'manual' });
+  const cookieOf = (response) => response.headers.get('set-cookie')?.split(';')[0];
+  async function makeCase({ review = false } = {}) {
+    let creators;
+    const h = await fixture({ creators: (root) => { creators = creatorModule.createCreatorPages({ root, pilot: 'semrush/social', review }); return creators; } });
+    const edit = (input, context = scope) => creators.edit(input, context);
+    const uploaded = edit({ action: 'upload', rev: 0, name: 'counts.csv', data: Buffer.from('brand,count\nExample,8\n').toString('base64') });
+    const draft = structuredClone(initial);
+    draft.items[1].files.push(uploaded.file.id);
+    const saved = edit({ action: 'save', rev: 0, draft, password: 'creator-example' });
+    return { h, edit, saved, draft, fileId: uploaded.file.id };
+  }
+  it('publishes a reviewed snapshot, gates attachments, and revokes reader access on password change or unpublish', async () => {
+    const { h, edit, saved, draft, fileId } = await makeCase();
+    expect(() => edit({ action: 'publish', rev: 0 })).toThrow(/Reload/);
+    expect(() => edit({ action: 'publish', rev: saved.rev }, { ...scope, viewer: { base: 'channel', channelId: 'blog', allowed: ['creatorPage'] } })).toThrow(/doesn’t have/);
+    expect(() => edit({ action: 'publish', rev: saved.rev }, { ...scope, workspaceId: 'general' })).toThrow(/doesn’t have/);
+    const page = edit({ action: 'publish', rev: saved.rev });
+    const attachment = page.url + '/file/' + fileId;
+    expect(await (await h.request(page.url)).text()).toContain('Page password');
+    expect((await h.request(attachment)).status).toBe(404);
+    const unlocked = await postCode(h, page.url, 'creator-example');
+    expect(unlocked.status).toBe(302);
+    const reader = cookieOf(unlocked);
+    const original = await h.request(page.url, { cookie: reader });
+    expect(original.headers.get('cache-control')).toContain('no-store');
+    const html = await original.text();
+    expect(html).toContain('Published summary');
+    expect(html).toContain('A manual update');
+    expect(html.indexOf('<h2>Briefs</h2>')).toBeLessThan(html.indexOf('<h2>Data drops</h2>'));
+    expect(saved.draft.sections.map((section) => section.kind)).toEqual(['brief', 'data', 'update']);
+    expect(html).not.toContain('trend-1');
+    expect(html).not.toContain('<script>');
+    const file = await h.request(attachment, { cookie: reader });
+    expect(file.headers.get('content-disposition')).toMatch(/^attachment/);
+    expect(await file.text()).toContain('Example,8');
+    draft.items[0].body = 'Unpublished edit';
+    draft.sections = [{ kind: 'update', title: 'Product & news' }, { kind: 'brief', title: 'Market briefs' }, { kind: 'data', title: 'Files' }];
+    expect(() => edit({ action: 'save', rev: page.rev, draft: { ...draft, sections: draft.sections.map((section) => ({ ...section, kind: 'brief' })) } })).toThrow(/all three/);
+    const preview = edit({ action: 'preview', rev: page.rev, draft }).html;
+    expect(preview.indexOf('<h2>Product &amp; news</h2>')).toBeLessThan(preview.indexOf('<h2>Market briefs</h2>'));
+    const next = edit({ action: 'save', rev: page.rev, draft, password: 'changed-example' });
+    expect(await (await h.request(page.url, { cookie: reader })).text()).not.toMatch(/Unpublished edit|Market briefs/);
+    const updated = edit({ action: 'publish', rev: next.rev });
+    expect(updated.url).toBe(page.url);
+    expect((await h.request(attachment, { cookie: reader })).status).toBe(404);
+    const newCookie = cookieOf(await postCode(h, page.url, 'changed-example'));
+    const published = await (await h.request(page.url, { cookie: newCookie })).text();
+    expect(published).toContain('Unpublished edit');
+    expect(published.indexOf('<h2>Product &amp; news</h2>')).toBeLessThan(published.indexOf('<h2>Market briefs</h2>'));
+    expect((await h.request(attachment, { cookie: newCookie })).status).toBe(200);
+    edit({ action: 'unpublish', rev: updated.rev });
+    expect((await h.request(page.url, { cookie: newCookie })).status).toBe(404);
+    expect((await h.request(attachment, { cookie: newCookie })).status).toBe(404);
+  });
+
+  it('requires independent reviewer access on staging, even in anyone-with-link mode', async () => {
+    const { h, edit, saved, draft, fileId } = await makeCase({ review: true });
+    const png = edit({ action: 'upload', rev: saved.rev, name: 'update.png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG9sAAAAASUVORK5CYII=' }).file;
+    draft.items[2].files.push(png.id);
+    const previewPath = `/api/creator-preview/file/${png.id}`;
+    expect(edit({ action: 'preview', rev: saved.rev, draft }).html).toContain(previewPath);
+    expect((await h.request(previewPath)).status).toBe(401);
+    expect((await h.request(previewPath, { cookie: await h.login() })).headers.get('content-type')).toBe('image/png');
+    const withImage = edit({ action: 'save', rev: saved.rev, draft });
+    const before = edit({ action: 'publish', rev: withImage.rev });
+    const readerCookie = cookieOf(await postCode(h, before.url, before.reviewCode));
+    expect(await (await h.request(before.url, { cookie: readerCookie })).text()).toContain('Page password');
+    const opened = await postCode(h, before.url, 'creator-example', readerCookie);
+    expect(opened.status).toBe(302);
+    expect(await (await h.request(before.url, { cookie: readerCookie + '; ' + cookieOf(opened) })).text()).toContain('Published summary');
+    draft.access = 'anyone';
+    const next = edit({ action: 'save', rev: before.rev, draft });
+    const page = edit({ action: 'publish', rev: next.rev });
+    const attachment = page.url + '/file/' + fileId;
+    expect(await (await h.request(page.url)).text()).toContain('Reviewer access code');
+    expect((await h.request(attachment)).status).toBe(404);
+    expect((await h.request(attachment, { cookie: readerCookie })).status).toBe(200);
+    expect((await h.request('/api/session', { cookie: readerCookie })).status).toBe(401);
   });
 });

@@ -32,7 +32,7 @@ describe('a channel’s settings', () => {
     fireEvent.click(within(form).getByRole('checkbox', { name: 'Script' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Add channel' }));
     await waitFor(() => expect(calls.saveCustomChannel).toHaveBeenCalledWith({ name: 'Podcast', short: '', starterIds: ['script'] }));
-    expect(await screen.findByRole('button', { name: 'Add asset type' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add format' })).toBeInTheDocument();
   });
 
   it('opens the requested tour tab for an owner and after an editor chooses a channel', async () => {
@@ -54,7 +54,7 @@ describe('a channel’s settings', () => {
         formats: [{ id: 'social', name: 'Social posts', kind: 'text', promptId: 'assets.social' }, { id: 'brand-image', name: 'Hero graphic', kind: 'image' }, { id: 'social-video', name: 'Short social video', kind: 'video' }],
       })),
       saveChannelAssetType: vi.fn(async (draft) => {
-        const assetType = { ...draft, id: 'carousel', revision: 1 };
+        const assetType = { ...draft, id: `format-${saved.length + 1}`, revision: 1 };
         saved.push(assetType);
         return { assetType };
       }),
@@ -65,13 +65,46 @@ describe('a channel’s settings', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Hero graphic/ }));
     expect(screen.getByText(/Image generation uses/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Short social video/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add asset type' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Asset type name' }), { target: { value: 'Carousel brief' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add format' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Written' }));
+    expect(screen.getByRole('button', { name: 'Draft guidance' })).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Format name' }), { target: { value: 'Interview summary' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Draft guidance' }));
+    expect(screen.getByRole('textbox', { name: /Writing instructions/ }).value).toContain('“Interview summary”');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Carousel brief' } });
+    expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Carousel brief');
     fireEvent.change(screen.getByRole('textbox', { name: /Output sections/ }), { target: { value: 'Hook\nSlides' } });
     fireEvent.change(screen.getByRole('textbox', { name: /Writing instructions/ }), { target: { value: 'Open with the strongest evidence.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save asset type' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save format' }));
     await waitFor(() => expect(calls.saveChannelAssetType).toHaveBeenCalledWith(expect.objectContaining({ channelId: 'social', name: 'Carousel brief', sections: ['Hook', 'Slides'] })));
     expect(await screen.findByRole('region', { name: 'Carousel brief' })).toHaveTextContent('Open with the strongest evidence.');
+    fireEvent.click(screen.getByRole('button', { name: 'Add format' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Blog hero image' } });
+    expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Blog hero image');
+    expect(screen.queryByRole('textbox', { name: 'Output sections' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Image shape' }), { target: { value: '1024x1536' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save format' }));
+    await waitFor(() => expect(calls.saveChannelAssetType).toHaveBeenLastCalledWith(expect.objectContaining({ channelId: 'social', name: 'Blog hero image', kind: 'image', size: '1024x1536' })));
+    expect(await screen.findByRole('region', { name: 'Blog hero image' })).toHaveTextContent('Portrait');
+  });
+  it('lets a channel owner save examples on one format without changing the other formats', async () => {
+    const formatExamples = {};
+    const calls = {
+      ...api(),
+      readChannelSettings: vi.fn(async () => ({ ...settings('blog'), formatExamples: { ...formatExamples } })),
+      saveChannelFormatExamples: vi.fn(async ({ formatId, examples, revision }) => (formatExamples[formatId] = { examples, revision: revision + 1 })),
+    };
+    show(<ChannelSettings api={calls} channelId="blog" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Asset types' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add example' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Example 1 title' }), { target: { value: 'Product announcement' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sample or notes' }), { target: { value: 'Lead with the change.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save examples' }));
+    expect(await screen.findByText('Product announcement')).toBeInTheDocument();
+    expect(calls.saveChannelFormatExamples).toHaveBeenCalledWith({ channelId: 'blog', formatId: 'assets.blogshort', revision: 0, examples: [{ title: 'Product announcement', sample: 'Lead with the change.', url: '' }] });
+    fireEvent.click(screen.getByRole('button', { name: /Blog long/ }));
+    expect(screen.queryByText('Product announcement')).not.toBeInTheDocument();
   });
   it('requires a description before choosing an image and keeps the saved example on the channel', async () => {
     const reference = { id: 'image-1', name: 'example.png', description: 'Bold headline, simple layout.' };

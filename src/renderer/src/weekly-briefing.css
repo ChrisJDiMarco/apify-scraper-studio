@@ -7,7 +7,7 @@
 .wb-head-actions, .wb-research { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wb-research select { min-height: 36px; max-width: 220px; padding: 6px 10px; font: inherit; font-size: 13px; color: var(--s-ink, #181e15); background: var(--s-card, #fff); border: 1px solid var(--s-line-strong, #cfd6d0); border-radius: var(--s-radius-control, 12px); }
 .wb-page :is(.wb-primary, .wb-quiet, .wb-yes, .wb-skip) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 650; line-height: 1.2; border-radius: 999px; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
-.wb-page .wb-primary { color: var(--s-ink, #181e15); background: var(--s-accent, #c190ff); border: 1px solid var(--s-accent, #c190ff); }
+.wb-page .wb-primary { color: var(--s-on-accent, var(--s-ink, #181e15)); background: var(--s-accent, #c190ff); border: 1px solid var(--s-accent, #c190ff); }
 .wb-page .wb-primary:hover:not(:disabled) { background: var(--s-accent-strong, #a873f2); border-color: var(--s-accent-strong, #a873f2); }
 .wb-page :is(.wb-quiet, .wb-skip) { color: var(--s-ink, #181e15); background: var(--s-card, #fff); border: 1px solid var(--s-line-strong, #cfd6d0); }
 .wb-page :is(.wb-quiet, .wb-skip):hover:not(:disabled) { background: var(--s-bg, #f4f6f5); border-color: var(--s-ink, #181e15); }
@@ -30,9 +30,9 @@
 .wb-ask { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; background: var(--s-card, #fff); border: 1px solid var(--s-line, #e3e8e4); border-radius: 999px; box-shadow: var(--s-shadow); }
 .wb-ask > svg { flex: none; color: var(--s-soft-ink, #5a2fa0); }
 .wb-ask input { flex: 1; min-width: 0; min-height: 40px; padding: 0; font: inherit; font-size: 15px; color: var(--s-ink, #181e15); background: transparent; border: 0; outline: none; }
-.wb-ask button { flex: none; min-height: 0; padding: 0; box-shadow: none; display: grid; place-items: center; width: 40px; height: 40px; color: var(--s-ink, #181e15); background: var(--s-accent, #c190ff); border: 0; border-radius: 50%; cursor: pointer; }
+.wb-ask button { flex: none; min-height: 0; padding: 0; box-shadow: none; display: grid; place-items: center; width: 40px; height: 40px; color: var(--s-on-accent, var(--s-ink, #181e15)); background: var(--s-accent, #c190ff); border: 0; border-radius: 50%; cursor: pointer; }
 .wb-ask button:disabled { opacity: .45; cursor: default; }
-.wb-page .wb-ask button:hover:not(:disabled) { color: var(--s-ink, #181e15); background: var(--s-accent-strong, #a873f2); }
+.wb-page .wb-ask button:hover:not(:disabled) { color: var(--s-on-accent, var(--s-ink, #181e15)); background: var(--s-accent-strong, #a873f2); }
 
 .wb-quiet-week { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 20px; padding: 18px 20px; background: linear-gradient(120deg, color-mix(in srgb, var(--s-mint, #dceeeb) 70%, var(--s-card, #fff)) 0%, var(--s-card, #fff) 72%); border: 1px solid color-mix(in srgb, var(--s-mint-ink, #1f5a4c) 14%, transparent); border-radius: var(--s-radius, 20px); }
 .wb-quiet-week > svg { flex: none; padding: 8px; width: 42px; height: 42px; color: var(--s-mint-ink, #1f5a4c); background: var(--s-card, #fff); border-radius: 12px; box-shadow: 0 1px 2px rgba(24, 30, 21, .06); }

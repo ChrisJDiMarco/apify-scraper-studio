@@ -82,19 +82,26 @@ export function ProgramAiFields({ draft, setDraft, api, routing: given = null, i
       const own = overrides[stage]; const route = own?.route || 'auto';
       return <div className="cs-stage-row" role="row" key={stage}>
         <div role="cell"><strong>{label}</strong><small>{hint}</small></div>
-        <div role="cell"><label className="cs-sr-only" htmlFor={`${p}-ai-choice-${stage}`}>{label}: who chooses</label>
-          <select id={`${p}-ai-choice-${stage}`} value={own ? 'own' : 'studio'} onChange={(event) => setStage(stage, event.target.value === 'own' ? { model: ai.models[stage], effort: ai.effort[stage] } : null)}>
-            <option value="studio">Studio default ({studioDefault(stage, routing)})</option>
+        <div role="cell" className="cs-stage-choice"><label className="cs-sr-only" htmlFor={`${p}-ai-choice-${stage}`}>{label}: who chooses</label>
+          <select id={`${p}-ai-choice-${stage}`} aria-describedby={!own ? `${p}-ai-default-${stage}` : undefined} value={own ? 'own' : 'studio'} onChange={(event) => setStage(stage, event.target.value === 'own' ? { model: ai.models[stage], effort: ai.effort[stage] } : null)}>
+            <option value="studio">Studio default</option>
             <option value="own">Choose for this program…</option>
-          </select></div>
+          </select>{!own && <small id={`${p}-ai-default-${stage}`}>{studioDefault(stage, routing)}</small>}</div>
         {own && <div role="cell" className="cs-stage-own">
-          <label className="cs-sr-only" htmlFor={`${p}-route-${stage}`}>{label} connection</label>
-          <select id={`${p}-route-${stage}`} value={route} onChange={(event) => { const next = event.target.value; setStage(stage, { ...(next === 'auto' ? {} : { route: next }), model: next === 'codex' ? '' : next === 'openrouter' ? '' : own.model || ai.models[stage], ...(own.effort && next !== 'codex' ? { effort: own.effort } : {}) }); }}>
-            {TEXT_ROUTES.map((value) => <option key={value} value={value}>{ROUTE_LABEL[value]}</option>)}
-          </select>
-          <ModelPicker id={`${p}-model-${stage}`} label={`${label} model`} route={route} kind="text" value={own.model || ''} api={api} onChange={(model) => setStage(stage, { ...own, model })} />
-          <label className="cs-sr-only" htmlFor={`${p}-effort-${stage}`}>{label} effort</label>
-          <select id={`${p}-effort-${stage}`} value={own.effort || ''} onChange={(event) => setStage(stage, { ...own, effort: event.target.value })}><option value="">Model default</option>{EFFORTS.map((level) => <option key={level} value={level}>{level}</option>)}</select>
+          <div className="cs-stage-control">
+            <label htmlFor={`${p}-route-${stage}`}>Connection</label>
+            <select id={`${p}-route-${stage}`} aria-label={`${label} connection`} value={route} onChange={(event) => { const next = event.target.value; setStage(stage, { ...(next === 'auto' ? {} : { route: next }), model: next === 'codex' ? '' : next === 'openrouter' ? '' : own.model || ai.models[stage], ...(own.effort && next !== 'codex' ? { effort: own.effort } : {}) }); }}>
+              {TEXT_ROUTES.map((value) => <option key={value} value={value}>{ROUTE_LABEL[value]}</option>)}
+            </select>
+          </div>
+          <div className="cs-stage-control">
+            <label htmlFor={`${p}-model-${stage}`} aria-hidden="true">Model</label>
+            <ModelPicker id={`${p}-model-${stage}`} label={`${label} model`} route={route} kind="text" value={own.model || ''} api={api} onChange={(model) => setStage(stage, { ...own, model })} />
+          </div>
+          <div className="cs-stage-control">
+            <label htmlFor={`${p}-effort-${stage}`}>Effort</label>
+            <select id={`${p}-effort-${stage}`} aria-label={`${label} effort`} value={own.effort || ''} onChange={(event) => setStage(stage, { ...own, effort: event.target.value })}><option value="">Model default</option>{EFFORTS.map((level) => <option key={level} value={level}>{level}</option>)}</select>
+          </div>
         </div>}
       </div>;
     })}</div>

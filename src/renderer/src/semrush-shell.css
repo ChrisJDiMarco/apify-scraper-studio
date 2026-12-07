@@ -10,39 +10,39 @@
 .app-shell[data-edition="semrush"] .breadcrumb > svg { flex: none; color: #9aa19a; }
 .app-shell[data-edition="semrush"] .topbar .icon-button { color: #62685e; background: transparent; }
 .app-shell[data-edition="semrush"] .content { padding: 26px 30px 32px; }
-.app-shell[data-edition="semrush"] input:focus, .app-shell[data-edition="semrush"] textarea:focus, .app-shell[data-edition="semrush"] select:focus, .app-shell[data-edition="semrush"] button:focus-visible { outline-color: #6b438f; }
+.app-shell[data-edition="semrush"] input:focus, .app-shell[data-edition="semrush"] textarea:focus, .app-shell[data-edition="semrush"] select:focus, .app-shell[data-edition="semrush"] button:focus-visible { outline-color: var(--s-focus, #6b438f); }
 @media (max-width: 1050px) { .app-shell[data-edition="semrush"] .content { padding: 20px 22px 28px; } }
 @media (max-width: 760px) { .app-shell[data-edition="semrush"] .content { padding-left: 17px; padding-right: 17px; } }
 
 .app-shell[data-edition="semrush"] .settings-view summary, .app-shell[data-edition="semrush"] .settings-view summary > span, .app-shell[data-edition="semrush"] .settings-view label { color: var(--ink); }
-.app-shell[data-edition="semrush"] .settings-view button.ghost:not(.danger):hover:not(:disabled) { background: #eee9ff; border-color: #c190ff; }
-.app-shell[data-edition="semrush"] .settings-view button:not(.ghost):where(:not(.ai-link)):hover:not(:disabled) { background: #e0c7ff; color: #181e15; }
-.app-shell[data-edition="semrush"] .settings-view button:not(.ghost):where(:not(.ai-link)) { color: #181e15; background: #c190ff; border-radius: 999px; }
+.app-shell[data-edition="semrush"] .settings-view button.ghost:not(.danger):hover:not(:disabled) { background: var(--gt-selected, #eee9ff); border-color: var(--gt-outline, #c190ff); }
+.app-shell[data-edition="semrush"] .settings-view button:not(.ghost):where(:not(.ai-link)):hover:not(:disabled) { background: var(--gt-accent-hover, #e0c7ff); color: var(--s-on-accent, #181e15); }
+.app-shell[data-edition="semrush"] .settings-view button:not(.ghost):where(:not(.ai-link)) { color: var(--s-on-accent, #181e15); background: var(--gt-accent, #c190ff); border-radius: 999px; }
 .app-shell[data-edition="semrush"] .settings-view button.ghost:not(.danger) { color: #181e15; border-radius: 999px; }
 .app-shell[data-edition="semrush"] .settings-image-icon { color: #181e15; background: linear-gradient(135deg, #dceeeb, #eee9ff); }
-.app-shell[data-edition="semrush"] .settings-image-receipt.verified { border-color: #c190ff; background: #fcfaff; }
+.app-shell[data-edition="semrush"] .settings-image-receipt.verified { border-color: var(--gt-outline, #c190ff); background: #fcfaff; }
 
 /* The edition owns neutral controls too; inherited white-on-lavender and green hovers are unreadable. */
-.app-shell[data-edition="semrush"] :where(.content > :not(.content-studio)) button:not(.ghost):not(.danger) { color: #181e15; }
-.app-shell[data-edition="semrush"] :where(.content > :not(.content-studio)) button:not(.ghost):not(.danger):hover:not(:disabled) { background-color: #e0c7ff; }
+:where(:root:not([data-web-design="spectrum"])) .app-shell[data-edition="semrush"] :where(.content > :not(.content-studio)) button:not(.ghost):not(.danger) { color: #181e15; }
+:where(:root:not([data-web-design="spectrum"])) .app-shell[data-edition="semrush"] :where(.content > :not(.content-studio)) button:not(.ghost):not(.danger):hover:not(:disabled) { background-color: #e0c7ff; }
 .app-shell[data-edition="semrush"] button.ghost:not(.danger) { color: #181e15; }
-.app-shell[data-edition="semrush"] button.ghost:not(.danger):hover:not(:disabled) { color: #181e15; border-color: #c190ff; background: #eee9ff; }
-.app-shell[data-edition="semrush"] :is(input, textarea, select, button, summary, a):focus-visible { outline: 2px solid #181e15; outline-offset: 3px; }
+.app-shell[data-edition="semrush"] button.ghost:not(.danger):hover:not(:disabled) { color: #181e15; border-color: var(--gt-outline, #c190ff); background: var(--gt-selected, #eee9ff); }
+.app-shell[data-edition="semrush"] :is(input, textarea, select, button, summary, a):focus-visible { outline: 2px solid var(--s-focus, #181e15); outline-offset: 3px; }
 .app-shell[data-edition="semrush"] input[type="checkbox"] { accent-color: #181e15; }
-.app-shell[data-edition="semrush"] ::selection { color: #181e15; background: #e0c7ff; }
-.app-shell[data-edition="semrush"] kbd { color: #545c53; background: #f3f6f6; border-color: #dce2dc; }
-.app-shell[data-edition="semrush"] .topbar .icon-button:hover { background: #eee9ff; color: #181e15; }
+.app-shell[data-edition="semrush"] ::selection { color: #181e15; background: var(--gt-selected, #e0c7ff); }
+.app-shell[data-edition="semrush"] kbd { color: #545c53; background: #f3f6f6; border-color: var(--gt-outline, #dce2dc); }
+.app-shell[data-edition="semrush"] .topbar .icon-button:hover { background: var(--gt-selected, #eee9ff); color: #181e15; }
 .app-shell[data-edition="semrush"] .local-dot { background: #18f0bf; box-shadow: 0 0 0 2px #181e15; }
-.app-shell[data-edition="semrush"] .panel { border-radius: 16px; border-color: #dce2dc; }
+.app-shell[data-edition="semrush"] .panel { border-radius: 16px; border-color: var(--gt-outline, #dce2dc); }
 .app-shell[data-edition="semrush"] .settings-view { display: grid; gap: 18px; max-width: 1080px !important; border: 0; background: transparent; padding: 0; }
 .app-shell[data-edition="semrush"] .settings-view > .panel-head { margin: 0 0 2px; padding: 9px 0 10px; align-items: flex-start; }
 .app-shell[data-edition="semrush"] .settings-view > .panel-head h3 { font-size: 30px; line-height: 1.16; letter-spacing: -1px; }
 .app-shell[data-edition="semrush"] .settings-view > .panel-head p { font-size: 13px; color: #545c53; margin-top: 9px; }
 .app-shell[data-edition="semrush"] :is(.settings-block, .settings-health) { margin: 0; padding: 24px; border: 1px solid #dce2dc; border-radius: 16px; background: #fff; }
-.app-shell[data-edition="semrush"] .settings-view > section.settings-block { border-top: 3px solid #c190ff; }
+.app-shell[data-edition="semrush"] .settings-view > section.settings-block { border-top: 3px solid var(--gt-outline, #c190ff); }
 .app-shell[data-edition="semrush"] .settings-view > section.settings-images { border-top-color: #18f0bf; }
 .app-shell[data-edition="semrush"] .settings-view > .field-grid { margin: 0; border: 1px solid #cbdcd5; background: #dceeeb; padding: 24px; border-radius: 16px; gap: 22px; }
-.app-shell[data-edition="semrush"] .settings-view .badge { background: #eee9ff; color: #181e15; border-radius: 999px; padding: 6px 10px; }
+.app-shell[data-edition="semrush"] .settings-view .badge { background: var(--gt-selected, #eee9ff); color: #181e15; border-radius: 999px; padding: 6px 10px; }
 .app-shell[data-edition="semrush"] .settings-view .badge.ready { background: #dceeeb; }
 .app-shell[data-edition="semrush"] .settings-view .badge.warning { background: #faf1e3; color: #795326; }
 .app-shell[data-edition="semrush"] .settings-view :is(input,select,textarea) { min-height: 42px; border-color: #cdd6cf; background: #fff; }
@@ -54,8 +54,8 @@
 .app-shell[data-edition="semrush"] .settings-view .inline input { flex: 1 1 180px; }
 .app-shell[data-edition="semrush"] .settings-view summary { font-size: 13px; font-weight: 600; }
 .app-shell[data-edition="semrush"] .settings-view :is(summary > span, label > small, .settings-image-storage, .settings-image-check > small) { color: #545c53; font-size: 11px; }
-.app-shell[data-edition="semrush"] .settings-view :is(.settings-provider-options, .settings-image-check) { border-color: #dce2dc; }
-.app-shell[data-edition="semrush"] .settings-view .readiness-card { background: #f3f6f6; border-color: #dce2dc; }
+.app-shell[data-edition="semrush"] .settings-view :is(.settings-provider-options, .settings-image-check) { border-color: var(--gt-outline, #dce2dc); }
+.app-shell[data-edition="semrush"] .settings-view .readiness-card { background: #f3f6f6; border-color: var(--gt-outline, #dce2dc); }
 .app-shell[data-edition="semrush"] .settings-image-receipt.verified { background: #dceeeb; border-color: #bad2c8; }
 @media (max-width: 1050px) {
   .app-shell[data-edition="semrush"] .settings-view > .panel-head { flex-wrap: wrap; gap: 14px; }

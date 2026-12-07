@@ -19,7 +19,8 @@
 .program-setup-platform code { font-size: 12px; color: var(--s-muted); }
 .program-setup input[type="radio"], .program-setup input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--s-ink); }
 .program-setup-suggest { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--s-bg); border-radius: 14px; }
-.program-setup-suggest p { flex: 1 1 280px; margin: 0; font-size: 14px; color: var(--s-ink); }
+.program-setup-suggest > div { flex: 1 1 280px; }
+.program-setup-suggest p { margin: 4px 0 0; font-size: 14px; color: var(--s-ink); }
 .program-setup-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .program-setup-review { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
 .program-setup-review dt { font-weight: 650; color: var(--s-ink); }

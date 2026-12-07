@@ -58,7 +58,7 @@ describe('persistent content workspace orchestration', () => {
       clock: () => new Date(`2026-09-${day}T18:00:00Z`), studioOrigin: () => 'https://studio.example',
       runAI: (request, _calls, outputForRequest) => {
         const output = outputForRequest(request);
-        if (stageOf(request) === 'matching') {
+        if (stageOf(request) === 'matching' && editorialKind) {
           const context = fixture.jsonAfter(request.prompt, 'Do not invent a market-wide surge or fabricate a link.');
           const ids = context.current[0].freshEvidence.map((post) => post.id);
           output.matches[0].editorial = { kind: editorialKind, reason: 'Compared current posts with prior coverage.', newInformation: editorialKind === 'development' ? 'Automated reporting launched in two markets.' : '', relatedThemeIds: [context.prior[0].themeId], evidenceIds: ids };
@@ -71,7 +71,7 @@ describe('persistent content workspace orchestration', () => {
       },
     });
     const run = async () => {
-      const result = await discover(h, { autoApproveThemes: true });
+      const result = await discover(h, { id: 'program-seo', name: 'SEO', autoApproveThemes: true });
       expect(result.status, result.message).toBe('succeeded');
       return result;
     };
@@ -96,6 +96,26 @@ describe('persistent content workspace orchestration', () => {
     const developed = await run();
     expect(developed.discoveredThemes[0]).toMatchObject({ editorial: { kind: 'development' }, breakingNews: { headline: 'Automated reporting launches', sources: [expect.objectContaining({ platform: 'x' }), expect.objectContaining({ platform: 'x' })] } });
     expect(h.api.publicState().assets.filter((asset) => asset.deliverableId === 'evidence-report')).toHaveLength(3);
+    const savedFollowUp = h.api.readTrendPosts({ themeId: developed.themes[0].id, runId: developed.id, followUp: true, limit: 3 });
+    expect(savedFollowUp).toHaveLength(3);
+    expect(savedFollowUp.every((post) => post.url.endsWith('/23'))).toBe(true);
+    expect(h.api.readTrendPosts({ themeId: first.themes[0].id, runId: first.id, followUp: true })).toEqual([]);
+
+  }, 30000); // Four full runs share the suite's workers.
+
+  it('keeps distinct SEO, GEO and PPC angles when programs reuse the same evidence', async () => {
+    let theme;
+    const h = harness({ runAI: (request, _calls, outputForRequest) => researchOutput(request, { theme }) || outputForRequest(request) });
+    theme = { name: 'Technical search crawling', description: 'Check whether search engines can crawl revised pages.' };
+    const seo = await discover(h, { id: 'program-seo', name: 'SEO', autoApproveThemes: true });
+    theme = { name: 'Citations in generative answers', description: 'Understand which pages AI-generated answers cite.' };
+    const geo = await discover(h, { id: 'program-geo', name: 'GEO' });
+    theme = { name: 'Paid search query exclusions', description: 'Reduce wasted spend by reviewing paid search terms.' };
+    const ppc = await discover(h, { id: 'program-ppc', name: 'PPC' });
+    expect([seo, geo, ppc].map(({ status }) => status)).toEqual(['succeeded', 'awaiting-review', 'awaiting-review']);
+    expect([seo, geo, ppc].map(({ programId }) => programId)).toEqual(['program-seo', 'program-geo', 'program-ppc']);
+    expect(new Set([seo, geo, ppc].map(({ themes }) => themes[0].id)).size).toBe(3);
+    expect([geo, ppc].every(({ themes }) => !themes[0].editorial && !themes[0].match.matched)).toBe(true);
   });
 
   it('traverses the full evidence cohort, pauses for approval, classifies every row and saves both reports', async () => {

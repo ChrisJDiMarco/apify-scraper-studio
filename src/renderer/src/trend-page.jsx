@@ -14,11 +14,13 @@ import { moveTab } from './tab-keys.js';
 import { ArrowLeft, ExternalLink, FileText, Images, Link2, LoaderCircle, Megaphone, TriangleAlert } from 'lucide-react';
 import { writeProps } from './viewer.js';
 import { formatDate, number } from './ui.jsx';
+import { TrendPosts } from './trend-pulse.jsx';
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
 const PLATFORM = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit' };
 const readable = (value) => String(value || '').replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
+export const editorialStatus = (card) => ({ watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development', review: 'Needs editorial review' }[card.editorial?.kind]);
 export const TREND_PAGE_TABS = Object.freeze([['overview', 'Overview'], ['report', 'Trends report', 'Report'], ['toolkit', 'Editorial toolkit', 'Toolkit'], ['assets', 'Channel assets', 'Assets']]);
 
 // The document a tab reads: the trends report, or the editorial toolkit.
@@ -38,7 +40,7 @@ export function StageChip({ stage }) {
   return <span className="stage-chip" data-tone={stage.tone}>{stage.tone === 'working' && <LoaderCircle className="spin" size={12} aria-hidden="true" />}{stage.tone === 'attention' && <TriangleAlert size={12} aria-hidden="true" />}{stage.label}</span>;
 }
 
-export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, onOpenPrior, api = {}, renderDoc, renderAssets }) {
+export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, renderDoc, renderAssets }) {
   const shown = tabBlocked(card, tab) ? 'overview' : tab;
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
   const nextId = stage?.next?.id;
@@ -54,7 +56,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
     ['Keywords', list(card.keywords).join(', ')],
   ].filter(([, value]) => value);
   const editorial = card.editorial;
-  const editorialLabel = editorial && { watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development', review: 'Needs editorial review' }[editorial.kind];
+  const editorialLabel = editorialStatus(card);
   const otherRuns = list(runs).filter((row) => row.runId !== card.runId);
   return <div className="simple-page trend-page" data-stage={stage?.id}>
     <header className="trend-page-head">
@@ -63,6 +65,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
         <div className="trend-page-context-actions">
           {otherRuns.length > 0 && <label className="trend-page-run"><span className="sr-only">Research run</span><select value={card.runId} onChange={(event) => onRun?.(event.target.value)}>{list(runs).map((row) => <option key={row.runId} value={row.runId}>{[row.discoveredAt ? formatDate(row.discoveredAt) : 'Undated', row.programName].filter(Boolean).join(' · ')}</option>)}</select></label>}
           {onCopyLink && <button type="button" className="simple-quiet trend-copy-link" onClick={onCopyLink}><Link2 size={15} aria-hidden="true" /><span>Copy trend link</span></button>}
+          {onAddToBriefing && <button type="button" className="simple-quiet" onClick={() => onAddToBriefing(card.themeId)}>Add to briefing</button>}
         </div>
       </div>
       <div className="trend-page-title">
@@ -105,13 +108,16 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
               <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{PLATFORM[source.platform] || 'Source'} {index + 1}</a>
             </p>)}
           </section>}
-          {editorialLabel && <section aria-label="Relationship to earlier coverage">
-            <h2>{editorialLabel}</h2>
-            {editorial.reason && <p>{editorial.reason}</p>}
+          {editorialLabel && <section className="trend-follow-up" aria-label="What changed">
+            <h2>What changed</h2>
+            <p><strong>{editorialLabel}</strong></p>
             {editorial.newInformation && <p>{editorial.newInformation}</p>}
-            {list(editorial.prior).map((prior) => <p key={`${prior.runId}:${prior.themeId}`}>
-              {onOpenPrior ? <button type="button" className="studio-link" onClick={() => onOpenPrior(prior)}>{prior.assetId ? 'Earlier trend report' : 'Earlier observation'}{prior.at ? ` · ${formatDate(prior.at)}` : ''}</button>
-                : <span>{prior.assetId ? 'Earlier trend report' : 'Earlier observation'}{prior.at ? ` · ${formatDate(prior.at)}` : ''}</span>}
+            {editorial.reason && editorial.reason !== editorial.newInformation && <p>{editorial.reason}</p>}
+            {editorial.freshPosts > 0 && <p className="trend-follow-up-meta">{plural(editorial.freshPosts, 'fresh post')}{editorial.freshAuthors > 0 ? ` from ${plural(editorial.freshAuthors, 'author')}` : ''} in the cited evidence</p>}
+            {postsApi && editorial.evidenceIds?.length > 0 && <TrendPosts key={card.key} api={postsApi} card={card} followUp />}
+            {earlierCoverage.map(({ prior, destination }) => <p key={`${prior.runId}:${prior.themeId}`}>
+              {destination ? <button type="button" className="studio-link" onClick={() => onOpenPrior?.(destination)}>{prior.assetId ? 'Read earlier report' : 'Open earlier observation'}{prior.at ? ` · ${formatDate(prior.at)}` : ''}</button>
+                : <span className="trend-follow-up-meta">Earlier observation{prior.at ? ` · ${formatDate(prior.at)}` : ''}</span>}
             </p>)}
           </section>}
           {why}

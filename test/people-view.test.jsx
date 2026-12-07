@@ -244,6 +244,26 @@ describe('Invite people', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://studio.semrush.com/#signin=new0'));
   });
 
+  it('keeps comma-separated recipients in the field, supports removal and counts the final typed address', async () => {
+    const services = api();
+    render(<PeopleView api={services} web viewer={sam} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Invite people/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Invite people' });
+    const box = within(dialog).getByRole('textbox', { name: 'Work emails' });
+    fireEvent.change(box, { target: { value: 'first@example.test,' } });
+    fireEvent.change(box, { target: { value: 'second@example.test,' } });
+    const recipients = within(dialog).getByRole('list', { name: 'People to invite' });
+    expect(recipients.parentElement).toContainElement(box);
+    expect(within(recipients).getAllByRole('listitem')).toHaveLength(2);
+    fireEvent.click(within(recipients).getByRole('button', { name: 'Remove first@example.test' }));
+    expect(box).toHaveFocus();
+    fireEvent.change(box, { target: { value: 'last@example.test' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Invite 2 people' }));
+    await waitFor(() => expect(services.inviteMembers).toHaveBeenCalledWith(expect.objectContaining({
+      people: [{ email: 'second@example.test' }, { email: 'last@example.test' }],
+    })));
+  });
+
   it('asks for the channel of a channel role, and can adjust access for everyone it invites', async () => {
     const services = api();
     render(<PeopleView api={services} web viewer={sam} />);

@@ -2,6 +2,7 @@ import React from 'react';
 import { Settings2 } from 'lucide-react';
 import { ProgramWindowFields, ProgramAiFields, ProgramAutomationFields, ProgramEstimateView, useProgramEstimate, ProgramCollectionFields, ProgramMatchFields, DEFAULT_PROGRAM_AI, DEFAULT_COLLECTION } from './research-program-fields.jsx';
 import { WEEKDAYS, emptySchedule, scheduleSummary, timeZones } from './program-summary.js';
+import { ProgramOverlap } from './program-overlap.jsx';
 
 // The research program form, shared by the Research programs page (idPrefix 'cs', the fields in one column, ids exactly
 // as before) and Home's program drawer (idPrefix 'pd', `grouped`: one titled section per PROGRAM_GROUPS entry, so the
@@ -65,7 +66,7 @@ export function ProgramSourceOptions({ sourceId, options = {}, keywordSearch = f
 // `onEdit()` hears typed changes to the plain fields (the page clears its error); `canEstimate` false shows a note in place
 // of the estimate (estimates belong to Start research); `onEstimate` hears each estimate; `nameRef` is the name input.
 // `errorGroup` marks the group holding the current error (grouped only).
-export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '', activeGroup = '' }) {
+export function ProgramEditorFields({ draft, setDraft, programs = [], capabilities = {}, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '', activeGroup = '' }) {
   const p = idPrefix;
   function change(key, value) { setDraft((current) => ({ ...current, [key]: value })); onEdit?.(); }
   function nested(key, field, value) { setDraft((current) => ({ ...current, [key]: { ...current[key], [field]: value } })); }
@@ -75,7 +76,7 @@ export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = 
   const basics = <>
     <div className="cs-two-fields"><Field id={`${p}-program-name`} label="Program name"><input id={`${p}-program-name`} ref={nameRef} value={draft.name} maxLength={160} onChange={(event) => change('name', event.target.value)} placeholder="e.g. AI search market pulse" required /></Field><Field id={`${p}-program-query`} label="Research focus (optional)" hint="Guides the AI’s discovery. Accounts and communities are collected in full; LinkedIn keyword search uses it as the search term."><input id={`${p}-program-query`} value={draft.query} maxLength={500} onChange={(event) => change('query', event.target.value)} placeholder="e.g. AI search visibility and measurement" /></Field></div>{draft.query.trim() && <label className="cs-check cs-topic-filter"><input type="checkbox" checked={Boolean(draft.topicFiltersTargets)} onChange={(event) => change('topicFiltersTargets', event.target.checked)} /><span><strong>Also filter account and community collection by this focus</strong><small>Narrows X searches and switches Reddit from newest posts to a keyword search. Leave off to collect everything these sources post.</small></span></label>}
   </>;
-  const sourcesIntro = <p className="cs-group-intro">Paste whole lists. Supported targets are normalized and deduplicated when saved.</p>;
+  const sourcesIntro = <><p className="cs-group-intro">Paste whole lists. Supported targets are normalized and deduplicated when saved.</p><ProgramOverlap draft={draft} programs={programs} /></>;
   const sourceGroups = <div className="cs-source-groups">{SOURCE_TYPES.map((source) => { const group = draft.sourceGroups.find((item) => item.sourceId === source.sourceId); return <div className={`cs-source-group ${group.enabled ? 'selected' : ''}`} key={source.sourceId}><label className="cs-check"><input type="checkbox" checked={group.enabled} onChange={(event) => changeSource(source.sourceId, 'enabled', event.target.checked)} /><span><strong>{source.name}</strong><small>{group.enabled && source.sourceId !== 'linkedin-search' ? `${split(Array.isArray(group.targets) ? group.targets.join('\n') : group.targets).length} targets` : source.sourceId === 'linkedin-search' ? 'Uses the research topic' : 'Add a saved source list'}</small></span></label>{group.enabled && source.sourceId !== 'linkedin-search' && <Field id={`${p}-targets-${source.sourceId}`} label={source.label}><textarea id={`${p}-targets-${source.sourceId}`} rows={4} value={Array.isArray(group.targets) ? group.targets.join('\n') : group.targets} onChange={(event) => changeSource(source.sourceId, 'targets', event.target.value)} placeholder={source.placeholder} maxLength={100000} /></Field>}{group.enabled && <ProgramSourceOptions idPrefix={p} sourceId={source.sourceId} options={group.options} keywordSearch={Boolean(draft.topicFiltersTargets && draft.query.trim())} onChange={(value) => changeSource(source.sourceId, 'options', value)} />}</div>; })}</div>;
   const scheduleFields = <div className="cs-schedule-fields">
     <Field id={`${p}-schedule-frequency`} label="Repeat"><select id={`${p}-schedule-frequency`} value={draft.schedule.frequency} onChange={(event) => setDraft((current) => ({ ...current, schedule: { ...current.schedule, frequency: event.target.value, enabled: false, lookbackDays: ({ daily: 1, weekly: 7, monthly: 30 })[event.target.value] || current.schedule.lookbackDays } }))}><option value="manual">Only when I start it</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></Field>
@@ -111,7 +112,7 @@ export function ProgramEditorFields({ draft, setDraft, capabilities = {}, api = 
   // The Research programs page: one column, in the order it has always had.
   return <>
     {basics}
-    <div className="cs-field-heading"><h4>Choose your sources</h4><p>Paste whole lists. Supported targets are normalized and deduplicated when saved.</p></div>{sourceGroups}
+    <div className="cs-field-heading"><h4>Choose your sources</h4></div>{sourcesIntro}{sourceGroups}
     <div className="cs-form-divider" />
     <div className="cs-field-heading"><h4>When to run</h4><p>Run this program yourself, or collect fresh research on a repeating schedule.</p></div>
     {scheduleFields}

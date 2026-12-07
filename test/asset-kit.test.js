@@ -64,6 +64,28 @@ describe('asset kits: every channel asset from one report', () => {
     expect(h.ai).not.toHaveBeenCalled(); expect(h.generateImage).not.toHaveBeenCalled();
   });
 
+  it('renders a saved custom image format with its own ratio, guidance, and channel example', async () => {
+    const h = harness();
+    const definition = { channelId: 'blog', name: 'Portrait illustration', kind: 'image', size: '1024x1536', instruction: 'Use one focal point and generous negative space.' };
+    expect(() => h.api.saveChannelAssetType({ ...definition, size: '16x9' })).toThrow('supported image aspect ratio');
+    const { assetType } = h.api.saveChannelAssetType(definition);
+    const example = picture(330, 240, 1);
+    h.api.addChannelReference({ channelId: 'blog', name: 'sample.png', data: example, description: 'Simple composition and warm lighting.' });
+    const source = { kind: 'report', assetId: 'asset-toolkit' };
+    const payload = { source, deliverableIds: [assetType.id] };
+    expect(h.api.planAssetKit(payload).folders.find(folder => folder.id === 'blog').items).toContainEqual(
+      expect.objectContaining({ id: assetType.id, kind: 'image', pictures: 3, selected: true, references: { style: 1, logo: 0 } }),
+    );
+    const run = await made(h, payload);
+    expect(run.status, JSON.stringify(run.jobs)).toBe('succeeded');
+    expect(h.calls.find(request => callKey(request) === `brief-${assetType.id}`).prompt).toContain(definition.instruction);
+    const { deliverable } = h.generateImage.mock.calls[0][0];
+    expect(deliverable.size).toBe(definition.size);
+    expect(deliverable.variantPrompts).toHaveLength(3);
+    expect(deliverable.variantPrompts.every(prompt => prompt.includes(definition.instruction))).toBe(true);
+    expect(deliverable.references).toEqual([expect.objectContaining({ role: 'style', data: example })]);
+  });
+
   it('writes every asset from both reports a few at a time, with briefs instead of the whole report in picture prompts', async () => {
     const h = harness(); const run = await made(h);
     expect(run.status).toBe('succeeded'); expect(run.message).toBe('All 15 assets are ready.'); expect(run.progress).toEqual({ completed: 15, total: 15 });

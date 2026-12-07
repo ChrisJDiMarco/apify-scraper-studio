@@ -690,6 +690,12 @@ function StudioApp({ api }) {
     if (row.kind === 'studio') navigateStudio(row.target);
     else navigate(row.target);
   }
+  function openCreatorBriefing(trendId) {
+    if (!viewer.creatorPageChannel || !guard.confirmLeave()) return;
+    setTourChannelTab({ section: 'published', channelId: viewer.creatorPageChannel, trendId, key: Date.now() });
+    if (mode === 'channel') goChannel('mychannel');
+    else openAdminPage('channels');
+  }
   function openTourPage(page, section) {
     if (!guard.confirmLeave()) return false;
     setTourChannelTab(section ? { section } : null);
@@ -1672,7 +1678,7 @@ function StudioApp({ api }) {
   // Guided setup of a research program, over whatever page is open.
   const activeWorkspace = list(studioState.workspaces).find((row) => row.id === studioState.activeWorkspaceId) || null;
   const workspaceGuideHost = mode !== 'channel' && workspaceGuide && <WorkspaceSetupGuide key={workspaceGuide.key} name={workspaceGuide.name} steps={workspaceGuideSteps()} onClose={() => closeWorkspaceGuide()} onTour={() => closeWorkspaceGuide({ tour: true })} />;
-  const programSetupHost = mode !== 'channel' && programSetup && activeWorkspace && <ProgramSetup key={programSetup.key} api={api} workspace={activeWorkspace} firstRun={programSetup.firstRun} onNotice={setNotice}
+  const programSetupHost = mode !== 'channel' && programSetup && activeWorkspace && <ProgramSetup key={programSetup.key} api={api} workspace={activeWorkspace} programs={studioState.programs} firstRun={programSetup.firstRun} onNotice={setNotice}
     onClose={() => setProgramSetup(null)} onSaved={(program) => { setNotice(`Saved “${program?.name || 'the program'}”.`); refresh().catch(() => {}); }}
     onStartResearch={can('startResearchRun') && typeof api.startResearchRun === 'function' ? (program) => startProgramResearch(program.id) : undefined} />;
   // The playbook setup sheet, over whatever page is open in either layout; saving lands on Workflows with it selected.
@@ -1708,10 +1714,10 @@ function StudioApp({ api }) {
         : channelTab === 'assets'
         ? <ChannelAssets api={api} web={web} view={channelView} viewer={viewer} busy={busy} action={runAction} cache={channelCache} onCache={(key, url) => setChannelCache((current) => ({ ...current, [key]: url }))} focusThemeId={channelFocus} imagesReady={studioState.capabilities?.imagesConfigured ?? true} />
         : SHARED_PAGES[channelTab] ? renderSharedPage(channelTab)
-          : <ChannelTrends api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
+          : <ChannelTrends onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
     </main>
     : mode === 'simple'
-      ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={state} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>
+      ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={state} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>
       : <main className="workspace" key={`classic-${roleEpoch}`}>
         <Header title={classicTitle} workspaceName={contentWorkspace?.name || (web ? 'Shared studio' : 'Workspace')} busy={busy} background={backgroundLabels} onRefresh={() => runAction(refresh)} />
         <div className={`content${active === 'sheets' ? ' content-fill' : active === 'chat' ? ' content-fit' : ''}`} ref={contentRef}>

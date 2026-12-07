@@ -48,6 +48,8 @@ const copies = [
   ['src/shared/anthropic-runner.js', 'out/shared/anthropic-runner.js'],
   ['src/shared/xlsx-writer.js', 'out/shared/xlsx-writer.js'],
   ['src/main/content-workspace.js', 'out/main/content-workspace.js'],
+  ['src/main/creator-pages.js', 'out/main/creator-pages.js'],
+  ['src/main/program-influencers.js', 'out/main/program-influencers.js'],
   ['src/shared/share-of-voice.js', 'out/shared/share-of-voice.js'],
   // One workspace or several (package.json studioWorkspace, STUDIO_WORKSPACE_MODE).
   ['src/main/workspace-policy.js', 'out/main/workspace-policy.js'],
@@ -101,6 +103,7 @@ const copies = [
   ['src/main/workbook-import.js', 'out/main/workbook-import.js'],
   ['src/shared/research-workbook.js', 'out/shared/research-workbook.js'],
   ['src/shared/content-studio.js', 'out/shared/content-studio.js'],
+  ['src/shared/image-format-sizes.json', 'out/shared/image-format-sizes.json'],
   ['src/shared/asset-kit.js', 'out/shared/asset-kit.js'],
   ['src/shared/kit-folders.json', 'out/shared/kit-folders.json'], // asset-kit.js reads its channel folders from it
   ['src/shared/custom-channels.js', 'out/shared/custom-channels.js'], // channels an admin added to a workspace
@@ -108,6 +111,7 @@ const copies = [
   ['src/shared/channel-starters.json', 'out/shared/channel-starters.json'],
   ['src/shared/brand-images.js', 'out/shared/brand-images.js'],
   ['src/shared/research-program.js', 'out/shared/research-program.js'],
+  ['src/shared/research-source-target.mjs', 'out/shared/research-source-target.mjs'],
   ['src/shared/program-setup.js', 'out/shared/program-setup.js'], // guided setup's suggestions (index.js suggestProgramSetup)
   ['src/main/website-setup.js', 'out/main/website-setup.js'],
   ['src/shared/research-quick-scan.js', 'out/shared/research-quick-scan.js'], // quick scans sized from chat

@@ -21,11 +21,11 @@ const windowLabel = (start, end) => start === end ? dateLabel(end) : `${dateLabe
 const workspaceBrand = (program, brand) => program.brand?.mode === 'own' ? program.brand.name : brand;
 const emptyConfig = (program, brand) => ({
   enabled: true, source: 'program', terms: '',
-  brands: workspaceBrand(program, brand) || '',
+  brands: [{ name: workspaceBrand(program, brand) || '', aliases: '' }],
 });
 const formatSettings = (settings, program, brand) => settings.revision ? {
   enabled: settings.enabled, source: settings.source, conversationOnly: settings.conversationOnly, terms: settings.terms.join('\n'),
-  brands: settings.brands.map((row) => [row.name, row.aliases.filter((alias) => alias !== row.name).join(', ')].filter(Boolean).join(' | ')).join('\n'),
+  brands: settings.brands.length ? settings.brands.map((row) => ({ name: row.name, aliases: row.aliases.filter((alias) => alias !== row.name).join(', ') })) : emptyConfig(program, brand).brands,
 } : emptyConfig(program, brand);
 
 export function VoiceMetricInfo({ label, children }) {
@@ -96,7 +96,7 @@ function exportCsv(rows, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function BrandBreakdown({ result, brands, rank, networks, pending, onDrill, sectionRef }) {
+function BrandBreakdown({ result, brands, rank, networks, pending, incomplete, onDrill, onEditAliases, sectionRef }) {
   const total = sum(result.brandCounts);
   const previous = result.comparison;
   const previousTotal = sum(previous?.brandCounts || []);
@@ -125,14 +125,18 @@ function BrandBreakdown({ result, brands, rank, networks, pending, onDrill, sect
       <table className="voice-brand-table">
         <thead><tr><th scope="col">Brand</th><th scope="col">Mentions</th><th scope="col">Share</th><th scope="col">vs. prior</th>{networks.map(([id, label]) => <th scope="col" key={id}>{label}</th>)}</tr></thead>
         <tbody>{rows.map(({ index, count, share, change, platforms }) => <tr key={brands[index].name} className={index === 0 ? 'voice-own-brand' : undefined}>
-          <th scope="row">{onDrill ? <button type="button" className="voice-table-link" disabled={pending || count === 0} onClick={() => onDrill(index)}>{brands[index].name}</button> : brands[index].name}{index === 0 && <span className="voice-own-label">Your brand</span>}</th>
-          <td>{number(count)}</td>
+          <th scope="row">{onDrill ? <button type="button" className="voice-table-link" disabled={pending || count === 0} onClick={() => onDrill(index)}>{brands[index].name}</button> : brands[index].name}{index === 0 && <span className="voice-own-label">Your brand</span>}
+            {index > 0 && onEditAliases && <button type="button" className="studio-link voice-edit-aliases" disabled={pending}
+              aria-label={`Edit aliases for ${brands[index].name}`} onClick={() => onEditAliases(index)}>Edit aliases</button>}
+          </th>
+          <td>{count ? number(count) : '0 matches'}</td>
           <td><div className="voice-share-cell"><span className="voice-share-track" aria-hidden="true"><i style={{ width: `${(share || 0) * 100}%` }} /></span><strong>{percent(share)}</strong></div></td>
           <td>{change === null ? <span aria-label="No comparable share">—</span> : signed(Math.abs(change) < 0.05 ? 0 : change)}</td>
           {platforms.map(({ id, count, share }) => <td key={id}>{count && onDrill ? <button type="button" className="voice-table-link" disabled={pending} aria-label={`${brands[index].name} on ${networkName(id)}, ${percent(share)} share, view ${plural(count, 'post')}`} onClick={() => onDrill(index, id)}>{percent(share)}</button> : percent(share)}</td>)}
         </tr>)}</tbody>
       </table>
     </div>
+    {rows.some(({ count }) => !count) && <p className="voice-section-note">A zero means no matching name or alias in {number(result.postsCount)} on-topic posts in this view.{incomplete ? ' Source coverage is incomplete.' : ''}</p>}
     <p className="voice-section-note">Platform shares use tracked mentions on that platform. {previous ? `Change is in percentage points compared with ${windowLabel(previous.start, previous.end)} UTC.` : 'Prior period has insufficient comparable coverage.'}</p>
   </section>;
 }
@@ -205,10 +209,12 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const [editedDraft, setDraft] = useState(null);
   const settingsId = useId();
   const settingsRef = useRef(null);
+  const aliasToFocus = useRef(null);
   const settingsShortcut = useRef(startInSettings && canEdit);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
+  const [recount, setRecount] = useState(false);
   const [pending, setPending] = useState(false);
   const [revision, refresh] = useState(0);
   const overviewRef = useRef(null);
@@ -240,10 +246,15 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const draft = editedDraft || (settingsOpen && settings && !showingSavedReport ? { ...formatSettings(settings, program, brand), revision: settings.revision || '' } : null);
   const formVisible = Boolean(canEdit && settingsOpen && draft && !showingSavedReport && !error);
   useEffect(() => {
-    if (!formVisible || !settingsShortcut.current) return;
-    settingsShortcut.current = false;
-    settingsRef.current?.focus();
-  }, [formVisible]);
+    if (!formVisible) return;
+    if (aliasToFocus.current !== null) {
+      document.getElementById(`${settingsId}-alias-${aliasToFocus.current}`)?.focus();
+      aliasToFocus.current = null;
+    } else if (settingsShortcut.current) {
+      settingsShortcut.current = false;
+      settingsRef.current?.focus();
+    }
+  }, [formVisible, settingsId]);
   function changeQuery(patch) { setError(''); setQuery((current) => ({ ...current, offset: 0, ...patch })); }
   function goTo(reference) {
     reference.current?.focus({ preventScroll: true });
@@ -257,11 +268,16 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
     changeQuery({ brand: -1, topic: index, postPlatform: '' });
     goTo(postsRef);
   }
-  function openSettings() {
-    setDraft({ ...formatSettings(settings, program, brand), revision: settings?.revision || '' }); setSettingsOpen(true); setActionError(''); setMessage('');
+  function openSettings(index = null) {
+    aliasToFocus.current = index;
+    setDraft({ ...formatSettings(settings, program, brand), revision: settings?.revision || '' });
+    setSettingsOpen(true); setActionError(''); setMessage(''); setRecount(false);
+  }
+  function updateBrand(index, patch) {
+    setDraft({ ...draft, brands: draft.brands.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row) });
   }
   async function autoSetup() {
-    setPending(true); setActionError(''); setMessage('');
+    setPending(true); setActionError(''); setMessage(''); setRecount(false);
     try {
       const proposal = await api.configureShareOfVoice({ programId: program.id, review: Boolean(settings?.enabled && settings.brands.length === 1) });
       if (proposal.status === 'review') {
@@ -286,18 +302,23 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
     setPending(true); setActionError('');
     try {
       await api.saveShareOfVoice({ programId: program.id, revision: suggestion.revision, programUpdatedAt: suggestion.programUpdatedAt, config: { enabled: true, source: 'program', terms: lines(reviewTerms), brands, conversationOnly: brands.length === 1 } });
-      setSuggestion(null); setMessage('Tracking settings saved.'); refresh((value) => value + 1);
+      setSuggestion(null); setMessage(''); setRecount(true); refresh((value) => value + 1);
     } catch (failure) { setActionError(friendlyMessage(failure?.message || failure)); }
     finally { setPending(false); }
   }
   async function save(event) {
     event.preventDefault();
     if (!draft || !canEdit) return;
-    const brands = lines(draft.brands).map((line) => { const [name, ...aliases] = line.split('|'); return { name, aliases: aliases.join('|').split(',').map((entry) => entry.trim()).filter(Boolean) }; });
-    setPending(true); setActionError(''); setMessage('');
+    const brands = draft.brands
+      .filter((row, index) => index === 0 || row.name.trim() || row.aliases.trim())
+      .map(({ name, aliases }) => ({ name: name.trim(), aliases: aliases.split(',').map(entry => entry.trim()).filter(Boolean) }));
+    setPending(true); setActionError(''); setMessage(''); setRecount(false);
     try {
       await api.saveShareOfVoice({ programId: program.id, revision: draft.revision, config: { enabled: draft.enabled, source: draft.source, terms: lines(draft.terms), brands, conversationOnly: draft.conversationOnly } });
-      setSettingsOpen(false); setMessage(draft.enabled ? 'Tracking settings saved.' : 'Tracking paused. Your settings and imported posts are saved.'); changeQuery({ brand: -1, topic: -1, postPlatform: '' }); refresh((value) => value + 1);
+      setSettingsOpen(false);
+      if (draft.enabled) setRecount(true);
+      else setMessage('Tracking paused. Your settings and imported posts are saved.');
+      changeQuery({ brand: -1, topic: -1, postPlatform: '' }); refresh((value) => value + 1);
     } catch (failure) { setActionError(friendlyMessage(failure?.message || failure)); refresh((value) => value + 1); }
     finally { setPending(false); }
   }
@@ -305,7 +326,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !canEdit) return;
-    setPending(true); setActionError(''); setMessage('');
+    setPending(true); setActionError(''); setMessage(''); setRecount(false);
     try {
       if (file.size > 6 * 1024 * 1024) throw new Error('Choose a CSV of at most 6 MB.');
       const outcome = await api.importShareOfVoice({ programId: program.id, csv: await file.text() });
@@ -330,6 +351,8 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
   const activePlatform = settledQuery?.platform || '';
   const networks = NETWORKS.filter(([id]) => !activePlatform || id === activePlatform);
   const missing = (result.coverage?.expected || []).filter((platform) => (!activePlatform || platform === activePlatform) && !observed.includes(platform));
+  const scannedPosts = result.scannedPosts;
+  const checkedScope = activePlatform ? networkName(activePlatform) : observed.map(networkName).join(', ');
   const interrupted = (result.coverage?.partial || 0) + (result.coverage?.failed || 0);
   const coverage = interrupted || missing.length;
   const completeDateRange = result.firstDate === result.start && result.lastDate === result.end;
@@ -350,6 +373,9 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
     </header>
     {error && <div className="voice-notice voice-review-actions"><p role="alert">Showing the last report. {error}</p><button type="button" className="simple-quiet" onClick={retry}>Try again</button><button type="button" className="simple-quiet" onClick={() => { setCustom(false); changeQuery({ start: '', end: '' }); }}>Reset dates</button></div>}
     {message && <p className="voice-notice" role="status">{message}</p>}
+    {recount && !error && <p className="voice-notice" role="status">{loading ? 'Checking saved posts…' :
+      !scannedPosts && interrupted ? 'Recount unavailable. The saved sources could not be read for this view.' :
+      coverage ? 'Recount complete with incomplete source coverage.' : 'Recount complete for the selected view.'}</p>}
     {actionError && <p className="voice-warning" role="alert">{actionError}</p>}
     {suggestion && canEdit && <section className="voice-config voice-review" aria-labelledby="voice-review-title">
       <div><h3 id="voice-review-title">Review tracking</h3>{suggestion.reviewFocus ? <label>Topic phrases<textarea rows="3" value={reviewTerms} onChange={(event) => setReviewTerms(event.target.value)} /></label> : <p><strong>Topic phrases</strong> {suggestion.terms.join(', ')}</p>}<p>{number(suggestion.sample.posts)} posts matched the suggested phrases in the recent collection</p></div>
@@ -369,11 +395,19 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
         <textarea id={`${settingsId}-terms`} rows="4" value={draft.terms} onChange={(event) => setDraft({ ...draft, terms: event.target.value })} placeholder={'AI search\nAI overviews\nanswer engine optimization'} aria-describedby={`${settingsId}-terms-hint`} />
         <small id={`${settingsId}-terms-hint`}>One phrase per line. A post matches if it contains any phrase.</small>
       </div>
-      <div className="voice-config-field">
-        <label htmlFor={`${settingsId}-brands`}>Tracked brands</label>
-        <textarea id={`${settingsId}-brands`} rows="4" value={draft.brands} onChange={(event) => setDraft({ ...draft, brands: event.target.value })} placeholder={'Your brand | Product name, @brand\nCompetitor | Alternate name'} aria-describedby={`${settingsId}-brands-hint`} />
-        <small id={`${settingsId}-brands-hint`}>Your brand first, then competitors, one per line. Add aliases after a | and separate them with commas.</small>
-      </div>
+      <fieldset className="voice-config-brands" aria-describedby={`${settingsId}-brands-hint`}>
+        <legend>Tracked brands</legend>
+        <small id={`${settingsId}-brands-hint`}>Separate aliases with commas. Include alternate names, handles, or domains as they appear in posts.</small>
+        {draft.brands.map((row, index) => <div className="voice-brand-fields" key={index}>
+          <label>{index === 0 ? 'Your brand' : `Competitor ${index}`}<input type="text" maxLength={120} value={row.name}
+            onChange={event => updateBrand(index, { name: event.target.value })} /></label>
+          <label>Aliases<input type="text" id={`${settingsId}-alias-${index}`} aria-label={`Aliases for ${row.name || (index === 0 ? 'your brand' : `competitor ${index}`)}`}
+            placeholder="Alternate name, @handle" value={row.aliases} onChange={event => updateBrand(index, { aliases: event.target.value })} /></label>
+          {index > 0 && <button type="button" className="simple-quiet" aria-label={`Remove ${row.name || `competitor ${index}`}`}
+            onClick={() => setDraft({ ...draft, brands: draft.brands.filter((_, rowIndex) => rowIndex !== index) })}>Remove</button>}
+        </div>)}
+        {draft.brands.length < 15 && <button type="button" className="simple-quiet" onClick={() => setDraft({ ...draft, brands: [...draft.brands, { name: '', aliases: '' }] })}>Add competitor</button>}
+      </fieldset>
       <button type="submit" className="simple-primary" {...writeProps(viewer, pending)}>{pending ? 'Saving…' : 'Save tracking settings'}</button>
     </form>}
     {!enabled ? <div className="voice-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><h3>Build a view of your market conversation</h3><p>{canEdit ? 'Use the research program’s focus and brand to set up tracking.' : 'Tracking is currently paused.'}</p>{canEdit && !settings.revision && !suggestion && typeof api.configureShareOfVoice === 'function' && <button type="button" className="simple-primary" {...writeProps(viewer, pending)} onClick={autoSetup}>{pending ? 'Checking the program…' : 'Set up automatically'}</button>}</div> : <>
@@ -384,7 +418,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
         </div>
         <label className="voice-select"><span className="sr-only">Platform</span><select value={query.platform} onChange={(event) => changeQuery({ platform: event.target.value, postPlatform: '' })}><option value="">All platforms</option>{NETWORKS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
         <button className="simple-quiet" type="button" onClick={retry} aria-label="Refresh share of voice" title="Refresh"><RefreshCw size={15} aria-hidden="true" /></button>
-        {loading && <span className="voice-loading" role="status">Updating view…</span>}
+        {loading && !recount && <span className="voice-loading" role="status">Updating view…</span>}
       </div>
       {custom && <form className="voice-toolbar voice-custom" onSubmit={(event) => { event.preventDefault(); changeQuery(dates); }}>
         <label>From<input type="date" required value={dates.start} min={result.firstDate || undefined} max={dates.end || result.lastDate || undefined} onChange={(event) => setDates({ ...dates, start: event.target.value })} /></label>
@@ -393,12 +427,14 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
       </form>}
       <div className="voice-source">
         <Database size={16} aria-hidden="true" />
-        <div><strong>{settings.source === 'import' ? 'Tracker export' : 'Program collections'}</strong><span>{dateLabel(result.start)} – {dateLabel(result.end, { month: 'short', day: 'numeric', year: 'numeric' })} UTC{result.lastDate && !completeDateRange ? ` · Posts available ${dateLabel(result.firstDate, { month: 'short', day: 'numeric', year: 'numeric' })} to ${dateLabel(result.lastDate, { month: 'short', day: 'numeric', year: 'numeric' })}` : result.lastDate ? '' : ' · No dated posts yet'}{result.refreshedAt ? ` · Updated ${dateLabel(result.refreshedAt)}` : ''}</span></div>
+        <div><strong>{settings.source === 'import' ? 'Tracker export' : 'Program collections'}</strong><span>{dateLabel(result.start)} – {dateLabel(result.end, { month: 'short', day: 'numeric', year: 'numeric' })} UTC{result.lastDate && !completeDateRange ? ` · Posts available ${dateLabel(result.firstDate, { month: 'short', day: 'numeric', year: 'numeric' })} to ${dateLabel(result.lastDate, { month: 'short', day: 'numeric', year: 'numeric' })}` : result.lastDate ? '' : ' · No dated posts yet'}{result.refreshedAt ? ` · Source updated ${dateLabel(result.refreshedAt)}` : ''}</span>
+          {Number.isInteger(scannedPosts) && <span>{scannedPosts ? `Checked ${plural(scannedPosts, 'saved post')}${checkedScope ? ` on ${checkedScope}` : ''} · ${plural(result.postsCount, 'on-topic post')}` : 'No usable saved posts in this view'}</span>}
+        </div>
         {settings.source === 'import' && canEdit && !showingSavedReport && <label className="simple-quiet voice-upload"><Upload size={15} aria-hidden="true" />{pending ? 'Importing…' : 'Import tracker CSV'}<input type="file" accept=".csv,text/csv" disabled={pending} aria-label="Import tracker CSV" onChange={importFile} /></label>}
       </div>
       {settings.source === 'import' && canEdit && <details className="voice-import-help"><summary>CSV format</summary><p>Include every on-topic post, including posts that name no tracked brand. CSV columns are platform, published_at, text, and optionally post_id, url, author, and type.</p></details>}
       {Boolean(coverage) && <p className="voice-warning">{interrupted ? `${number(interrupted)} source collections were incomplete or unavailable. ` : ''}{missing.length ? `No saved coverage for ${missing.map(networkName).join(', ')}. ` : ''}Shares use the posts available in this sample.</p>}
-      {!result.postsCount ? <div className="voice-empty"><ChartNoAxesCombined size={26} aria-hidden="true" /><h3>{result.lastDate ? 'No on-topic posts in this view' : 'Waiting for the first posts'}</h3><p>{result.lastDate ? 'Try a wider date range, a different platform, or review your topic keywords.' : settings.source === 'import' ? 'Import the tracker’s on-topic posts to populate this dashboard.' : 'Saved collections from this program will populate the dashboard as they arrive.'}</p></div> : <>
+      {!result.postsCount ? <div className="voice-empty"><ChartNoAxesCombined size={26} aria-hidden="true" /><h3>{scannedPosts === 0 && interrupted ? 'Source coverage is unavailable' : scannedPosts === 0 && result.lastDate ? 'No saved coverage in this view' : result.lastDate ? 'No on-topic posts in this view' : 'Waiting for the first posts'}</h3><p>{scannedPosts === 0 && interrupted ? 'Refresh to try reading the saved posts again.' : result.lastDate ? scannedPosts === 0 ? 'Try a wider date range or a different platform.' : 'Try a wider date range, a different platform, or review your topic keywords.' : settings.source === 'import' ? 'Import the tracker’s on-topic posts to populate this dashboard.' : 'Saved collections from this program will populate the dashboard as they arrive.'}</p></div> : <>
         <nav className="voice-jump" aria-label="Jump to Share of Voice sections">
           {[['Overview', overviewRef], ['Brands', brandsRef], ['Topics', topicsRef], ['Signals', signalsRef], ...(canReadPosts ? [['Posts', postsRef]] : [])].map(([label, reference]) => <button type="button" key={label} onClick={() => goTo(reference)}>{label}</button>)}
         </nav>
@@ -411,7 +447,7 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
           <DailyChart data={result.series} brands={brands} rank={rank} />
           <BrandShareChart brands={brands} rank={rank} total={totalMentions} />
         </div>}
-        <BrandBreakdown result={result} brands={brands} rank={rank} networks={networks} pending={loading} onDrill={canReadPosts ? drillBrand : undefined} sectionRef={brandsRef} />
+        <BrandBreakdown result={result} brands={brands} rank={rank} networks={networks} pending={loading} onDrill={canReadPosts ? drillBrand : undefined} incomplete={Boolean(coverage)} onEditAliases={canEdit && !settingsOpen && !showingSavedReport && !error ? openSettings : undefined} sectionRef={brandsRef} />
         <TopicBreakdown result={result} networks={networks} pending={loading} onDrill={canReadPosts ? drillTopic : undefined} sectionRef={topicsRef} />
         <TopicSignals result={result} pending={loading} onDrill={canReadPosts ? drillTopic : undefined} sectionRef={signalsRef} />
         {canReadPosts ? <section ref={postsRef} className="voice-posts" aria-label="Evidence posts" tabIndex={-1} aria-busy={loading}>

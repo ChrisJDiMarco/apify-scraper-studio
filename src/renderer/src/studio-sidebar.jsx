@@ -284,6 +284,7 @@ function MyChannelsDialog({ channels, selected, onSave, onClose }) {
 function WorkspaceSwitcher({ viewer, edition, workspaces, activeWorkspaceId, mode, unified = false, web, busy, rail, single = false, onSelectWorkspace, onNewWorkspace, onManageWorkspace, onDone }) {
   const workspace = workspaces.find((row) => row.id === activeWorkspaceId) || null;
   const workspaceName = workspace?.name || (web ? 'Shared studio' : 'My workspace');
+  const workspaceEdition = workspace?.editionId || edition;
   const preview = Boolean(viewer.preview);
   const label = viewer.roleLabel || roleLabel(viewer.role);
   const channel = mode === 'channel' || isChannelViewer(viewer);
@@ -294,7 +295,7 @@ function WorkspaceSwitcher({ viewer, edition, workspaces, activeWorkspaceId, mod
   // A one-workspace build (single) only shows the name: no menu, no New workspace.
   const switchable = !single && Boolean(onSelectWorkspace) && Boolean(viewer.role) && workspaces.length > 0;
   if (!switchable) {
-    return <div className="sb-switcher is-static" role="group" aria-label={`Workspace: ${workspaceName}`} data-spot="nav.workspace" data-tip={rail ? `${workspaceName} · ${line}` : undefined} tabIndex={rail ? 0 : undefined}>{tile}{copy}</div>;
+    return <div className="sb-switcher is-static" role="group" aria-label={`Workspace: ${workspaceName}`} data-spot="nav.workspace" data-workspace-edition={workspaceEdition} data-tip={rail ? `${workspaceName} · ${line}` : undefined} tabIndex={rail ? 0 : undefined}>{tile}{copy}</div>;
   }
   function choose(id) {
     if (!id || id === activeWorkspaceId) return;
@@ -308,7 +309,7 @@ function WorkspaceSwitcher({ viewer, edition, workspaces, activeWorkspaceId, mod
     onManageWorkspace && { type: 'item', key: 'people', label: 'People & access', icon: Users, onSelect: () => { onManageWorkspace(); onDone?.(); } },
   ];
   return <MenuButton label="Workspaces" rows={rows} placement={rail ? 'right' : 'bottom'} disabled={busy || preview}
-    buttonClass="sb-switcher" buttonProps={{ 'data-spot': 'nav.workspace', 'aria-label': `Workspace: ${workspaceName}. ${line}`, title: preview ? PREVIEW_TITLE : undefined, 'data-tip': rail ? `${workspaceName} · ${line}` : undefined }}
+    buttonClass="sb-switcher" buttonProps={{ 'data-spot': 'nav.workspace', 'data-workspace-edition': workspaceEdition, 'aria-label': `Workspace: ${workspaceName}. ${line}`, title: preview ? PREVIEW_TITLE : undefined, 'data-tip': rail ? `${workspaceName} · ${line}` : undefined }}
     buttonContent={<>{tile}{copy}<ChevronsUpDown className="sb-switcher-chevron" size={15} aria-hidden="true" /></>} />;
 }
 
