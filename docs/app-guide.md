@@ -529,7 +529,7 @@ The schedule box shows **Run on demand**, **Schedule is on** or **Schedule is pa
 
 - The app must be open and the computer awake. On the Mac, closing the window keeps the app running; quitting stops schedules. On Windows, closing the window quits the app and stops schedules, so minimize it instead.
 - After sleep, only the latest missed time runs.
-- A time is skipped while the program's previous run is active or awaiting review ("The previous run is still active." / "The previous run is waiting for theme review.").
+- Scheduled runs skip a time if the program is still running. Trends awaiting review can accumulate in **Needs your OK** while the schedule continues. Reports still require approval unless automatic approval is enabled.
 - A failed, partial or cancelled scheduled run pauses the schedule with "Schedule paused: <reason>". Fix it, then **Resume schedule**.
 - Themes still need your review unless **Approve themes automatically** is on.
 

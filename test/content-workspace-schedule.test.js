@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import workspaceModule from '../src/main/content-workspace.js';
+import { buildTrendBoard } from '../src/shared/trend-board.js';
 import fixture from './helpers/research-ai-fixture.js';
 const { createContentWorkspace } = workspaceModule;
 const roots = [];
@@ -98,27 +99,52 @@ describe('durable research scheduling', () => {
     h.api.checkDueResearchSchedules(); await h.api.waitForIdle();
     expect(h.collect.mock.calls[2][0].program.window).toMatchObject({ startAt: '2026-12-09T12:00:00.000Z', endAt: '2026-12-10T14:00:00.000Z' });
   });
-  it('blocks overlap during execution and awaiting review, then resumes after cancellation and explicit enable', async () => {
+  it('skips while research is executing, then starts the next occurrence with the earlier trends still on the board', async () => {
     const h = harness({ review: true }); h.api.saveResearchProgram(program()); h.setTime('2026-09-27T13:01:00Z');
     const [first] = h.api.checkDueResearchSchedules();
     h.setTime('2026-09-28T13:01:00Z');
     expect(h.api.checkDueResearchSchedules()[0]).toMatchObject({ status: 'skipped', runId: first.runId });
+    expect(h.api.publicState().programs[0].schedule.skippedReason).toBe('The previous run is still active.');
     await h.api.waitForIdle(); expect(h.api.publicState().researchRuns[0].status).toBe('awaiting-review');
+    const restart = createContentWorkspace(h.deps); restart.recoverInterrupted();
     h.setTime('2026-09-29T13:01:00Z');
-    expect(h.api.checkDueResearchSchedules()[0].status).toBe('skipped');
-    expect(h.api.publicState().programs[0].schedule.skippedReason).toMatch(/review/);
-    expect(h.collect).toHaveBeenCalledOnce();
+    const [second] = restart.checkDueResearchSchedules();
+    expect(second.status).toBe('started');
+    expect(restart.checkDueResearchSchedules()).toEqual([]);
+    await restart.waitForIdle();
+    const studio = restart.publicState();
+    expect(h.collect).toHaveBeenCalledTimes(2);
+    expect(studio.researchRuns).toMatchObject([
+      { id: second.runId, status: 'awaiting-review', scheduledFor: '2026-09-29T13:00:00.000Z' },
+      { id: first.runId, status: 'awaiting-review', scheduledFor: '2026-09-27T13:00:00.000Z' },
+    ]);
+    expect(buildTrendBoard(studio).columns.potential.map(card => card.runId)).toEqual([second.runId, first.runId]);
+    expect(studio.contentRuns).toEqual([]);
+    expect(studio.programs[0].schedule).toMatchObject({ enabled: true, lastRunId: second.runId, skippedReason: '', nextRunAt: '2026-09-30T13:00:00.000Z' });
+  }, 30000); // several scheduled research runs; slow when the suite runs in parallel.
+  it('allows scheduled collection while a manual run awaits review', async () => {
+    const h = harness({ review: true }); h.api.saveResearchProgram(program());
+    const manual = h.api.startResearchRun({ programId: 'program-a' }); await h.api.waitForIdle();
+    h.setTime('2026-09-27T14:00:00Z');
+    const [scheduled] = h.api.checkDueResearchSchedules();
+    expect(scheduled.status).toBe('started');
+    await h.api.waitForIdle();
+    expect(buildTrendBoard(h.api.publicState()).columns.potential.map(card => card.runId)).toEqual([scheduled.runId, manual.id]);
+    expect(h.collect).toHaveBeenCalledTimes(2);
+  }, 30000);
+  it('pauses after cancelling the latest scheduled run and resumes after explicit enable', async () => {
+    const h = harness({ review: true }); h.api.saveResearchProgram(program());
+    h.setTime('2026-09-27T13:01:00Z');
+    const [first] = h.api.checkDueResearchSchedules();
+    await h.api.waitForIdle();
     await h.api.cancelStudioRun({ runId: first.runId });
     expect(h.api.publicState().programs[0].schedule.enabled).toBe(false);
-    h.api.saveResearchProgram({ ...h.api.publicState().programs[0], schedule: { ...h.api.publicState().programs[0].schedule, enabled: true } });
-    h.setTime('2026-09-30T13:01:00Z'); expect(h.api.checkDueResearchSchedules()[0].status).toBe('started');
-    await h.api.waitForIdle(); expect(h.collect).toHaveBeenCalledTimes(2);
-  }, 30000); // several scheduled research runs; slow when the suite runs in parallel.
-  it('also blocks a schedule behind a manual run awaiting review', async () => {
-    const h = harness({ review: true }); h.api.saveResearchProgram(program());
-    h.api.startResearchRun({ programId: 'program-a' }); await h.api.waitForIdle();
-    h.setTime('2026-09-27T14:00:00Z'); expect(h.api.checkDueResearchSchedules()[0].status).toBe('skipped');
-    expect(h.collect).toHaveBeenCalledOnce();
+    const saved = h.api.publicState().programs[0];
+    h.api.saveResearchProgram({ ...saved, schedule: { ...saved.schedule, enabled: true } });
+    h.setTime('2026-09-28T13:01:00Z');
+    expect(h.api.checkDueResearchSchedules()[0].status).toBe('started');
+    await h.api.waitForIdle();
+    expect(h.collect).toHaveBeenCalledTimes(2);
   });
   it('dispatches the owning workspace without switching the visible workspace', async () => {
     const h = harness(); h.api.selectContentWorkspace('semrush'); h.api.saveResearchProgram(program()); h.api.selectContentWorkspace('general');
