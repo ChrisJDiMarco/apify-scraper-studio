@@ -2506,6 +2506,36 @@ function appGuide() {
 const helpMoney = (value) => (Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 : null);
 const helpThemes = (run) => (run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []);
 const isQuickScan = (run) => run?.origin === 'quick-scan';
+function helpReviewFacts(run) {
+  if (run.status !== 'awaiting-review' || isQuickScan(run)) return {};
+  const review = { undecided: 0, approvedAwaitingReports: 0, skipped: 0, watching: 0 };
+  for (const theme of helpThemes(run)) {
+    const decision = run.decisions?.[theme.id];
+    if (decision === 'approved') review.approvedAwaitingReports++;
+    else if (decision !== 'passed') review.undecided++;
+    else if (theme.editorial?.kind === 'watch' && run.decisionsBy?.[theme.id]?.id === 'system') review.watching++;
+    else review.skipped++;
+  }
+  return { review };
+}
+function helpResearchTheme(theme) {
+  const { editorial, breakingNews } = theme;
+  return {
+    name: String(theme.name || '').slice(0, 120),
+    summary: String(theme.description || theme.summary || '').slice(0, 300),
+    platforms: theme.platforms || [],
+    evidenceCount: theme.evidenceCount ?? null,
+    novelty: theme.novelty,
+    priorityTier: theme.scoring?.priorityTier,
+    gapSignal: theme.scoring?.gapSignal,
+    ...(editorial?.kind ? { editorial: {
+      kind: editorial.kind, reason: editorial.reason, newInformation: editorial.newInformation,
+      freshPosts: editorial.freshPosts, freshAuthors: editorial.freshAuthors,
+      prior: editorial.prior?.slice(0, 3).map(({ title, at }) => ({ title, at })),
+    } } : {}),
+    ...(breakingNews ? { breakingNews: { headline: breakingNews.headline, eventAt: breakingNews.eventAt, sources: breakingNews.sources } } : {}),
+  };
+}
 // Trend history and post search come from content-workspace when this build has them; a failure reads as "nothing".
 const helpSafe = (read, fallback = null) => { try { return read() ?? fallback; } catch (_) { return fallback; } };
 
@@ -2671,7 +2701,9 @@ const HELP_RUN_STATUS = { queued: 'queued', running: 'running', 'awaiting-review
 function helpRunFacts(run, programs = []) {
   const themes = helpThemes(run).length; const posts = Number(run?.counts?.retained) || 0;
   const program = programs.find((row) => row.id === run?.programId)?.name || '';
-  return [helpClock(run?.createdAt) && `started ${helpClock(run.createdAt)}`, HELP_RUN_STATUS[run?.status] || '', themes ? helpPlural(themes, 'theme') : '', posts ? helpPlural(posts, 'post') : '', program && `from “${program}”`];
+  const { review } = helpReviewFacts(run);
+  const status = review?.undecided === 0 && review.approvedAwaitingReports > 0 ? 'approved trends ready to write' : HELP_RUN_STATUS[run.status] || '';
+  return [helpClock(run.createdAt) && `started ${helpClock(run.createdAt)}`, status, themes ? helpPlural(themes, 'theme') : '', posts ? helpPlural(posts, 'post') : '', program && `from “${program}”`];
 }
 // What was decided about a trend in earlier runs, from its history: "approved once (last 2026-10-01), skipped 2× (last
 // 2026-10-08), report 2026-10-02". "" when nothing was.
@@ -2779,7 +2811,7 @@ function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
     // This workspace's channels, for routing a trend or making assets for some of them.
     channels: channels.slice(0, 12).map(({ id, name }) => ({ id, name })),
     programs: programs.slice(0, 10).map((program) => { const last = fullRuns.find((run) => run.programId === program.id); return { name: program.name, sources: helpSources(program), window: helpWindow(program), targetPerPlatform: program.targetPerPlatform, budgetsUsd: program.budgets, stageModels: program.ai?.models, approveThemesAutomatically: Boolean(program.autoApproveThemes), schedule: helpSchedule(program), ...(program.schedule?.enabled && program.schedule.nextRunAt ? { nextRun: program.schedule.nextRunAt } : {}), ...(last ? { lastRun: { started: helpDay(last.createdAt), status: last.status, aiCostUsd: helpMoney(last.ownCostUsd ?? last.costUsd) } } : {}), reddit: { communitiesPerRun: program.collection?.redditSubsPerJob, scrollSeconds: program.collection?.redditScrollTimeoutSecs } }; }),
-    recentResearchRuns: fullRuns.slice(0, 4).map((run) => ({ title: run.title, status: run.status, stage: run.stage, message: String(run.message || '').slice(0, 400), started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), aiBudgetUsd: run.maxBudgetUsd, postsKept: run.counts?.platforms || null, themes: helpThemes(run).length, warnings: (run.warnings || []).slice(0, 3).map((line) => String(line).slice(0, 300)) })),
+    recentResearchRuns: fullRuns.slice(0, 4).map((run) => ({ title: run.title, status: run.status, stage: run.stage, ...helpReviewFacts(run), message: String(run.message || '').slice(0, 400), started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), aiBudgetUsd: run.maxBudgetUsd, postsKept: run.counts?.platforms || null, themes: helpThemes(run).length, warnings: (run.warnings || []).slice(0, 3).map((line) => String(line).slice(0, 300)) })),
     // Small, hour-level runs started from Ask AI: collect, find themes, then (unless turned off) write a short trends
     // report; no review or tagging. report / reportStatus: that report's title and how it went.
     quickScans: researchRuns.filter(isQuickScan).slice(0, 5).map((run) => ({ title: run.title, topic: run.quickScan?.topic || '', status: run.status, stage: run.stage, window: run.quickScan?.lookbackHours ? `last ${run.quickScan.lookbackHours} hours` : run.window?.startAt ? `since ${run.window.startAt}` : '', platforms: run.quickScan?.platforms || [], started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), postsKept: run.counts?.platforms || null, themes: helpThemes(run).slice(0, 6).map((theme) => String(theme.name || '').slice(0, 120)), message: String(run.message || '').slice(0, 300), ...(run.scanReport ? { report: String(run.scanReport.title || '').slice(0, 160), reportStatus: run.scanReport.reason === 'budget' ? 'skipped (AI cap)' : String(run.scanReport.status || '') } : run.quickScan?.report === false ? { reportStatus: 'off' } : {}) })),
@@ -2802,7 +2834,7 @@ function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
     counts: { scrapers: (data.recipes || []).length, datasets: (data.datasets || []).length, libraryAssets: (studio.assets || []).length, pictures: (studio.assets || []).filter((asset) => asset.kind === 'image').length },
     // The brand visual direction as this workspace saved it in Prompts (pictures.direction), else the default.
     pictures: { available: mediaRouter.ready('pictures.ask-ai'), visualDirection: require('../shared/content-studio').brandImageDirection(workspace.editionId, { blocks: helpSafe(() => contentWorkspace.promptEffective('pictures.direction').blocks) }), brandReferenceImages: (workspace.brandImageSets || []).map((set) => ({ family: set.id, set: set.label, styleExamples: (set.images || []).filter((image) => image.role === 'style').length, approvedLogo: (set.images || []).some((image) => image.role === 'logo') })) },
-    latestTrends: (() => { const run = fullRuns.find((row) => helpThemes(row).length); return run ? helpThemes(run).slice(0, 6).map((theme) => ({ name: String(theme.name || '').slice(0, 120), summary: String(theme.summary || theme.description || '').slice(0, 300) })) : []; })(),
+    latestTrends: (() => { const run = fullRuns.find((row) => helpThemes(row).length); return run ? helpThemes(run).slice(0, 6).map(helpResearchTheme) : []; })(),
     ...(promptAccess?.view ? { prompts: helpPromptRows() } : {}),
     // Admins only: who is in the studio, for invites and View as.
     ...(scope.admin ? { team: helpTeam() } : {}),
@@ -2856,7 +2888,7 @@ function helpPosts(query, limit = 12) {
   const found = helpSafe(() => contentWorkspace.searchRunPosts?.({ query, limit }), []);
   return (Array.isArray(found) ? found : Array.isArray(found?.posts) ? found.posts : []).slice(0, limit).map(helpPostView).filter((post) => post.text);
 }
-const helpTrendView = (record) => ({ name: record.name, aliases: (record.aliases || []).slice(0, 8), category: record.category || '', zone: record.zone || '', keywords: (record.keywords || []).slice(0, 12), firstSeen: record.firstSeen || '', lastSeen: record.lastSeen || '', runsSeen: record.runsSeen ?? null, runsSinceFirstSeen: record.runsSinceFirstSeen ?? null, momentum: record.momentum || '', momentumBasis: record.momentumBasis || '', latestPriorityTier: record.latestPriorityTier || '', appearances: (record.appearances || []).slice(-12).map((row) => ({ runTitle: row.runTitle || '', runDate: row.runDate || '', origin: row.origin || 'research', decision: row.decision || '', posts: row.posts || null, sharePercent: helpShare(row), priorityTier: row.priorityTier || '' })), reports: (record.reports || []).slice(0, 6).map((row) => ({ title: row.title || '', createdAt: row.createdAt || '' })) });
+const helpTrendView = (record) => ({ name: record.name, aliases: (record.aliases || []).slice(0, 8), category: record.category || '', zone: record.zone || '', keywords: (record.keywords || []).slice(0, 12), firstSeen: record.firstSeen || '', lastSeen: record.lastSeen || '', runsSeen: record.runsSeen ?? null, runsSinceFirstSeen: record.runsSinceFirstSeen ?? null, momentum: record.momentum || '', momentumBasis: record.momentumBasis || '', latestPriorityTier: record.latestPriorityTier || '', appearances: (record.appearances || []).slice(-12).map((row) => ({ runTitle: row.runTitle || '', runDate: row.runDate || '', origin: row.origin || 'research', decision: row.decision || '', editorialKind: row.editorialKind, posts: row.posts || null, sharePercent: helpShare(row), priorityTier: row.priorityTier || '' })), reports: (record.reports || []).slice(0, 6).map((row) => ({ title: row.title || '', createdAt: row.createdAt || '' })) });
 
 // ── Ask AI: finding things by name ──
 // Every named thing Ask AI can point at, newest first: { kind, id, title, where, date, aliases? } plus the id field a
@@ -3060,7 +3092,13 @@ function helpLookup({ kind, target }, scope = {}) {
     const run = helpPick([...(studio.researchRuns || []), ...(studio.contentRuns || []).filter((row) => !row.kit)], (row) => row.title, target);
     if (!run) return { kind, target, found: false };
     const costByStage = {}; for (const receipt of run.receipts || []) { const stage = String(receipt.stage || 'other').split(/[-:]/)[0]; costByStage[stage] = helpMoney((costByStage[stage] || 0) + (Number(receipt.costUsd) || 0)); }
-    return { kind, target, found: true, title: run.title, type: isQuickScan(run) ? 'quick-scan' : run.type, status: run.status, stage: run.stage, message: String(run.message || '').slice(0, 600), started: run.createdAt, costUsd: helpMoney(run.costUsd), budgetUsd: run.maxBudgetUsd, counts: run.counts || null, progress: run.discoveryProgress || run.assignmentProgress || run.progress || null, warnings: (run.warnings || []).slice(0, 5).map((line) => String(line).slice(0, 300)), jobs: (run.jobs || []).slice(0, 20).map((job) => ({ label: job.label || job.id, status: job.status, ...(job.error ? { error: String(job.error).slice(0, 300) } : {}) })), costByStage, ...(isQuickScan(run) ? { quickScan: run.quickScan || null, themes: helpThemes(run).slice(0, 8).map((theme) => ({ name: theme.name, summary: String(theme.description || theme.summary || '').slice(0, 300), platforms: theme.platforms || [], evidenceCount: theme.evidenceCount ?? null })) } : {}) };
+    const research = run.type === 'research' ? {
+      ...helpReviewFacts(run),
+      ...(run.autoApproved === true ? { automaticallyApproved: true } : {}),
+      ...(isQuickScan(run) ? { quickScan: run.quickScan || null } : {}),
+      themes: helpThemes(run).slice(0, 8).map(helpResearchTheme),
+    } : {};
+    return { kind, target, found: true, title: run.title, type: isQuickScan(run) ? 'quick-scan' : run.type, status: run.status, stage: run.stage, message: String(run.message || '').slice(0, 600), started: run.createdAt, costUsd: helpMoney(run.costUsd), budgetUsd: run.maxBudgetUsd, counts: run.counts || null, progress: run.discoveryProgress || run.assignmentProgress || run.progress || null, warnings: (run.warnings || []).slice(0, 5).map((line) => String(line).slice(0, 300)), jobs: (run.jobs || []).slice(0, 20).map((job) => ({ label: job.label || job.id, status: job.status, ...(job.error ? { error: String(job.error).slice(0, 300) } : {}) })), costByStage, ...research };
   }
   if (kind === 'trend') {
     const record = helpTrendRecord({ name: target });
@@ -3070,7 +3108,7 @@ function helpLookup({ kind, target }, scope = {}) {
     const hit = helpPick(seen, (row) => row.theme.name, target);
     if (!hit) return { kind, target, found: false };
     const { run, theme } = hit;
-    return { kind, target, found: true, title: theme.name, trend: { name: theme.name, aliases: (theme.aliases || []).slice(0, 8), category: theme.scoring?.taxonomy?.category || theme.taxonomyCategory || '', keywords: (theme.matchingKeywords || []).slice(0, 12), firstSeen: String(run.createdAt || '').slice(0, 10), lastSeen: String(run.createdAt || '').slice(0, 10), runsSeen: theme.scoring?.count || 1, momentum: '', momentumBasis: 'Seen in one run so far.', latestPriorityTier: theme.scoring?.priorityTier || '', appearances: [{ runTitle: run.title, runDate: String(run.createdAt || '').slice(0, 10), origin: isQuickScan(run) ? 'quick-scan' : 'research', decision: run.decisions?.[theme.id] || '', evidenceCount: theme.evidenceCount ?? null, platforms: theme.platforms || [] }], reports: [] } };
+    return { kind, target, found: true, title: theme.name, trend: { name: theme.name, aliases: (theme.aliases || []).slice(0, 8), category: theme.scoring?.taxonomy?.category || theme.taxonomyCategory || '', keywords: (theme.matchingKeywords || []).slice(0, 12), firstSeen: String(run.createdAt || '').slice(0, 10), lastSeen: String(run.createdAt || '').slice(0, 10), runsSeen: theme.scoring?.count || 1, momentum: '', momentumBasis: 'Seen in one run so far.', latestPriorityTier: theme.scoring?.priorityTier || '', appearances: [{ runTitle: run.title, runDate: String(run.createdAt || '').slice(0, 10), origin: isQuickScan(run) ? 'quick-scan' : 'research', decision: run.decisions?.[theme.id] || '', editorialKind: theme.editorial?.kind, evidenceCount: theme.evidenceCount ?? null, platforms: theme.platforms || [] }], reports: [] } };
   }
   // Loose words → exact titles: the best matches across everything with a name, and earlier conversations.
   if (kind === 'find') {

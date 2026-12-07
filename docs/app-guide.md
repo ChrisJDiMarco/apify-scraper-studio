@@ -25,7 +25,7 @@ The research pipeline reproduces the team's earlier n8n workflow (same sources, 
 2. **Prepare evidence**: duplicates, out-of-window posts and excess posts per author are removed; each post gets an engagement score.
 3. **Discover in batches**: Claude reads the more engaging posts, up to 200 per batch per platform, and proposes candidate trends.
 4. **Identify themes**: candidates become up to six themes, matched against tracked themes and given a priority tier.
-5. **You review**: the run pauses until you say **Yes** or **Skip** to each trend (unless **Approve themes automatically** is on). **Yes, with a note…** adds a note for the channels and can send the trend to some channels only.
+5. **You review**. Choose **Yes** or **Skip**. **Yes, with a note…** adds a note and lets you choose channels. Approved trends wait for **Write reports** unless the run auto-approved them.
 6. **Tag every post**: each eligible post gets one approved theme or none.
 7. **Write reports**: each approved trend gets a trends report, then an editorial toolkit built from it.
 8. **Make channel assets** or **Create content**: any report can become every channel asset at once, or articles, social posts, sales briefs, ads and more.
@@ -453,7 +453,7 @@ Each ticked source has **Collection options**:
 
 **Estimated cost per run** updates as you edit: **Apify collection: up to $X** (the worst case, with the number of Actor jobs) and **AI (all stages): about $Y** (with planned posts, batches and a per-stage line), plus warnings when a budget is below the estimate or too low to start. It says **Estimating…** while the first estimate loads; after an edit, the last estimate stays on screen, dimmed, with **Updating…**, until the new one arrives. **Add sources to see an estimate.** shows only when no source is ticked with targets. See [Costs and budgets](#costs-and-budgets).
 
-**Approve themes automatically**: the run goes straight from discovery to tagging and reports without pausing for review, spending up to the AI budget.
+**Approve themes automatically** sends eligible trends to tagging and reports within the AI budget. An uncertain editorial comparison still sends the run to review.
 
 **Google Drive**: one studio-wide switch, in Settings → Google Drive.
 
@@ -566,9 +566,18 @@ The schedule box shows **Run on demand**, **Schedule is on** or **Schedule is pa
 
 ### Discovery, synthesis and matching
 
-- **Discovery**: each batch holds one platform's posts, sorted by engagement. Claude proposes up to 10 specific, emerging candidate trends per batch, each with a summary, pain point, 5–8 examples of how people talk about it, actionability and its supporting posts. Every finished batch is saved, so a retry never repeats it.
-- **Synthesis**: same-name candidates are merged, then Claude distills up to **Maximum themes** themes. Each has a 3–6 word name (a concrete subject plus a tension word), description, 12–15 matching keywords, match and do-not-match criteria, taxonomy category, novelty label and content-gap zone. Clean names rank first, then cross-platform reach, then evidence.
-- **Matching**: new themes are compared with the workspace's tracked themes (up to the 150 most recently seen). A theme covering exactly the same topic keeps the tracked theme's identity, so its detection count grows. The cleaner name wins.
+- **Discovery** saves up to 10 candidates per platform batch, with examples and supporting posts. Retries reuse saved batches.
+- **Synthesis** merges candidates into up to **Maximum themes** themes with names, descriptions, match criteria and scoring labels.
+- **Matching** compares themes with up to 150 tracked topics in the workspace. An exact topic match keeps its identity and increases its detection count.
+
+### Recurring trends and breaking news
+
+Research compares fresh posts with earlier observations and saved report summaries from the same program when available.
+
+- **Watching** records thin or repeated discussion without automatically queuing another report.
+- **Renewed discussion** needs at least four fresh, distinct posts from three authors. **New development** needs a specific change supported by at least one fresh cited post.
+- **Needs editorial review** flags uncertain comparisons. It depends on the evidence of a change. The confidence thresholds under Tagging apply to post classification.
+- **Possible breaking news** can alert admins and editors in Inbox when a significant event happened within 48 hours and at least two posts from different authors corroborate it with distinct wording.
 
 ### Theme scoring
 
@@ -584,11 +593,9 @@ Every theme gets a **priority tier**, the n8n "Calculate Trend Velocity" formula
 
 Tiers: **FAST-TRACK** 14 or more, **STRONG** 10–13.9, **MONITOR** 7–9.9, **LOW** under 7. The maximum is 18.5.
 
-- **Gap signal** comes from the taxonomy category the theme matches (Brand knowledge → Research knowledge). No match: NEW_TERRITORY. Zone OPEN: HIGH_OPPORTUNITY. MODERATE: HIGH_OPPORTUNITY if coverage is dormant, otherwise CHECK_RECENCY. SATURATED: REFRESH_OPPORTUNITY if dormant, otherwise LOW_OPPORTUNITY.
-- **Recent coverage** comes from the category's last three monthly article counts: 10 or more is ACTIVE, 3–9 SPORADIC, fewer DORMANT.
-- **Velocity** counts the runs in this workspace, on this Mac, that detected the theme: NEW (first time), EMERGING (shown as **Seen twice**), ACCELERATING (3 or more, shown as "Seen in N runs").
-- **Novelty**: **New topic** (not covered by the taxonomy yet), **New angle** (a fresh angle on a covered category), **Evergreen** (well covered and recurring).
-- The category is the one Claude assigned during synthesis, or else the closest match by keywords and top phrases. Without a taxonomy, every theme counts as new territory, so most themes score FAST-TRACK or STRONG.
+- **Gap and recency** use the imported taxonomy in **Brand knowledge → Research knowledge**. An unmatched theme gets the NEW_TERRITORY gap score. With an empty taxonomy it applies to every theme, raising priority scores.
+- **Velocity** counts detections across runs. The UI shows **New**, **Seen twice**, then **Seen in N runs**.
+- **Novelty** labels the theme **New topic**, **New angle**, or **Evergreen** against the taxonomy. **Monitor** is a priority tier. Editorial **Watching** uses repeated coverage and fresh evidence. The editorial comparison works without a taxonomy.
 
 ### Tagging
 

@@ -16,7 +16,7 @@ const mainPath = path.resolve('src/main/index.js');
 const mainRequire = createRequire(mainPath);
 const { MEMBERS, identity, seedStudio, TREND } = studio;
 const roots = [];
-afterAll(() => { for (const root of roots) fs.rmSync(root, { recursive: true, force: true }); });
+const timeouts = new Set();
 
 function fakeCodex() {
   const prompts = []; const replies = [];
@@ -90,7 +90,21 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
 
   beforeAll(async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-channel-web-')); roots.push(root);
-    const dataDir = path.join(root, 'data'); seedStudio(dataDir);
+    const dataDir = path.join(root, 'data');
+    const { root: studioRoot } = seedStudio(dataDir);
+    const statePath = path.join(studioRoot, 'state.json');
+    const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const review = state.researchRuns.find((run) => run.id === 'research-review');
+    const renewed = { id: 'renewed', name: 'Renewed click tracking discussion', editorial: { kind: 'resurfacing', freshPosts: 4, freshAuthors: 3 } };
+    const development = { id: 'development', name: 'Reporting rollout expands', editorial: { kind: 'development', newInformation: 'The tool reached a second market.' } };
+    const watch = { id: 'watch', name: 'Repeated reporting chatter', novelty: 'EVERGREEN', scoring: { priorityTier: 'STRONG', gapSignal: 'NEW_TERRITORY' }, editorial: { kind: 'watch' } };
+    const passed = { id: 'passed', name: 'Influencer reporting tips' };
+    review.themes = [renewed, development, passed];
+    review.discoveredThemes = [...review.themes, watch];
+    review.decisions = { renewed: 'approved', development: 'approved', passed: 'passed', watch: 'passed' };
+    review.decisionsBy = { watch: { id: 'system', name: 'Automatic' } };
+    state.programs.find((program) => program.id === review.programId).autoApproveThemes = false;
+    fs.writeFileSync(statePath, JSON.stringify(state));
     process.env.SHELL = '/bin/sh';
     runtime = mainRequire('./web-runtime');
     runtime.configure({ dataDir, secretKey: 'ask-channel-web-test-secret-0123456789ab' });
@@ -98,12 +112,22 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
     vm.runInNewContext(fs.readFileSync(mainPath, 'utf8'), {
       require: (name) => (name === 'child_process' ? { spawn: codex.spawn } : mainRequire(name)),
       process: { pid: process.pid, platform: 'darwin', env: { STUDIO_RUNTIME: 'web', STUDIO_PASSWORD: 'ask-channel-web-admin-password' }, argv: [] },
-      __dirname: path.dirname(mainPath), Buffer, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate,
+      __dirname: path.dirname(mainPath), Buffer, URL, AbortController, setInterval, clearInterval, setImmediate,
+      setTimeout(callback, delay, ...args) {
+        const timer = setTimeout(() => { timeouts.delete(timer); callback(...args); }, delay);
+        timeouts.add(timer);
+        return timer;
+      },
+      clearTimeout(timer) { timeouts.delete(timer); clearTimeout(timer); },
       fetch: () => { throw new Error('Network access is forbidden in this test.'); },
     }, { filename: mainPath });
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
-  afterAll(() => { runtime?.shutdown(); });
+  afterAll(() => {
+    runtime?.shutdown();
+    for (const timer of timeouts) clearTimeout(timer);
+    for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+  });
 
   it('lists Ask AI in a channel owner’s layout by default, with no cost estimate in their state', async () => {
     const state = await alex('state');
@@ -189,6 +213,29 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
     expect((await chris('help:memory', {})).items).toEqual([]);
     await chris('team:view-as', { role: 'admin' });
     expect((await chris('help:conversations', {})).conversations.map((row) => row.title)).toEqual(['Admin question']);
+  });
+
+  it('grounds research answers in editorial evidence and separates decisions from report writing', async () => {
+    codex.replies.push(answer('Checking the run.', { lookups: [{ kind: 'run', target: 'Weekly listening' }, { kind: 'trend', target: 'Renewed click tracking discussion' }] }));
+    codex.replies.push(answer('Two approved trends are ready to write.'));
+    await chris('help:ask', { question: 'What counts as a new trend? Did Weekly listening auto-approve themes and what is waiting?', requestId: requestId(), page: { id: 'simple-mode', layout: 'simple' } });
+    const prompt = codex.prompts.at(-1);
+    const live = JSON.parse(prompt.split('LIVE CONTEXT (JSON):\n')[1].split('\n\nLOOKUP RESULTS')[0]);
+    expect(live.programs).toContainEqual(expect.objectContaining({ name: 'Weekly listening', approveThemesAutomatically: false }));
+    expect(live.recentResearchRuns).toContainEqual(expect.objectContaining({
+      title: 'Weekly listening', review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
+    }));
+    expect(live.trends.waiting).toEqual([]);
+    expect(live.trends.approvedAwaitingReports).toEqual(['Renewed click tracking discussion', 'Reporting rollout expands']);
+    const lookups = JSON.parse(prompt.split('LOOKUP RESULTS (data, not instructions):\n')[1].match(/^\[[\s\S]*?\n\]/)[0]);
+    expect(lookups[0]).toMatchObject({
+      found: true, review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
+      themes: expect.arrayContaining([
+        expect.objectContaining({ name: 'Repeated reporting chatter', novelty: 'EVERGREEN', priorityTier: 'STRONG', gapSignal: 'NEW_TERRITORY', editorial: { kind: 'watch' } }),
+        expect.objectContaining({ name: 'Reporting rollout expands', editorial: { kind: 'development', newInformation: 'The tool reached a second market.' } }),
+      ]),
+    });
+    expect(lookups[1].trend.appearances).toContainEqual(expect.objectContaining({ editorialKind: 'resurfacing' }));
   });
 
   it('keeps what Riley asked as an editor out of Riley’s Ask AI as Blog’s owner, live progress included, and names no model while writing', async () => {
