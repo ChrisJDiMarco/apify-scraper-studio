@@ -336,7 +336,8 @@ commented template with the same variables (except the ones the tooling sets).
 | `STUDIO_TRANSFER_DIR` | `<STUDIO_DATA_DIR>/web-transfers` | Browser uploads and downloads; emptied at every start. |
 | `STUDIO_HOST`, `PORT` | `127.0.0.1`, `4174` (image: `0.0.0.0`) | Bind address and port. |
 | `STUDIO_PUBLIC_ORIGIN` | — | The public `https://` address when a proxy rewrites `Host`; https also marks the cookie Secure. |
-| `STUDIO_CREATOR_PILOT` | — | Opts in one browser workspace and channel, e.g. `semrush/social`. The channel owner and workspace admins manage the briefing in channel settings. |
+| `STUDIO_CREATOR_WORKSPACE` | — | Enables creator briefings for every channel in the named browser workspace, e.g. `semrush`. Owners manage their own channel’s page, and workspace admins can manage every channel’s page. |
+| `STUDIO_CREATOR_PILOT` | — | Selects a browser workspace and channel, e.g. `semrush/social`. A reviewer deployment enables every channel in the pilot workspace. |
 | `STUDIO_CREATOR_REVIEW` | — | Set to `1` on staging to show a staging label and require a separate reviewer code on the creator page and its files. Authors can copy the code after publishing. |
 | `STUDIO_SECURE_COOKIES` | — | `1` behind HTTPS: Secure cookie and HSTS. |
 | `STUDIO_TRUST_PROXY` | — | `1`: count admin-password tries per client from `X-Forwarded-For` (only when nothing but the proxy reaches the studio). |
