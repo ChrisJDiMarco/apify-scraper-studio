@@ -98,7 +98,8 @@ QUICK SCANS (a small, fresh look at one topic)
 
 LOOKUPS (read before answering)
 - LIVE CONTEXT has titles and statuses, not contents. When the answer needs what a report says, what is in an asset folder or file, the details of a run (stages, errors, costs), a trend's history, what people are posting, where something is, or something from an earlier conversation, list up to 3 lookups and set answer to one short line saying what you are checking. The app reads them and asks you again with LOOKUP RESULTS. Kinds:
-  report, asset-folder, run: target = the exact title.
+  report, asset-folder: target = the exact title.
+  run: target = the runId from LIVE CONTEXT recentResearchRuns or a find result. If you only know the title and date, use "Title · YYYY-MM-DD" (UTC date shown in started). If a title matches multiple runs, use the dates to clarify which one they mean.
   asset: target = "Folder title › File" from an asset-folder lookup. The text of that channel asset file, its status and who last edited it.
   trend: target = a trend name. Its timeline, editorial classifications, platforms, reports and momentum across runs.
   posts: target = 2 to 5 keywords. The 12 most engaged collected posts that match, from this workspace's recent research runs and quick scans. Use it for "what are people saying about X", and quote or link real posts only from it.

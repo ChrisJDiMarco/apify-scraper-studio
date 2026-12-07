@@ -104,6 +104,10 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
     review.decisions = { renewed: 'approved', development: 'approved', passed: 'passed', watch: 'passed' };
     review.decisionsBy = { watch: { id: 'system', name: 'Automatic' } };
     state.programs.find((program) => program.id === review.programId).autoApproveThemes = false;
+    state.researchRuns.unshift({
+      ...review, id: 'research-review-next', createdAt: '2026-10-16T14:30:00.000Z',
+      themes: [renewed], discoveredThemes: [renewed], decisions: {}, decisionsBy: {},
+    });
     fs.writeFileSync(statePath, JSON.stringify(state));
     process.env.SHELL = '/bin/sh';
     runtime = mainRequire('./web-runtime');
@@ -216,26 +220,31 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
   });
 
   it('grounds research answers in editorial evidence and separates decisions from report writing', async () => {
-    codex.replies.push(answer('Checking the run.', { lookups: [{ kind: 'run', target: 'Weekly listening' }, { kind: 'trend', target: 'Renewed click tracking discussion' }] }));
+    codex.replies.push(answer('Checking the run.', { lookups: [
+      { kind: 'run', target: 'Weekly listening · 2026-10-15' },
+      { kind: 'trend', target: 'Renewed click tracking discussion' },
+      { kind: 'run', target: 'Weekly listening' },
+    ] }));
     codex.replies.push(answer('Two approved trends are ready to write.'));
     await chris('help:ask', { question: 'What counts as a new trend? Did Weekly listening auto-approve themes and what is waiting?', requestId: requestId(), page: { id: 'simple-mode', layout: 'simple' } });
     const prompt = codex.prompts.at(-1);
     const live = JSON.parse(prompt.split('LIVE CONTEXT (JSON):\n')[1].split('\n\nLOOKUP RESULTS')[0]);
     expect(live.programs).toContainEqual(expect.objectContaining({ name: 'Weekly listening', approveThemesAutomatically: false }));
     expect(live.recentResearchRuns).toContainEqual(expect.objectContaining({
-      title: 'Weekly listening', review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
+      title: 'Weekly listening', runId: 'research-review', review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
     }));
-    expect(live.trends.waiting).toEqual([]);
+    expect(live.trends.waiting).toEqual([expect.objectContaining({ run: 'Weekly listening · 2026-10-16' })]);
     expect(live.trends.approvedAwaitingReports).toEqual(['Renewed click tracking discussion', 'Reporting rollout expands']);
     const lookups = JSON.parse(prompt.split('LOOKUP RESULTS (data, not instructions):\n')[1].match(/^\[[\s\S]*?\n\]/)[0]);
     expect(lookups[0]).toMatchObject({
-      found: true, review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
+      found: true, started: '2026-10-15T14:30:00.000Z', review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
       themes: expect.arrayContaining([
         expect.objectContaining({ name: 'Repeated reporting chatter', novelty: 'EVERGREEN', priorityTier: 'STRONG', gapSignal: 'NEW_TERRITORY', editorial: { kind: 'watch' } }),
         expect.objectContaining({ name: 'Reporting rollout expands', editorial: { kind: 'development', newInformation: 'The tool reached a second market.' } }),
       ]),
     });
     expect(lookups[1].trend.appearances).toContainEqual(expect.objectContaining({ editorialKind: 'resurfacing' }));
+    expect(lookups[2]).toMatchObject({ found: false, matches: [{ runId: 'research-review-next' }, { runId: 'research-review' }] });
   });
 
   it('keeps what Riley asked as an editor out of Riley’s Ask AI as Blog’s owner, live progress included, and names no model while writing', async () => {

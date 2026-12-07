@@ -2702,7 +2702,8 @@ function helpRunFacts(run, programs = []) {
   const themes = helpThemes(run).length; const posts = Number(run?.counts?.retained) || 0;
   const program = programs.find((row) => row.id === run?.programId)?.name || '';
   const { review } = helpReviewFacts(run);
-  const status = review?.undecided === 0 && review.approvedAwaitingReports > 0 ? 'approved trends ready to write' : HELP_RUN_STATUS[run.status] || '';
+  let status = HELP_RUN_STATUS[run.status] || '';
+  if (review?.undecided === 0) status = review.approvedAwaitingReports ? 'approved trends ready to write' : 'no trends selected for reports';
   return [helpClock(run.createdAt) && `started ${helpClock(run.createdAt)}`, status, themes ? helpPlural(themes, 'theme') : '', posts ? helpPlural(posts, 'post') : '', program && `from “${program}”`];
 }
 // What was decided about a trend in earlier runs, from its history: "approved once (last 2026-10-01), skipped 2× (last
@@ -2811,7 +2812,7 @@ function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
     // This workspace's channels, for routing a trend or making assets for some of them.
     channels: channels.slice(0, 12).map(({ id, name }) => ({ id, name })),
     programs: programs.slice(0, 10).map((program) => { const last = fullRuns.find((run) => run.programId === program.id); return { name: program.name, sources: helpSources(program), window: helpWindow(program), targetPerPlatform: program.targetPerPlatform, budgetsUsd: program.budgets, stageModels: program.ai?.models, approveThemesAutomatically: Boolean(program.autoApproveThemes), schedule: helpSchedule(program), ...(program.schedule?.enabled && program.schedule.nextRunAt ? { nextRun: program.schedule.nextRunAt } : {}), ...(last ? { lastRun: { started: helpDay(last.createdAt), status: last.status, aiCostUsd: helpMoney(last.ownCostUsd ?? last.costUsd) } } : {}), reddit: { communitiesPerRun: program.collection?.redditSubsPerJob, scrollSeconds: program.collection?.redditScrollTimeoutSecs } }; }),
-    recentResearchRuns: fullRuns.slice(0, 4).map((run) => ({ title: run.title, status: run.status, stage: run.stage, ...helpReviewFacts(run), message: String(run.message || '').slice(0, 400), started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), aiBudgetUsd: run.maxBudgetUsd, postsKept: run.counts?.platforms || null, themes: helpThemes(run).length, warnings: (run.warnings || []).slice(0, 3).map((line) => String(line).slice(0, 300)) })),
+    recentResearchRuns: fullRuns.slice(0, 4).map((run) => ({ runId: run.id, title: run.title, status: run.status, stage: run.stage, ...helpReviewFacts(run), message: String(run.message || '').slice(0, 400), started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), aiBudgetUsd: run.maxBudgetUsd, postsKept: run.counts?.platforms || null, themes: helpThemes(run).length, warnings: (run.warnings || []).slice(0, 3).map((line) => String(line).slice(0, 300)) })),
     // Small, hour-level runs started from Ask AI: collect, find themes, then (unless turned off) write a short trends
     // report; no review or tagging. report / reportStatus: that report's title and how it went.
     quickScans: researchRuns.filter(isQuickScan).slice(0, 5).map((run) => ({ title: run.title, topic: run.quickScan?.topic || '', status: run.status, stage: run.stage, window: run.quickScan?.lookbackHours ? `last ${run.quickScan.lookbackHours} hours` : run.window?.startAt ? `since ${run.window.startAt}` : '', platforms: run.quickScan?.platforms || [], started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), postsKept: run.counts?.platforms || null, themes: helpThemes(run).slice(0, 6).map((theme) => String(theme.name || '').slice(0, 120)), message: String(run.message || '').slice(0, 300), ...(run.scanReport ? { report: String(run.scanReport.title || '').slice(0, 160), reportStatus: run.scanReport.reason === 'budget' ? 'skipped (AI cap)' : String(run.scanReport.status || '') } : run.quickScan?.report === false ? { reportStatus: 'off' } : {}) })),
@@ -3089,8 +3090,14 @@ function helpLookup({ kind, target }, scope = {}) {
     return { kind, target, found: true, title: run.kit.sourceTitle, runs: runs.length, latest: { folder: run.kit.folderName, status: run.status, started: run.createdAt, costUsd: helpMoney(run.costUsd), capUsd: run.maxBudgetUsd, model: run.ai?.model || '', files: (run.jobs || []).map((job) => ({ folder: job.folder, file: job.label, status: job.status, ...(job.error ? { error: String(job.error).slice(0, 300) } : {}), titles: assets.filter((asset) => asset.deliverableId === job.id).map((asset) => asset.title).slice(0, 3) })) } };
   }
   if (kind === 'run') {
-    const run = helpPick([...(studio.researchRuns || []), ...(studio.contentRuns || []).filter((row) => !row.kit)], (row) => row.title, target);
-    if (!run) return { kind, target, found: false };
+    const rows = [...(studio.researchRuns || []), ...(studio.contentRuns || []).filter((row) => !row.kit)];
+    const exact = rows.find((row) => row.id === target);
+    const parts = String(target || '').match(/^(.+?)\s*·\s*(\d{4}-\d{2}-\d{2})$/);
+    const matches = exact ? [exact] : parts
+      ? helpMatches(rows.filter((row) => helpDay(row.createdAt) === parts[2]), (row) => row.title, parts[1])
+      : helpMatches(rows, (row) => row.title, target);
+    if (matches.length !== 1) return { kind, target, found: false, matches: matches.slice(0, 8).map((row) => ({ runId: row.id, title: row.title, started: row.createdAt })) };
+    const [run] = matches;
     const costByStage = {}; for (const receipt of run.receipts || []) { const stage = String(receipt.stage || 'other').split(/[-:]/)[0]; costByStage[stage] = helpMoney((costByStage[stage] || 0) + (Number(receipt.costUsd) || 0)); }
     const research = run.type === 'research' ? {
       ...helpReviewFacts(run),
@@ -3113,7 +3120,7 @@ function helpLookup({ kind, target }, scope = {}) {
   // Loose words → exact titles: the best matches across everything with a name, and earlier conversations.
   if (kind === 'find') {
     const items = helpItems(studio, { prompts: Boolean(scope.promptAccess?.view), role: scope.role });
-    const found = helpFind(items, target, 8).map(({ item }) => ({ type: item.kind === 'folder' ? 'asset folder' : item.kind, title: item.title, where: item.where, ...(item.date ? { date: item.date } : {}) }));
+    const found = helpFind(items, target, 8).map(({ item }) => ({ type: item.kind === 'folder' ? 'asset folder' : item.kind, title: item.title, where: item.where, ...(item.date ? { date: item.date } : {}), ...(item.kind === 'run' ? { runId: item.runId, started: item.at } : {}) }));
     const conversations = scope.identityId ? helpSafe(() => askStore.searchConversations(scope.identityId, target, 3, { workspaceId: scope.workspaceId || '', exclude: scope.conversationId || '' }), []) : [];
     const rows = [...found, ...conversations.map((row) => ({ type: 'conversation', title: row.title, where: 'Ask AI', date: helpDay(row.updatedAt) }))].slice(0, 10);
     return { kind, target, found: rows.length > 0, title: target, matches: rows };
