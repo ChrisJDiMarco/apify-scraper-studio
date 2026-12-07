@@ -1,4 +1,5 @@
 const { normalizeTarget } = require('../shared/research-program');
+const { SOURCE_SELECTION } = require('../shared/program-setup');
 
 const PAGE_LIMIT = 10;
 const TIMEOUT_SECS = 75;
@@ -62,7 +63,14 @@ function collectionPlan(request) {
   const subject = [host, string(path, 64)].filter(Boolean).join(' ');
   const topic = request.focus.replace(/[^\p{L}\p{N} -]/gu, ' ').trim().split(/\s+/).slice(0, 12).join(' ');
   const queries = [`site:${host} ${path} about products`, `${subject} products industry reviews`];
-  if (request.mode === 'program') queries.push(`${subject} ${topic} (site:x.com OR site:twitter.com)`, `${subject} ${topic} site:linkedin.com`, `${topic || subject} site:reddit.com/r/`);
+  if (request.mode === 'program') {
+    const focus = topic || subject;
+    queries.push(
+      `${focus} (updates OR research OR testing) (site:x.com OR site:twitter.com)`,
+      `${focus} (practitioner OR researcher OR analyst) (site:linkedin.com/in/ OR site:linkedin.com/company/)`,
+      `${focus} (discussion OR experience) site:reddit.com/r/`,
+    );
+  }
   const links = [`https://${host}/**`, `https://www.${host}/**`, `http://${host}/**`, `http://www.${host}/**`];
   return [
     { name: 'Website crawl', actorId: 'apify/website-content-crawler', input: {
@@ -128,9 +136,10 @@ function websitePrompt(request, evidence = []) {
     request.mode === 'workspace'
       ? 'Suggest at most five products. Each ref must identify a distinct crawled first-party product page that supports the name, description, and capabilities. Exclude generic navigation, blog posts, and unverified capabilities.'
       : 'Draft a specific, concise program name and an actionable research focus (at most 500 characters) if the user gave no focus. Suggest at most five relevant targets per platform, selecting refs to supplied X accounts, LinkedIn profiles or company pages, and Reddit communities or threads. Explain why each is worth following. Omit any unrelated or unsupported target.',
+    request.mode === 'program' ? SOURCE_SELECTION : '',
     `REQUEST_DATA\n${JSON.stringify({ url: request.url, focus: request.focus })}`,
     `SOURCE_DATA\n${JSON.stringify(evidence)}`,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
 function sourceTarget(url, platform) {

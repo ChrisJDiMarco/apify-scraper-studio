@@ -97,9 +97,10 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
   </div>;
 }
 
-function ChannelImages({ api, data, viewer, onNotice }) {
+function ChannelImages({ api, data, viewer, onNotice, format, onDirty, onSaved }) {
   const confirm = useConfirm();
-  const [references, setReferences] = useState(list(data.references));
+  const scope = { channelId: data.channelId, ...(format ? { formatId: format.id } : {}) };
+  const [references, setReferences] = useState(list(format ? data.formatImageReferences?.[format.id] : data.references));
   const [pictures, setPictures] = useState({});
   const [drafts, setDrafts] = useState({});
   const [description, setDescription] = useState('');
@@ -108,23 +109,25 @@ function ChannelImages({ api, data, viewer, onNotice }) {
   const mayAdd = can(viewer, 'addChannelReference');
   const mayEdit = can(viewer, 'saveChannelReference');
   const mayRemove = can(viewer, 'removeChannelReference');
-  useChannelDraft(!viewer.preview && (Boolean(description.trim()) || references.some((row) => drafts[row.id] !== undefined && drafts[row.id] !== row.description)));
+  const dirty = !viewer.preview && (Boolean(description.trim()) || references.some((row) => drafts[row.id] !== undefined && drafts[row.id] !== row.description));
+  useChannelDraft(dirty);
+  useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
   useEffect(() => {
     let live = true;
     if (typeof api.readChannelReference !== 'function') return undefined;
-    for (const reference of references) if (!pictures[reference.id]) Promise.resolve().then(() => api.readChannelReference({ channelId: data.channelId, imageId: reference.id })).then((result) => { if (live && /^data:image\/(png|jpeg|webp);base64,/.test(result?.dataUrl || '')) setPictures((current) => ({ ...current, [reference.id]: result.dataUrl })); }, () => { if (live) setProblem('An example image couldn’t be loaded. Reopen this channel to try again.'); });
+    for (const reference of references) if (!pictures[reference.id]) Promise.resolve().then(() => api.readChannelReference({ ...scope, imageId: reference.id })).then((result) => { if (live && /^data:image\/(png|jpeg|webp);base64,/.test(result?.dataUrl || '')) setPictures((current) => ({ ...current, [reference.id]: result.dataUrl })); }, () => { if (live) setProblem('An example image couldn’t be loaded. Reopen this channel to try again.'); });
     return () => { live = false; };
   }, [references.map((row) => row.id).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   async function add(event) {
     event.preventDefault(); if (!description.trim() || viewer.preview || pending) return;
     setPending('add'); setProblem('');
     try {
-      const result = await api.addChannelReference({ channelId: data.channelId, description: description.trim() });
+      const result = await api.addChannelReference({ ...scope, description: description.trim() });
       if (result?.cancelled) return;
       if (!result?.reference?.id) throw new Error('The image example wasn’t saved. Try again.');
       setReferences((current) => [...current, result.reference]);
       if (result.dataUrl) setPictures((current) => ({ ...current, [result.reference.id]: result.dataUrl }));
-      setDescription(''); onNotice?.(`Saved an image example for ${data.channelName}. Future pictures use its image and description.`);
+      setDescription(''); onSaved?.(); onNotice?.(`Saved an image example for ${format?.name || data.channelName}.`);
     } catch (failure) { setProblem(failure?.message || 'That example couldn’t be saved. Try again.'); }
     finally { setPending(''); }
   }
@@ -132,19 +135,19 @@ function ChannelImages({ api, data, viewer, onNotice }) {
     const next = String(drafts[reference.id] ?? reference.description).trim();
     if (!next || viewer.preview || pending) return;
     setPending(reference.id); setProblem('');
-    try { const result = await api.saveChannelReference({ channelId: data.channelId, imageId: reference.id, description: next }); setReferences((current) => current.map((row) => row.id === reference.id ? result.reference : row)); setDrafts((current) => { const next = { ...current }; delete next[reference.id]; return next; }); onNotice?.('Saved the example’s description.'); }
+    try { const result = await api.saveChannelReference({ ...scope, imageId: reference.id, description: next }); setReferences((current) => current.map((row) => row.id === reference.id ? result.reference : row)); setDrafts((current) => { const next = { ...current }; delete next[reference.id]; return next; }); onSaved?.(); onNotice?.('Saved the example’s description.'); }
     catch (failure) { setProblem(failure?.message || 'That description couldn’t be saved.'); }
     finally { setPending(''); }
   }
   async function remove(reference) {
     if (viewer.preview || pending || !(await confirm({ title: `Remove “${reference.name}”?`, lines: ['Future pictures will stop using this example. Existing assets stay as they are.'], confirmLabel: 'Remove example', danger: true }))) return;
     setPending(reference.id); setProblem('');
-    try { await api.removeChannelReference({ channelId: data.channelId, imageId: reference.id }); setReferences((current) => current.filter((row) => row.id !== reference.id)); onNotice?.('Removed the image example.'); }
+    try { await api.removeChannelReference({ ...scope, imageId: reference.id }); setReferences((current) => current.filter((row) => row.id !== reference.id)); onSaved?.(); onNotice?.('Removed the image example.'); }
     catch (failure) { setProblem(failure?.message || 'That example couldn’t be removed.'); }
     finally { setPending(''); }
   }
   return <div className="channel-image-examples" data-spot="channel.image-examples">
-    <p className="studio-hint">Show the visual styles that work for {data.channelName}. Future pictures use these examples and their descriptions alongside the brand rules. PNG, JPEG or WebP, up to 10 MB each; up to four examples.</p>
+    <p className="studio-hint">{format ? 'Upload past work to guide images made with this format.' : `Show the visual styles that work for ${data.channelName}. Future pictures use these examples and their descriptions alongside the brand rules.`} PNG, JPEG or WebP, up to 10 MB each and four examples.</p>
     <div className="channel-example-list">{references.map((reference) => {
       const draft = drafts[reference.id] ?? reference.description;
       return <section className="cs-panel channel-example" key={reference.id} aria-label={reference.name}>
@@ -203,6 +206,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   const [examplesDirty, setExamplesDirty] = useState(false);
+  const [imageExamplesDirty, setImageExamplesDirty] = useState(false);
   const prompts = list(data.prompts);
   const savedTypes = list(data.assetTypes);
   const formats = data.formats || prompts.map(detail => ({ id: detail.prompt.id, kind: 'text', name: detail.prompt.name, promptId: detail.prompt.id }));
@@ -254,7 +258,7 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
     finally { setArchiving(false); }
   }
   const archived = savedTypes.filter(type => type.archived);
-  const leaveExamples = () => !examplesDirty || guard.confirmLeave();
+  const leaveExamples = () => (!examplesDirty && !imageExamplesDirty) || guard.confirmLeave();
   function inspect(type) {
     if (type.id === current?.id || !leaveExamples()) return;
     select(type.id);
@@ -286,12 +290,16 @@ function InstructionsTab({ api, data, viewer, channels = [], onOpenChannel, onNo
             {list(current.sections).length > 0 && <div className="channel-type-sections"><h4>Output sections</h4><ol>{current.sections.map((heading, index) => <li key={index}>{heading}</li>)}</ol></div>}
             <FormatExamples key={current.id} api={api} viewer={viewer} channelId={data.channelId} formatId={current.id} entry={data.formatExamples?.[current.id]} onDirty={setExamplesDirty} onSaved={onSaved} onNotice={onNotice} />
             {current.customType ? <div className="channel-type-sections">
-              {current.kind === 'image' && <p>{IMAGE_FORMAT_SIZES[current.size]} · Uses this channel’s image examples</p>}
+              {current.kind === 'image' && <p>{IMAGE_FORMAT_SIZES[current.size]}</p>}
               <h4>{current.kind === 'image' ? 'Visual guidance' : 'Writing instructions'}</h4>
               <p className="channel-type-instruction">{current.instruction}</p>
             </div> :
               detail ? <InstructionCard key={`${detail.prompt.id}:${detail.version}`} detail={detail} viewer={viewer} readOnly={readOnlyAll || !mayEditInstructions} owner={data.custom ? ownerOf(detail) : null} onOpenChannel={onOpenChannel} draftOf={(blockId) => drafts[detail.prompt.id]?.[blockId]} onDraft={(blockId, text) => setDrafts((current) => ({ ...current, [detail.prompt.id]: { ...(current[detail.prompt.id] || {}), [blockId]: text } }))} saving={saving} onRestore={(version) => restore(detail, version)} /> :
                 <div className="channel-type-sections"><h4>Generation guidance</h4><p>{current.kind === 'image' ? 'Image generation uses the studio’s visual prompts and this channel’s image examples.' : 'Short video uses the studio’s video prompts. Select it when making channel assets to include it in a set.'}</p>{can(viewer, 'listPrompts') && <a className="simple-link" href="#/studio/prompts">Open Prompt Library <ChevronRight size={13} aria-hidden="true" /></a>}</div>}
+            {current.kind === 'image' && <div className="channel-type-sections">
+              <h4>Image examples for this format</h4>
+              <ChannelImages key={current.id} api={api} data={data} viewer={viewer} format={current} onDirty={setImageExamplesDirty} onNotice={onNotice} onSaved={onSaved} />
+            </div>}
           </section>}
       </div>}
   </div>;
@@ -354,11 +362,20 @@ function FormatExamples({ api, viewer, channelId, formatId, entry, onDirty, onSa
 
 const FORMAT_STARTERS = {
   text: [
-    { name: 'Carousel brief', sections: 'Opening hook\nSlide outline\nCall to action', instruction: 'Build a short carousel from one well-supported idea. Give each slide a clear point and close with a practical call to action.' },
     ...CHANNEL_STARTERS.map(({ name, sections, instruction }) => ({ name, sections: sections.join('\n'), instruction })),
+    { name: 'Carousel brief', sections: 'Opening hook\nSlide outline\nCall to action', instruction: 'Build a short carousel from one well-supported idea. Give each slide a clear point and close with a practical call to action.' },
+    { name: 'LinkedIn post', sections: 'Opening hook\nWhat happened\nWhy it matters\nClosing question', instruction: 'Give the reader a specific reason to stop scrolling. Explain the development and what it changes for practitioners. Use short paragraphs and end with a question people can answer from experience.' },
+    { name: 'Instagram caption', sections: 'First line\nCaption\nCall to action', instruction: 'Use a short first line that complements the visual. Explain one takeaway in plain language and close with an action that makes sense on Instagram.' },
+    { name: 'Email announcement', sections: 'Subject line\nPreview text\nMessage\nCall to action', instruction: 'Tell subscribers what changed, who it affects, and what they can do next. Make the subject specific and use one primary call to action.' },
+    { name: 'Executive brief', sections: 'Key takeaway\nEvidence\nImplications\nNext step', instruction: 'Lead with the decision or takeaway. Cite the strongest evidence, distinguish known facts from open questions, and end with a next step.' },
   ],
   image: [
     { name: 'Blog hero image', size: '1536x1024', instruction: 'Illustrate the report’s main idea with one strong focal point and generous negative space. Keep it legible as a thumbnail. Avoid on-image text.' },
+    { name: 'Instagram feed post', size: '1024x1024', instruction: 'Make one clear visual point in a square composition. Keep the main subject readable on a phone and away from the edges. Leave room for a short headline if the channel calls for one.' },
+    { name: 'Instagram story concept', size: '1024x1536', instruction: 'Compose vertically around one subject. Keep important details centered so the image can be cropped for Stories. Leave room for text and stickers.' },
+    { name: 'LinkedIn graphic', size: '1536x1024', instruction: 'Turn one finding into a clear feed graphic. Use a simple hierarchy and label any data with its units and source. Use only figures supported by the brief.' },
+    { name: 'Carousel slide', size: '1024x1536', instruction: 'Make one point per slide. Use a consistent grid with space for a headline and a clear visual that can be understood on its own.' },
+    { name: 'Newsletter banner', size: '1536x1024', instruction: 'Use a simple horizontal composition with one recognizable subject. Keep important details in the middle for cropping and rely on the email for text.' },
   ],
 };
 const DEFAULT_IMAGE_SIZE = '1536x1024';
@@ -391,6 +408,7 @@ function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
   function draftInstruction() {
     if (!name.trim() || instruction.trim()) return;
     const format = `“${name.trim()}”`;
+    if (!isImage && !sections.trim()) setSections('Opening\nKey points\nNext step');
     setInstruction(isImage
       ? `Create a ${format} image for this channel. Use the source’s main idea as the subject, with one clear focal point and enough space around it to read at a glance. Follow the channel’s visual and brand guidance.`
       : `Write a ${format} draft for this channel’s audience. Open with a specific point from the source, explain why it matters, and finish with a useful next step. Follow the output sections and use the channel’s voice.`);
@@ -421,7 +439,7 @@ function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
         <option value="" disabled>Choose a starter (optional)</option>{FORMAT_STARTERS[kind].map(row => <option key={row.name}>{row.name}</option>)}
       </select></label>}
       <label className="studio-field"><span>Format name</span><input required maxLength={80} disabled={pending} value={name}
-        placeholder={isImage ? 'e.g. Blog hero image' : 'e.g. Carousel brief'} onChange={event => setName(event.target.value)} /></label>
+        placeholder={isImage ? 'e.g. Instagram feed post' : 'e.g. Carousel brief'} onChange={event => setName(event.target.value)} /></label>
       {isImage ? <label className="studio-field"><span>Image shape</span><select value={size} disabled={pending} onChange={event => setSize(event.target.value)}>
         {Object.entries(IMAGE_FORMAT_SIZES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label> : <label className="studio-field"><span>Output sections</span><textarea required rows={4} disabled={pending} value={sections}
@@ -429,7 +447,7 @@ function AssetTypeForm({ api, channelId, assetType, onCancel, onSaved }) {
       {!assetType.id && !instruction.trim() && <div><button type="button" className="simple-quiet" disabled={pending || !name.trim()} onClick={draftInstruction}><Pencil size={14} aria-hidden="true" />Draft guidance</button></div>}
       <label className="studio-field"><span>{isImage ? 'Visual guidance' : 'Writing instructions'}</span><textarea ref={instructionInput} required rows={5} maxLength={8000} disabled={pending} value={instruction}
         placeholder={isImage ? 'Describe the image’s purpose, subject and composition.' : 'Describe what to write, the audience and any length or style requirements.'}
-        onChange={event => setInstruction(event.target.value)} /><small>{isImage ? 'Used alongside brand guidance and image examples saved on this channel.' : 'Used alongside brand and channel knowledge when a draft is generated.'}</small></label>
+        onChange={event => setInstruction(event.target.value)} /><small>{isImage ? 'After saving, upload past examples in the format’s details.' : 'Used alongside brand and channel knowledge when a draft is generated.'}</small></label>
     </>}
     {problem && <p className="studio-error" role="alert">{problem}</p>}
     <div className="channel-actions"><button type="button" className="studio-quiet" disabled={pending} onClick={onCancel}>Cancel</button>

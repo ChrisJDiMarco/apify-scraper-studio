@@ -108,6 +108,8 @@ describe('a channel’s settings', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Format name' }), { target: { value: 'Interview summary' } });
     fireEvent.click(screen.getByRole('button', { name: 'Draft guidance' }));
     expect(screen.getByRole('textbox', { name: /Writing instructions/ }).value).toContain('“Interview summary”');
+    expect(screen.getByRole('textbox', { name: /Output sections/ })).toHaveValue('Opening\nKey points\nNext step');
+    expect(within(screen.getByRole('combobox', { name: 'Starter' })).getByRole('option', { name: 'LinkedIn post' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Carousel brief' } });
     expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Carousel brief');
     fireEvent.change(screen.getByRole('textbox', { name: /Output sections/ }), { target: { value: 'Hook\nSlides' } });
@@ -117,13 +119,16 @@ describe('a channel’s settings', () => {
     expect(await screen.findByRole('region', { name: 'Carousel brief' })).toHaveTextContent('Open with the strongest evidence.');
     fireEvent.click(screen.getByRole('button', { name: 'Add format' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Blog hero image' } });
-    expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Blog hero image');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Instagram feed post' } });
+    expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Instagram feed post');
+    expect(screen.getByRole('combobox', { name: 'Image shape' })).toHaveValue('1024x1024');
     expect(screen.queryByRole('textbox', { name: 'Output sections' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Image shape' }), { target: { value: '1024x1536' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save format' }));
-    await waitFor(() => expect(calls.saveChannelAssetType).toHaveBeenLastCalledWith(expect.objectContaining({ channelId: 'social', name: 'Blog hero image', kind: 'image', size: '1024x1536' })));
-    expect(await screen.findByRole('region', { name: 'Blog hero image' })).toHaveTextContent('Portrait');
+    await waitFor(() => expect(calls.saveChannelAssetType).toHaveBeenLastCalledWith(expect.objectContaining({ channelId: 'social', name: 'Instagram feed post', kind: 'image', size: '1024x1536' })));
+    const format = await screen.findByRole('region', { name: 'Instagram feed post' });
+    expect(format).toHaveTextContent('Portrait');
+    expect(within(format).getByRole('button', { name: 'Choose image and save example' })).toBeInTheDocument();
   });
   it('lets a channel owner save examples on one format without changing the other formats', async () => {
     const formatExamples = {};

@@ -2404,7 +2404,7 @@ handle('studio:addChannelReference', async (_, payload = {}) => {
   if (result.canceled || !result.filePaths.length) return { cancelled: true };
   const filePath = result.filePaths[0];
   if (fs.statSync(filePath).size > require('../shared/brand-images').MAX_BRAND_IMAGE_BYTES) throw new Error('Choose a picture under 10 MB.');
-  return contentWorkspace.addChannelReference({ channelId: payload.channelId, description: payload.description, name: path.basename(filePath), data: fs.readFileSync(filePath) });
+  return contentWorkspace.addChannelReference({ channelId: payload.channelId, formatId: payload.formatId, description: payload.description, name: path.basename(filePath), data: fs.readFileSync(filePath) });
 });
 
 // A reference picture for one set of channel assets, picked in the Make channel assets dialog (an upload in the browser studio).
@@ -2572,15 +2572,14 @@ const helpSafe = (read, fallback = null) => { try { return read() ?? fallback; }
 const programSetup = require('../shared/program-setup');
 const websiteSetup = require('./website-setup');
 const websiteSetupsInFlight = new Set();
-function programSetupPrompt(payload) {
-  const request = programSetup.setupRequest(payload);
+function programSetupPrompt(request) {
   const editionId = contentWorkspace.activeWorkspace()?.editionId || 'general';
   const blocks = helpSafe(() => contentWorkspace.promptEffective('assistant.program-setup').blocks);
   return programSetup.setupPrompt(request, { editionId, blocks });
 }
 function estimateProgramSetup(payload = {}) {
   const website = payload.websiteMode ? websiteSetup.websiteRequest(payload) : null;
-  const prompt = website ? websiteSetup.websitePrompt(website) : programSetupPrompt(payload);
+  const prompt = website ? websiteSetup.websitePrompt(website) : programSetupPrompt(programSetup.setupRequest(payload));
   const task = aiRouting.resolve('assistant.program-setup');
   const estimate = require('./ask-estimate').askEstimate({ route: task.route, price: task.price || null, fallback: task.model ? modelPrice(task.model) : null, prefixChars: 0, bodyChars: prompt.length + (website ? websiteSetup.EVIDENCE_CHAR_LIMIT : 0), outputTokens: 4000 });
   const problem = website && !getKey('APIFY_API_TOKEN') ? keyNeeded('APIFY_API_TOKEN', 'Connect Apify in Settings to research a website.') : task.problem || '';
@@ -2622,11 +2621,12 @@ async function suggestVoiceTracking({ name, query, brand, competitors, sample })
 }
 async function suggestProgramSetup(payload = {}) {
   if (payload.websiteMode) return suggestWebsiteSetup(payload);
-  const prompt = programSetupPrompt(payload);
+  const request = programSetup.setupRequest(payload);
+  const prompt = programSetupPrompt(request);
   const jobId = `setup-${randomUUID()}`; const dir = dataPath('help', 'calls', jobId); fs.mkdirSync(dir, { recursive: true });
   try {
     const result = await generateStructuredOutput({ taskId: 'assistant.program-setup', schema: programSetup.SETUP_SCHEMA, prompt, workspaceDir: dir, outputPath: path.join(dir, 'answer.json'), jobId, maxBudgetUsd: 2, timeoutMs: 180000 });
-    return { ...programSetup.cleanSetup(result.output), costUsd: Number.isFinite(result.receipt?.costUsd) ? result.receipt.costUsd : null };
+    return { ...programSetup.cleanSetup(result.output, request.existingSources), costUsd: Number.isFinite(result.receipt?.costUsd) ? result.receipt.costUsd : null };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 async function suggestWebsiteSetup(payload) {

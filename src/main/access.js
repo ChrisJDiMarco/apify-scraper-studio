@@ -215,11 +215,12 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
   function reportScope(fields) {
     return (payload, viewer) => ({ ...channelFile(payload, viewer), ...Object.fromEntries(fields.filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) });
   }
+  const channelImageScope = (payload, viewer) => ({ channelId: viewer.channelId, ...(payload.formatId ? { formatId: text(payload.formatId) } : {}) });
   const SCOPES = {
-    addChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, description: text(payload.description) }) },
-    saveChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, imageId: text(payload.imageId), description: text(payload.description) }) },
-    readChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, imageId: text(payload.imageId) }) },
-    removeChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, imageId: text(payload.imageId) }) },
+    addChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), description: text(payload.description) }) },
+    saveChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId), description: text(payload.description) }) },
+    readChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId) }) },
+    removeChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId) }) },
     planAssetKit: { channel: channelKit(false) },
     createAssetKit: { channel: channelKit(true) },
     // A picture for the set they are about to make, in the workspace they are in; nothing of the request is kept.

@@ -134,7 +134,7 @@ describe('guided setup of a research program', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find more sources' }));
     expect(await screen.findByRole('checkbox', { name: /r\/generativeAI/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /acmeai/i })).not.toBeChecked();
-    expect(api.suggestProgramSetup).toHaveBeenLastCalledWith(expect.objectContaining({ wantBrand: false, wantSources: true }));
+    expect(api.suggestProgramSetup).toHaveBeenLastCalledWith(expect.objectContaining({ wantBrand: false, wantSources: true, existingSources: { x: ['acmeai'] } }));
     next();
     expect(screen.getByRole('textbox', { name: 'Who it serves' })).toHaveValue('Illustrators');
     type('Voice', 'Plain and direct');

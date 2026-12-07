@@ -15,7 +15,8 @@ const missing = () => Object.assign(new Error('That image example is not in this
 function createChannelReferences({ root, clock = () => new Date() } = {}) {
   if (!root) throw new Error('Channel image storage is required.');
   const stamp = () => new Date(clock()).toISOString();
-  const dirOf = ({ workspaceId, channelId }) => path.join(root, cleanId(workspaceId, 'workspace'), cleanId(channelId, 'channel'));
+  const dirOf = ({ workspaceId, channelId, formatId }) => path.join(root, cleanId(workspaceId, 'workspace'), cleanId(channelId, 'channel'),
+    ...(formatId ? ['formats', cleanId(formatId, 'format')] : []));
   const indexOf = (scope) => path.join(dirOf(scope), 'index.json');
   function list(scope) {
     const index = indexOf(scope);
@@ -45,7 +46,7 @@ function createChannelReferences({ root, clock = () => new Date() } = {}) {
     if (!(input.data instanceof Uint8Array)) throw new Error('Choose a PNG, JPEG or WebP picture.');
     if (input.data.byteLength > MAX_BRAND_IMAGE_BYTES) throw new Error('Choose a picture under 10 MB.');
     const info = checkBrandImage(input.data); const rows = list(input);
-    if (rows.length >= MAX_CHANNEL_REFERENCES) throw new Error('Keep up to four image examples per channel. Remove one before adding another.');
+    if (rows.length >= MAX_CHANNEL_REFERENCES) throw new Error('Keep up to four image examples here. Remove one before adding another.');
     const at = stamp();
     const reference = { id: `channel-image-${randomUUID()}`, name: path.basename(String(input.name || '')).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || `Example.${info.extension}`, description, ...info, bytes: input.data.byteLength, sha256: sha256(input.data), createdAt: at, updatedAt: at, byName: String(input.by?.name || '').slice(0, 120) };
     fs.mkdirSync(dirOf(input), { recursive: true, mode: 0o700 });
