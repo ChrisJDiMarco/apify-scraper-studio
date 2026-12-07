@@ -73,7 +73,11 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
   async function suggest() {
     setProblem('');
     if (!about.company.trim() || !about.vertical.trim()) { setStep(0); setProblem('Add the company and its vertical first.'); return; }
-    const request = { company: about.company, website: about.website, vertical: about.vertical, focus: about.focus, wantBrand: brandMode === 'own' || (firstRun && workspaceBrandEmpty), wantSources: true };
+    const request = { company: about.company, website: about.website, vertical: about.vertical, focus: about.focus, wantBrand: !websiteDraft && (brandMode === 'own' || (firstRun && workspaceBrandEmpty)), wantSources: true };
+    const existingSources = Object.fromEntries(PLATFORMS.map(([platform]) => [platform, [
+      ...lines(own[platform]), ...(websiteDraft ? list(suggested?.sources?.[platform]).map(row => row.target) : []),
+    ]]).filter(([, targets]) => targets.length));
+    if (Object.keys(existingSources).length) request.existingSources = existingSources;
     let estimate = null; try { estimate = await api.estimateProgramSetup(request); } catch (failure) { setProblem(failure?.message || 'The estimate couldn’t be made.'); return; }
     if (estimate?.problem) { setProblem(estimate.problem); return; }
     const ok = await confirm({ title: 'Ask AI for suggestions?', lines: [estimate?.metered === false ? `Runs on ${estimate.routeLabel}, which doesn’t report what it spends.` : `About ${money(estimate?.estimateUsd) || 'a few cents'} on ${estimate?.modelLabel || 'the studio’s model'} (${estimate?.routeLabel || 'Settings › Model routing'}).`, request.wantBrand ? 'Review the suggested sources and brand before you save the program.' : 'Review the suggested sources before you save the program.'], confirmLabel: 'Suggest' });
@@ -81,8 +85,11 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
     setWorking('suggest');
     try {
       const result = await api.suggestProgramSetup(request);
-      setSuggested(result);
-      setPicked(new Set(PLATFORMS.flatMap(([platform]) => list(result?.sources?.[platform]).map((row) => `${platform}:${row.target}`))));
+      if (websiteDraft) addSuggestedSources(result);
+      else {
+        setSuggested(result);
+        setPicked(new Set(PLATFORMS.flatMap(([platform]) => list(result?.sources?.[platform]).map((row) => `${platform}:${row.target}`))));
+      }
       if (request.wantBrand && result?.brand) setBrand((current) => ({ ...current, name: current.name || about.company, ...Object.fromEntries(Object.entries(result.brand).filter(([, text]) => text)) }));
     } catch (failure) { setProblem(failure?.message || 'Ask AI couldn’t make suggestions. Add sources yourself, or try again.'); }
     finally { setWorking(''); }
@@ -153,9 +160,9 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
         </fieldset>
       </>}
       {STEPS[step][0] === 'sources' && <>
-        {websiteDraft && <p className="studio-hint">Review the sources from website research. You can choose which to follow or add your own below.</p>}
-        {!websiteDraft && typeof api.estimateProgramSetup === 'function' && typeof api.suggestProgramSetup === 'function' && <div className="program-setup-suggest"><div><strong>Find sources and influencers</strong><p>Get suggestions for X accounts, LinkedIn people and pages, and subreddits for {about.company || 'this company'}.</p></div>
-          <button type="button" className="simple-primary" {...writeProps(viewer, Boolean(working))} onClick={suggest}>{working === 'suggest' ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}{suggested ? 'Suggest again' : 'Suggest sources'}</button></div>}
+        {websiteDraft && <p className="studio-hint">Review the sources from website research. You can look for more or add your own below.</p>}
+        {typeof api.estimateProgramSetup === 'function' && typeof api.suggestProgramSetup === 'function' && <div className="program-setup-suggest"><div><strong>Find sources to follow</strong><p>Add recommended X accounts, LinkedIn people and pages, and subreddits to this draft. Review why each fits your research before saving.</p></div>
+          <button type="button" className="simple-primary" {...writeProps(viewer, Boolean(working))} onClick={suggest}>{working === 'suggest' ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}{websiteDraft ? 'Find more sources' : suggested ? 'Suggest again' : 'Suggest sources'}</button></div>}
         <ProgramOverlap draft={currentProgram} programs={programs} compareFocus={false} />
         {suggested?.notes && <p className="studio-hint">{suggested.notes}</p>}
         {suggested?.dropped > 0 && <p className="studio-hint">{suggested.dropped} suggestion{suggested.dropped === 1 ? ' wasn’t' : 's weren’t'} a valid account, page or subreddit, so {suggested.dropped === 1 ? 'it was' : 'they were'} left out.</p>}

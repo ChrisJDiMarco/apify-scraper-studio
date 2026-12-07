@@ -22,6 +22,51 @@ const api = () => ({
 const show = (ui) => render(<ViewerContext.Provider value={{ id: 'm-alex', role: 'channel', base: 'channel', preview: false, allowed: null }}>{ui}</ViewerContext.Provider>);
 
 describe('a channel’s settings', () => {
+  it('adds a trend in one click or drop and gives an owner an editable custom section', async () => {
+    const trends = [{ id: 'new', title: 'AI citation tracking', summary: 'Recent summary' }, { id: 'old', title: 'Earlier reporting', summary: 'Historical summary' }];
+    const calls = { ...api(), creatorPage: vi.fn(async ({ action, query, draft, trendId }) => {
+      if (action === 'trends') return { trends: trends.filter(({ title }) => title.toLowerCase().includes(query.toLowerCase())), hasMore: false };
+      if (action === 'brief') return { brief: {
+        ...trends.find(({ id }) => id === trendId),
+        body: trendId === 'new' ? 'Report details for readers' : 'Historical report details',
+        context: 'What creators should understand',
+        links: [{ label: 'Original post on X', url: 'https://x.com/example/status/2' }],
+      } };
+      return { rev: action === 'save' ? 1 : 0, published: null, draft: draft || {
+        title: 'Blog briefing', intro: '', access: 'anyone', sections: [{ kind: 'brief', title: 'Briefs' }], items: [],
+      } };
+    }) };
+    render(<ViewerContext.Provider value={{ role: 'channel', base: 'channel', creatorPageChannel: 'blog' }}>
+      <ChannelSettings api={calls} channelId="blog" />
+    </ViewerContext.Provider>);
+    fireEvent.click(screen.getByRole('tab', { name: 'Published page' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI citation tracking to draft' }));
+    const briefs = screen.getByRole('region', { name: 'Briefs' });
+    expect(await within(briefs).findByRole('textbox', { name: 'Summary' })).toHaveValue('Report details for readers');
+    expect(within(briefs).getByRole('textbox', { name: 'Why it matters' })).toHaveValue('What creators should understand');
+    expect(within(briefs).getByRole('textbox', { name: 'URL' })).toHaveValue('https://x.com/example/status/2');
+    expect(screen.getByRole('button', { name: 'AI citation tracking, added to draft' })).toBeDisabled();
+    expect(calls.creatorPage.mock.calls.some(([input]) => input.action === 'publish')).toBe(false);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search trends' }), { target: { value: 'Earlier' } });
+    const earlier = await screen.findByRole('button', { name: 'Add Earlier reporting to draft' });
+    const data = new Map();
+    const dataTransfer = { setData: (type, value) => data.set(type, value), getData: (type) => data.get(type) };
+    fireEvent.dragStart(earlier, { dataTransfer });
+    fireEvent.drop(briefs, { dataTransfer });
+    await waitFor(() => expect(within(briefs).getByRole('textbox', { name: 'Summary' })).toHaveValue('Historical report details'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add section' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Custom section title' }), { target: { value: 'Creator checklist' } });
+    const section = screen.getByRole('region', { name: 'Creator checklist' });
+    fireEvent.click(within(section).getByRole('button', { name: 'Add content' }));
+    fireEvent.change(within(section).getByRole('textbox', { name: 'Text' }), { target: { value: 'Check credits before posting.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(calls.creatorPage).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'save', channelId: 'blog', draft: expect.objectContaining({
+        sections: expect.arrayContaining([expect.objectContaining({ title: 'Creator checklist', kind: 'custom' })]),
+        items: expect.arrayContaining([expect.objectContaining({ title: '', body: 'Check credits before posting.', kind: 'note' })]),
+      }),
+    })));
+  });
   it('offers generic starters on Add channel and opens the format editor after saving', async () => {
     const calls = { ...api(), saveCustomChannel: vi.fn(async () => ({ channel: { id: 'c-podcast', name: 'Podcast', formats: [] } })), saveChannelAssetType: vi.fn() };
     render(<ChannelSettings api={calls} formats={[{ id: 'backlinko', label: 'Backlinko video script', channel: 'Backlinko' }]} />);
@@ -71,6 +116,8 @@ describe('a channel’s settings', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Format name' }), { target: { value: 'Interview summary' } });
     fireEvent.click(screen.getByRole('button', { name: 'Draft guidance' }));
     expect(screen.getByRole('textbox', { name: /Writing instructions/ }).value).toContain('“Interview summary”');
+    expect(screen.getByRole('textbox', { name: /Output sections/ })).toHaveValue('Opening\nKey points\nNext step');
+    expect(within(screen.getByRole('combobox', { name: 'Starter' })).getByRole('option', { name: 'LinkedIn post' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Carousel brief' } });
     expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Carousel brief');
     fireEvent.change(screen.getByRole('textbox', { name: /Output sections/ }), { target: { value: 'Hook\nSlides' } });
@@ -80,13 +127,16 @@ describe('a channel’s settings', () => {
     expect(await screen.findByRole('region', { name: 'Carousel brief' })).toHaveTextContent('Open with the strongest evidence.');
     fireEvent.click(screen.getByRole('button', { name: 'Add format' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Blog hero image' } });
-    expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Blog hero image');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Starter' }), { target: { value: 'Instagram feed post' } });
+    expect(screen.getByRole('textbox', { name: 'Format name' })).toHaveValue('Instagram feed post');
+    expect(screen.getByRole('combobox', { name: 'Image shape' })).toHaveValue('1024x1024');
     expect(screen.queryByRole('textbox', { name: 'Output sections' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Image shape' }), { target: { value: '1024x1536' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save format' }));
-    await waitFor(() => expect(calls.saveChannelAssetType).toHaveBeenLastCalledWith(expect.objectContaining({ channelId: 'social', name: 'Blog hero image', kind: 'image', size: '1024x1536' })));
-    expect(await screen.findByRole('region', { name: 'Blog hero image' })).toHaveTextContent('Portrait');
+    await waitFor(() => expect(calls.saveChannelAssetType).toHaveBeenLastCalledWith(expect.objectContaining({ channelId: 'social', name: 'Instagram feed post', kind: 'image', size: '1024x1536' })));
+    const format = await screen.findByRole('region', { name: 'Instagram feed post' });
+    expect(format).toHaveTextContent('Portrait');
+    expect(within(format).getByRole('button', { name: 'Choose image and save example' })).toBeInTheDocument();
   });
   it('lets a channel owner save examples on one format without changing the other formats', async () => {
     const formatExamples = {};

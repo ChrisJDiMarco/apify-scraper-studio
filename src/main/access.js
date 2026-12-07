@@ -45,7 +45,7 @@ const UPLOAD_METHODS = Object.freeze(['importStudioSource', 'importWorkbook', 'p
 const osName = () => { try { return os.userInfo().username || 'You'; } catch (_) { return 'You'; } };
 
 // notes: report-notes.js (optional), for each person's mentions and replies in their projected state.
-function createAccess({ teamStore, roles: policy = roles, workspace, web = false, localName = '', currentCall = () => null, notes = null, workflowState = null, creatorPilot = '' } = {}) {
+function createAccess({ teamStore, roles: policy = roles, workspace, web = false, localName = '', currentCall = () => null, notes = null, workflowState = null, creatorPages = null } = {}) {
   if (!teamStore || !workspace) throw new Error('The access gate needs the team store and the content workspace.');
   const IDENTITY = new Set(policy.IDENTITY_METHODS); const READS = new Set(policy.READ_METHODS);
   // The Mac app has one person, always an admin; View as lives in this process's memory and ends when the app quits.
@@ -81,7 +81,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
         viewer.workspaces = available;
         if (superAdmin && !viewer.preview) viewer.roleLabel = 'Super Admin';
         if (!superAdmin) viewer.allowed = viewer.allowed.filter((method) => !['saveWorkspaceMembership', 'createSignInLink', 'revokeSignInLink'].includes(method));
-        if (creatorPilot) viewer.creatorPageChannel = require('./creator-pages').pilotChannel(creatorPilot, key, viewer);
+        if (creatorPages) Object.assign(viewer, creatorPages.viewerFields(viewer));
         return viewer;
       });
     }
@@ -131,8 +131,9 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
       if (method === 'saveContentWorkspace' && record(payload).id && record(payload).id !== viewer.workspaceId) throw policy.refusal('outOfScope');
     }
     // A preview is read-only. Checked first so an admin previewing is told why, not "Only an admin can do that."
-    if (viewer.preview && !identityMethod && !READS.has(method)) throw deny(policy.refusal('preview', { who: policy.previewWho(viewer) }), viewer, method);
-    if (typeof method !== 'string' || !method || !mayCall(viewer, method, base)) {
+    const briefingRead = viewer.preview && method === 'creatorPage' && record(payload).action === 'read' && viewer.roleAllowed?.includes(method);
+    if (viewer.preview && !identityMethod && !READS.has(method) && !briefingRead) throw deny(policy.refusal('preview', { who: policy.previewWho(viewer) }), viewer, method);
+    if (typeof method !== 'string' || !method || (!briefingRead && !mayCall(viewer, method, base))) {
       if (base == null) throw deny(fail(viewer.disabled ? `${policy.COPY.paused} Ask ${viewer.askAdmin || 'an admin'} if you need it back.` : 'You’re not in this studio yet. Ask a studio admin to add you.', 403, 'forbidden'), viewer, method);
       let admins = []; try { admins = teamStore.admins(); } catch (_) { /* the copy falls back to "an admin" */ }
       throw deny(policy.refusalFor(method, { base }, { admins }), viewer, method);
@@ -214,11 +215,12 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
   function reportScope(fields) {
     return (payload, viewer) => ({ ...channelFile(payload, viewer), ...Object.fromEntries(fields.filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) });
   }
+  const channelImageScope = (payload, viewer) => ({ channelId: viewer.channelId, ...(payload.formatId ? { formatId: text(payload.formatId) } : {}) });
   const SCOPES = {
-    addChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, description: text(payload.description) }) },
-    saveChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, imageId: text(payload.imageId), description: text(payload.description) }) },
-    readChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, imageId: text(payload.imageId) }) },
-    removeChannelReference: { channel: (payload, viewer) => ({ channelId: viewer.channelId, imageId: text(payload.imageId) }) },
+    addChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), description: text(payload.description) }) },
+    saveChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId), description: text(payload.description) }) },
+    readChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId) }) },
+    removeChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId) }) },
     planAssetKit: { channel: channelKit(false) },
     createAssetKit: { channel: channelKit(true) },
     // A picture for the set they are about to make, in the workspace they are in; nothing of the request is kept.
@@ -246,7 +248,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     // Channel settings (Studio › My channel): a channel owner's own channel only, whatever the payload names.
     creatorPage: { channel: (payload, viewer) => {
       if (payload.channelId !== viewer.channelId) throw policy.refusal('outOfScope');
-      return Object.fromEntries(['channelId', 'action', 'rev', 'draft', 'password', 'name', 'data', 'trendId'].map((field) => [field, payload[field]]));
+      return Object.fromEntries(['channelId', 'action', 'rev', 'draft', 'password', 'name', 'data', 'trendId', 'query', 'offset'].map((field) => [field, payload[field]]));
     } },
     readChannelSettings: { channel: (payload, viewer) => ({ channelId: viewer.channelId }) },
     saveChannelFormatExamples: { channel: (payload, viewer) => {

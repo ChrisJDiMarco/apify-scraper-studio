@@ -208,6 +208,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     if (!folder) throw Object.assign(new Error('Choose one of this workspace’s channels.'), { status: 400 });
     return folder;
   }
+  function imageReferenceScope(w, channelId, formatId) {
+    const folder = channelOf(w, String(channelId || ''));
+    if (formatId && (!folder.deliverableIds.includes(formatId) || content.CONTENT_DELIVERABLES.find(row => row.id === formatId)?.kind !== 'image')) {
+      throw refusal('outOfScope', {}, 404);
+    }
+    return { workspaceId: w.id, channelId: folder.id, formatId };
+  }
   // The Prompt Library prompts that write a channel's assets (assets.<deliverable>), in the channel's own order.
   const channelPromptIds = (folder) => [...new Set(folder.deliverableIds.map((deliverableId) => `assets.${customChannels.baseDeliverableId(deliverableId)}`))].filter((promptId) => PROMPT_REGISTRY.prompts.some((row) => row.id === promptId));
   // A custom channel writes with the built-in formats' prompts, which belong to those channels: it shows them, read only.
@@ -853,7 +860,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const family = brandImages().familyForDeliverable(deliverableId);
     const brand = family ? (w.brandImages || []).filter(image => image.family === family.id) : [];
     const channelId = kit().kitFolderFor(deliverableId, w.editionId)?.id;
-    const examples = channelId ? channelImages().list({ workspaceId: w.id, channelId }).length : 0;
+    const examples = channelId ? channelImages().list({ workspaceId: w.id, channelId }).length
+      + channelImages().list({ workspaceId: w.id, channelId, formatId: deliverableId }).length : 0;
     const summary = brandImages().referenceSummary(brand);
     return { ...summary, style: summary.style + examples };
   }
@@ -870,8 +878,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const family = brandImages().familyForDeliverable(deliverable.id);
       const brand = family ? brandImages().orderedReferences((w.brandImages || []).filter(image => image.family === family.id)) : [];
       const channelId = kit().kitFolderFor(deliverable.id, w.editionId)?.id;
-      const examples = channelId ? channelImages().generation({ workspaceId: w.id, channelId }).references : [];
-      const chosen = [...extras.filter(extra => !brand.some(image => image.sha256 === extra.sha256)), ...brand, ...examples];
+      const scope = { workspaceId: w.id, channelId };
+      const formatExamples = channelId ? channelImages().generation({ ...scope, formatId: deliverable.id }).references : [];
+      const examples = channelId ? channelImages().generation(scope).references : [];
+      const chosen = [...extras.filter(extra => !brand.some(image => image.sha256 === extra.sha256)), ...brand, ...formatExamples, ...examples];
       if (!chosen.length) continue;
       sets[deliverable.id] = chosen.map((image, index) => {
         const source = image.source || brandImageFile(w.id, image); const name = `reference-${safeId(deliverable.id)}-${index + 1}.${image.extension}`; const target = file(run.id, name);
@@ -2385,7 +2395,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       });
       const assetTypes = (w.channelAssetTypes || []).filter(type => type.channelId === folder.id);
       const formatExamples = copy(w.channelFormatExamples?.[folder.id] || {});
-      return { channelId: folder.id, channelName: folder.name, custom: sharedInstructions(folder), fields: CHANNEL_FIELDS, knowledge: Object.fromEntries(CHANNEL_FIELDS.map((field) => [field.id, saved[field.id] || ''])), updatedAt: saved.updatedAt || '', updatedBy: saved.updatedBy || null, prompts, formats, assetTypes: copy(assetTypes), formatExamples, references: channelImages().list({ workspaceId: w.id, channelId: folder.id }) };
+      const scope = { workspaceId: w.id, channelId: folder.id };
+      const formatImageReferences = Object.fromEntries([...formats, ...assetTypes].filter(type => type.kind === 'image' && !type.archived)
+        .map(type => [type.id, channelImages().list({ ...scope, formatId: type.id })]));
+      return { channelId: folder.id, channelName: folder.name, custom: sharedInstructions(folder), fields: CHANNEL_FIELDS, knowledge: Object.fromEntries(CHANNEL_FIELDS.map((field) => [field.id, saved[field.id] || ''])), updatedAt: saved.updatedAt || '', updatedBy: saved.updatedBy || null, prompts, formats, assetTypes: copy(assetTypes), formatExamples, formatImageReferences, references: channelImages().list(scope) };
     },
     saveChannelFormatExamples({ channelId, formatId, revision, examples } = {}) {
       const w = workspace();
@@ -2459,21 +2472,17 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       w.updatedAt = stamp(); registerCustomChannels(); save();
       return { assetType: copy(type) };
     },
-    addChannelReference({ channelId, description, name, data } = {}) {
-      const w = workspace(); const folder = channelOf(w, String(channelId || ''));
-      return channelImages().add({ workspaceId: w.id, channelId: folder.id, description, name, data, by: who() });
+    addChannelReference({ channelId, formatId, description, name, data } = {}) {
+      return channelImages().add({ ...imageReferenceScope(workspace(), channelId, formatId), description, name, data, by: who() });
     },
-    saveChannelReference({ channelId, imageId, description } = {}) {
-      const w = workspace(); const folder = channelOf(w, String(channelId || ''));
-      return channelImages().update({ workspaceId: w.id, channelId: folder.id, imageId, description });
+    saveChannelReference({ channelId, formatId, imageId, description } = {}) {
+      return channelImages().update({ ...imageReferenceScope(workspace(), channelId, formatId), imageId, description });
     },
-    readChannelReference({ channelId, imageId } = {}) {
-      const w = workspace(); const folder = channelOf(w, String(channelId || ''));
-      return channelImages().read({ workspaceId: w.id, channelId: folder.id, imageId });
+    readChannelReference({ channelId, formatId, imageId } = {}) {
+      return channelImages().read({ ...imageReferenceScope(workspace(), channelId, formatId), imageId });
     },
-    removeChannelReference({ channelId, imageId } = {}) {
-      const w = workspace(); const folder = channelOf(w, String(channelId || ''));
-      return channelImages().remove({ workspaceId: w.id, channelId: folder.id, imageId });
+    removeChannelReference({ channelId, formatId, imageId } = {}) {
+      return channelImages().remove({ ...imageReferenceScope(workspace(), channelId, formatId), imageId });
     },
     channelImageReferenceSet({ channelId } = {}) {
       const w = workspace(); const folder = channelOf(w, String(channelId || ''));

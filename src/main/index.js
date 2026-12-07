@@ -2022,10 +2022,15 @@ workspaceService = contentWorkspace;
 // Who is calling and what they may do (src/main/access.js, policy in src/shared/roles.json). On the Mac the one person is
 // an admin, and View as lives in this process; on the web each browser request carries its identity and session.
 const creatorReview = WEB_RUNTIME && process.env.STUDIO_CREATOR_REVIEW === '1';
-const creatorPilot = creatorReview ? String(process.env.STUDIO_CREATOR_PILOT || '').trim() : '';
-const creatorPages = creatorPilot && require('./creator-pages').createCreatorPages({ root: dataPath('content-studio', 'creator-pages'), pilot: creatorPilot, review: creatorReview });
+const creatorPilot = WEB_RUNTIME ? String(process.env.STUDIO_CREATOR_PILOT || '').trim() : '';
+const creatorWorkspace = WEB_RUNTIME ? String(process.env.STUDIO_CREATOR_WORKSPACE || '').trim() : '';
+const creatorPages = (creatorWorkspace || creatorPilot) && require('./creator-pages').createCreatorPages({
+  root: dataPath('content-studio', 'creator-pages'), workspace: creatorWorkspace, pilot: creatorPilot, review: creatorReview,
+  channelExists: (workspaceId, channelId) => Boolean(contentWorkspace.workspaceById(workspaceId))
+    && contentWorkspace.withWorkspace(workspaceId, () => channelList().some((channel) => channel.id === channelId)),
+});
 if (creatorPages) require('./web-runtime').provide('creatorPages', creatorPages);
-const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor, creatorPilot });
+const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor, creatorPages });
 if (creatorPages) require('./web-runtime').provide('creatorPreviewFile', (identity, session, id) => creatorPages.previewFile(id, access.viewerFor(identity, session)));
 const OWNER_IDENTITY = Object.freeze({ id: 'owner', name: 'Studio admin', email: '', role: 'admin', channelId: null, via: 'password', disabled: false, memberSince: null });
 // The browser studio's sign-in, for studio-server.js: the admin password, a trusted SSO email, Google or a one-time
@@ -2156,16 +2161,55 @@ const handle = (channel, fn) => ipcMain.handle(channel, gated(channel, fn));
 
 handle('studio:creatorPage', async (_, input = {}) => {
   const viewer = access.currentViewer();
-  const channelId = viewer.creatorPageChannel;
-  if (!creatorPages || !channelId || input.channelId !== channelId) throw refuse('This channel doesn’t have a briefing page.', 403);
+  const { channelId } = input;
+  if (!creatorPages?.canAccess(viewer, channelId)) throw refuse('This channel doesn’t have a briefing page.', 403);
   const channel = channelList().find((row) => row.id === channelId);
   if (!channel) throw refuse('This channel is no longer available.', 404);
   const context = { viewer, channelId, channelName: channel.name, workspaceId: viewer.workspaceId, origin: linkOrigin(), trends: [] };
   const studio = viewer.base === 'channel' ? access.project(publicState(), viewer).contentStudio : contentWorkspace.publicState();
   const rows = viewer.base === 'channel' ? studio.channelView?.trends || [] : require('./channel-view').readyTrends(studio);
-  context.trends = rows.filter((trend) => trend.offered !== false).slice(0, 150).map((trend) => ({
-    id: trend.themeId, title: trend.name, summary: trend.description, assetId: trend.primaryReportId,
+  context.trends = rows.filter((trend) => {
+    const targets = trend.decidedBy?.channels;
+    return trend.offered !== false && (!targets?.length || targets.includes(channelId));
+  }).map((trend) => ({
+    id: trend.themeId, title: trend.name, summary: trend.description, assetId: trend.primaryReportId, readyAt: trend.readyAt, reportAssets: trend.reportAssets,
   }));
+  if (input.action === 'trends') {
+    const query = typeof input.query === 'string' ? input.query.trim().slice(0, 120).toLowerCase() : '';
+    const terms = query ? query.split(/\s+/) : [];
+    const matches = context.trends.filter(({ title, summary }) => {
+      const text = `${title} ${summary || ''}`.toLowerCase();
+      return terms.every((term) => text.includes(term));
+    });
+    const offset = Number.isSafeInteger(input.offset) ? Math.max(0, input.offset) : 0;
+    const limit = 8;
+    return {
+      trends: matches.slice(offset, offset + limit).map(({ id, title, summary, readyAt }) => ({ id, title, summary, readyAt })),
+      hasMore: offset + limit < matches.length,
+    };
+  }
+  if (input.action === 'brief' || (input.action === 'read' && input.trendId && !viewer.preview)) {
+    const trend = context.trends.find((row) => row.id === input.trendId);
+    if (input.action === 'brief' && (!trend || viewer.preview)) throw refuse('Choose a trend available to your channel.', 403);
+    if (trend) {
+      function readReport(deliverableId) {
+        const file = trend.reportAssets?.find((asset) => asset.deliverableId === deliverableId);
+        if (!file) return null;
+        try {
+          const payload = access.check('readStudioAsset', { assetId: file.id }, viewer);
+          return contentWorkspace.readStudioAsset(payload);
+        } catch (error) {
+          if (error.code === 'ENOENT' || error.code === 'outOfScope') return null;
+          throw error;
+        }
+      }
+      const brief = require('./creator-pages').creatorTrendBrief(trend, {
+        toolkit: readReport('editorial-toolkit'), report: readReport('evidence-report'), origin: context.origin,
+      });
+      if (input.action === 'brief') return { brief };
+      context.initialTrend = brief;
+    }
+  }
   if (input.action === 'sources') {
     const trend = context.trends.find((row) => row.id === input.trendId);
     if (!trend?.assetId) return { links: [] };
@@ -2379,7 +2423,7 @@ handle('studio:addChannelReference', async (_, payload = {}) => {
   if (result.canceled || !result.filePaths.length) return { cancelled: true };
   const filePath = result.filePaths[0];
   if (fs.statSync(filePath).size > require('../shared/brand-images').MAX_BRAND_IMAGE_BYTES) throw new Error('Choose a picture under 10 MB.');
-  return contentWorkspace.addChannelReference({ channelId: payload.channelId, description: payload.description, name: path.basename(filePath), data: fs.readFileSync(filePath) });
+  return contentWorkspace.addChannelReference({ channelId: payload.channelId, formatId: payload.formatId, description: payload.description, name: path.basename(filePath), data: fs.readFileSync(filePath) });
 });
 
 // A reference picture for one set of channel assets, picked in the Make channel assets dialog (an upload in the browser studio).
@@ -2577,15 +2621,14 @@ const helpSafe = (read, fallback = null) => { try { return read() ?? fallback; }
 const programSetup = require('../shared/program-setup');
 const websiteSetup = require('./website-setup');
 const websiteSetupsInFlight = new Set();
-function programSetupPrompt(payload) {
-  const request = programSetup.setupRequest(payload);
+function programSetupPrompt(request) {
   const editionId = contentWorkspace.activeWorkspace()?.editionId || 'general';
   const blocks = helpSafe(() => contentWorkspace.promptEffective('assistant.program-setup').blocks);
   return programSetup.setupPrompt(request, { editionId, blocks });
 }
 function estimateProgramSetup(payload = {}) {
   const website = payload.websiteMode ? websiteSetup.websiteRequest(payload) : null;
-  const prompt = website ? websiteSetup.websitePrompt(website) : programSetupPrompt(payload);
+  const prompt = website ? websiteSetup.websitePrompt(website) : programSetupPrompt(programSetup.setupRequest(payload));
   const task = aiRouting.resolve('assistant.program-setup');
   const estimate = require('./ask-estimate').askEstimate({ route: task.route, price: task.price || null, fallback: task.model ? modelPrice(task.model) : null, prefixChars: 0, bodyChars: prompt.length + (website ? websiteSetup.EVIDENCE_CHAR_LIMIT : 0), outputTokens: 4000 });
   const problem = website && !getKey('APIFY_API_TOKEN') ? keyNeeded('APIFY_API_TOKEN', 'Connect Apify in Settings to research a website.') : task.problem || '';
@@ -2627,11 +2670,12 @@ async function suggestVoiceTracking({ name, query, brand, competitors, sample })
 }
 async function suggestProgramSetup(payload = {}) {
   if (payload.websiteMode) return suggestWebsiteSetup(payload);
-  const prompt = programSetupPrompt(payload);
+  const request = programSetup.setupRequest(payload);
+  const prompt = programSetupPrompt(request);
   const jobId = `setup-${randomUUID()}`; const dir = dataPath('help', 'calls', jobId); fs.mkdirSync(dir, { recursive: true });
   try {
     const result = await generateStructuredOutput({ taskId: 'assistant.program-setup', schema: programSetup.SETUP_SCHEMA, prompt, workspaceDir: dir, outputPath: path.join(dir, 'answer.json'), jobId, maxBudgetUsd: 2, timeoutMs: 180000 });
-    return { ...programSetup.cleanSetup(result.output), costUsd: Number.isFinite(result.receipt?.costUsd) ? result.receipt.costUsd : null };
+    return { ...programSetup.cleanSetup(result.output, request.existingSources), costUsd: Number.isFinite(result.receipt?.costUsd) ? result.receipt.costUsd : null };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 async function suggestWebsiteSetup(payload) {

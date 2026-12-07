@@ -129,7 +129,12 @@ describe('guided setup of a research program', () => {
     next();
     expect(screen.getByRole('checkbox', { name: /acmeai/i })).toBeChecked();
     expect(screen.getByRole('link', { name: 'View source for acmeai' })).toHaveAttribute('href', url);
-    expect(screen.queryByRole('button', { name: 'Find more sources' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /acmeai/i }));
+    api.suggestProgramSetup.mockResolvedValue(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Find more sources' }));
+    expect(await screen.findByRole('checkbox', { name: /r\/generativeAI/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /acmeai/i })).not.toBeChecked();
+    expect(api.suggestProgramSetup).toHaveBeenLastCalledWith(expect.objectContaining({ wantBrand: false, wantSources: true, existingSources: { x: ['acmeai'] } }));
     next();
     expect(screen.getByRole('textbox', { name: 'Who it serves' })).toHaveValue('Illustrators');
     type('Voice', 'Plain and direct');

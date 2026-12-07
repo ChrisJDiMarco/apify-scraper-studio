@@ -9,10 +9,10 @@ const TYPES = Object.freeze({
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
 });
 const KINDS = Object.freeze({ brief: 'Briefs', data: 'Data drops', update: 'Updates' });
-const defaultSections = () => Object.entries(KINDS).map(([kind, title]) => ({ kind, title }));
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_PAGE_FILES = 100 * 1024 * 1024;
 const MAX_ITEMS = 60;
+const MAX_SECTIONS = 20;
 const text = (value, size) => typeof value === 'string' ? value.trim().slice(0, size) : '';
 const fail = (message, status = 400, code = 'creatorPage') => Object.assign(new Error(message), { status, code });
 const uid = () => randomUUID();
@@ -22,32 +22,63 @@ const slugPath = (slug) => '/briefing/' + slug;
 const attachmentPath = (slug, id) => slugPath(slug) + '/file/' + id;
 const isId = (value) => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
 const image = (type) => type.startsWith('image/');
-
-function validateSections(value) {
-  if (!Array.isArray(value) || value.length !== Object.keys(KINDS).length || new Set(value.map((section) => section?.kind)).size !== value.length) {
-    throw fail('Choose an order for all three briefing sections.');
-  }
-  return value.map((section) => {
-    const { kind, title } = section || {};
-    if (typeof kind !== 'string' || !Object.hasOwn(KINDS, kind)) throw fail('Choose a valid briefing section.');
-    const name = typeof title === 'string' ? title.trim() : '';
-    if (!name || name.length > 80) throw fail('Give each section a name of up to 80 characters.');
-    return { kind, title: name };
-  });
+const sectionKey = (section) => section.id || section.kind;
+const itemSection = (item) => item.sectionId || item.kind;
+function sectionsFor({ sections, items }) {
+  const occupied = new Set(array(items).map(itemSection));
+  const defaults = Object.entries(KINDS).map(([kind, title]) => ({ kind, title }));
+  return (sections || defaults).filter(({ kind, title }) => !['data', 'update'].includes(kind) || occupied.has(kind) || title !== KINDS[kind]);
 }
 
-function pilotChannel(pilot, workspaceId, viewer) {
-  if (!pilot || !viewer || viewer.preview || viewer.disabled) return '';
-  const [workspace, channel, extra] = pilot.split('/');
-  if (!channel || extra !== undefined || workspace !== workspaceId) return '';
-  if (viewer.base === 'admin' || (viewer.base === 'channel' && viewer.channelId === channel && viewer.allowed?.includes('creatorPage'))) return channel;
-  return '';
+function validateSections(value) {
+  if (!Array.isArray(value) || value.length > MAX_SECTIONS) throw fail('A briefing can hold up to 20 sections.');
+  const sections = value.map((section) => {
+    const { kind, id, title } = section || {};
+    const custom = kind === 'custom' && isId(id);
+    if (!custom && (typeof kind !== 'string' || !Object.hasOwn(KINDS, kind))) throw fail('Choose a valid briefing section.');
+    const name = typeof title === 'string' ? title.trim() : '';
+    if (!name || name.length > 80) throw fail('Give each section a name of up to 80 characters.');
+    return { kind, ...(custom ? { id } : {}), title: name };
+  });
+  if (!sections.some(({ kind }) => kind === 'brief') || new Set(sections.map(sectionKey)).size !== sections.length) {
+    throw fail('Keep one Briefs section and give each section a distinct ID.');
+  }
+  return sections;
 }
 
 function externalUrl(value, origin) {
   const url = new URL(text(value, 1500));
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.origin === origin) throw new Error('Unsupported link');
   return url.href;
+}
+function creatorTrendBrief(trend, { toolkit, report, origin }) {
+  const section = (asset, headings) => array(asset?.output?.sections)
+    .find(({ heading }) => headings.includes(String(heading).trim().toLowerCase()))?.body;
+  const legacyToolkitOpening = section(toolkit, ['what happened']);
+  const body = toolkit?.output?.whatHappened || report?.output?.trendSummary || report?.output?.executiveSummary
+    || section(report, ['what happened', 'trend summary', 'executive summary']) || legacyToolkitOpening || trend.summary;
+  const context = toolkit?.output?.whyMatters?.intro || section(toolkit, ['why this matters to marketers', 'why it matters'])
+    || array(report?.output?.keyTakeaways).filter((line) => typeof line === 'string').slice(0, 3).join('\n\n');
+  const angle = toolkit?.output?.howToTalk?.intro || section(toolkit, ['how to talk about it', 'creator angle'])
+    || (legacyToolkitOpening !== body ? legacyToolkitOpening : '');
+  const links = new Map();
+  const records = [...array(report?.output?.evidenceLinks), ...array(report?.output?.evidenceRegister),
+    ...array(report?.evidence), ...array(toolkit?.evidence)];
+  for (const record of records) {
+    if (links.size >= 3) break;
+    try {
+      const url = new URL(externalUrl(record?.url, origin));
+      const host = url.hostname.replace(/^(www\.|old\.|mobile\.)/i, '');
+      const name = (host === 'x.com' || host === 'twitter.com') && /^\/[^/]+\/status\/\d+/i.test(url.pathname) ? 'X'
+        : host === 'linkedin.com' && /^\/(?:posts\/[^/]+|feed\/update\/urn:li:)/i.test(url.pathname) ? 'LinkedIn'
+          : (host === 'reddit.com' && /^\/r\/[^/]+\/comments\/[^/]+/i.test(url.pathname)) || (host === 'redd.it' && /^\/[a-z0-9]+\/?$/i.test(url.pathname)) ? 'Reddit' : '';
+      if (!name) continue;
+      url.search = ''; url.hash = '';
+      links.set(url.href, { label: `Original post on ${name}`, url: url.href });
+    } catch (_) { /* The draft only suggests public post links. */ }
+  }
+  return { id: trend.id, title: text(trend.title, 160), summary: text(trend.summary, 5000),
+    body: text(body, 5000), context: text(context, 2500), angle: text(angle, 2500), links: [...links.values()] };
 }
 function matches(a, b) {
   const left = Buffer.from(a); const right = Buffer.from(b);
@@ -72,16 +103,84 @@ function supportedFileType(name, bytes) {
   return TYPES[ext];
 }
 
-function createCreatorPages({ root, pilot = '', review = false }) {
-  // The pilot opts in exactly one workspace/channel. The file name is scoped too, so changing the opt-in never
-  // turns the previous channel's drafts, attachments or URL into another channel's data.
-  const key = /^[\w-]+\/[\w-]+$/.test(pilot) ? pilot.replace('/', '~') : '';
-  const dir = path.join(root, key || '_disabled');
+function createCreatorPages({ root, workspace = '', pilot = '', review = false, channelExists = () => true }) {
+  const [, pilotWorkspace, pilotChannel] = /^([\w-]+)\/([\w-]+)$/.exec(pilot) || [];
+  const workspaceEnabled = /^[\w-]+$/.test(workspace);
+  const workspaceId = workspaceEnabled ? workspace : pilotWorkspace;
+  const allChannels = workspaceEnabled || review;
+  // Keep the pilot directory format so existing pages, reader tokens and files survive workspace rollout.
+  const eligible = (channelId) => Boolean(workspaceId && /^[\w-]+$/.test(channelId || '') && (allChannels || channelId === pilotChannel));
+  const store = (channelId) => createChannelPage({ dir: path.join(root, `${workspaceId}~${channelId}`), review });
+  function channelsOnDisk() {
+    if (!workspaceId || !fs.existsSync(root)) return [];
+    const prefix = workspaceId + '~';
+    return fs.readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+      .map((entry) => entry.name.slice(prefix.length)).filter(eligible);
+  }
+  function scope(viewer) {
+    if (!workspaceId || viewer?.workspaceId !== workspaceId || viewer.disabled) return '';
+    if (viewer.base === 'admin') return allChannels ? '*' : pilotChannel;
+    const methods = viewer.preview ? viewer.roleAllowed : viewer.allowed;
+    return viewer.base === 'channel' && methods?.includes('creatorPage') && eligible(viewer.channelId) ? viewer.channelId : '';
+  }
+  function canAccess(viewer, channelId) {
+    const allowed = scope(viewer);
+    return eligible(channelId) && (allowed === '*' || allowed === channelId) && channelExists(workspaceId, channelId);
+  }
+  const publishedChannels = new Map();
+  for (const channelId of channelsOnDisk()) {
+    try {
+      const saved = store(channelId).read();
+      if (saved?.live) publishedChannels.set(saved.slug, channelId);
+    } catch (error) {
+      console.warn('Creator briefing could not be loaded:', error.code || error.name);
+    }
+  }
+
+  function edit(input, context) {
+    const { channelId, viewer } = context;
+    if (!canAccess({ ...viewer, workspaceId: context.workspaceId }, channelId) || (viewer.preview && input.action !== 'read')) {
+      throw fail('This channel doesn’t have a briefing page.', 403);
+    }
+    const result = store(channelId).edit(input, context);
+    if (input.action === 'publish') publishedChannels.set(result.url.slice('/briefing/'.length), channelId);
+    return result;
+  }
+  function published(slug) {
+    const channelId = publishedChannels.get(slug);
+    return channelId && channelExists(workspaceId, channelId) ? store(channelId).published(slug) : null;
+  }
+  function publishedFile(page, id) {
+    const channelId = publishedChannels.get(page.slug);
+    return channelId ? store(channelId).publishedFile(page, id) : null;
+  }
+  function previewFile(id, viewer) {
+    if (!isId(id) || viewer?.preview) return null;
+    const allowed = scope(viewer);
+    const channels = allowed === '*' ? channelsOnDisk() : [allowed];
+    for (const channelId of channels) {
+      if (!canAccess(viewer, channelId)) continue;
+      const file = store(channelId).previewFile(id);
+      if (file) return file;
+    }
+    return null;
+  }
+  function viewerFields(viewer) {
+    const channel = scope(viewer);
+    if (channel === '*') return {
+      ...(pilotWorkspace === workspaceId ? { creatorPageChannel: pilotChannel } : {}), creatorPagesAllChannels: true,
+    };
+    return canAccess(viewer, channel) ? { creatorPageChannel: channel } : {};
+  }
+  return { edit, published, publishedFile, previewFile, review, canAccess, viewerFields };
+}
+
+function createChannelPage({ dir, review }) {
   const manifest = path.join(dir, 'page.json');
   const filePath = (id) => path.join(dir, id);
 
   function read() {
-    if (!key) return null;
     try { return JSON.parse(fs.readFileSync(manifest, 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   }
@@ -96,10 +195,13 @@ function createCreatorPages({ root, pilot = '', review = false }) {
     };
     const seen = new Set();
     const items = array(input?.items);
+    const sections = input?.sections === undefined ? sectionsFor({ ...page.draft, items }) : validateSections(input.sections);
+    const sectionKinds = new Map(sections.map((section) => [sectionKey(section), section.kind]));
     if (items.length > MAX_ITEMS) throw fail('A briefing can hold up to 60 items.');
     const nextItems = items.map((item) => {
-      const { kind } = item || {};
-      if (!Object.hasOwn(KINDS, kind) || !isId(item.id) || seen.has(item.id)) throw fail('Refresh the editor and try saving the item again.');
+      const { kind, sectionId } = item || {};
+      const section = kind === 'note' ? sectionKinds.get(sectionId) === 'custom' : sectionKinds.get(kind) === kind && Object.hasOwn(KINDS, kind);
+      if (!section || !isId(item.id) || seen.has(item.id)) throw fail('Choose an existing section for each item.');
       seen.add(item.id);
       const original = page.draft.items.find((row) => row.id === item.id);
       const trendId = kind === 'brief' ? text(item.trendId, 200) : '';
@@ -111,23 +213,24 @@ function createCreatorPages({ root, pilot = '', review = false }) {
         if (kind === 'update' && !image(page.files[id].type)) throw fail('Updates support image attachments.');
         return id;
       });
-      return { id: item.id, kind, ...(trendId ? { trendId } : undefined), title: text(item.title, 160), body: text(item.body, 5000),
+      const whyItMatters = kind === 'brief' ? text(item.context, 2500) : '';
+      const angle = kind === 'brief' ? text(item.angle, 2500) : '';
+      return { id: item.id, kind, ...(kind === 'note' ? { sectionId } : {}), ...(trendId ? { trendId } : {}),
+        ...(whyItMatters ? { context: whyItMatters } : {}), ...(angle ? { angle } : {}), title: text(item.title, 160), body: text(item.body, 5000),
         links: array(item.links).slice(0, 8).filter((link) => text(link?.url, 1500)).map((link) => ({ label: text(link.label, 100), url: checkUrl(link.url) })), files };
     });
-    const sections = input?.sections === undefined ? page.draft.sections || defaultSections() : validateSections(input.sections);
     return { title: text(input?.title, 150), intro: text(input?.intro, 800), access: input?.access === 'anyone' ? 'anyone' : 'password', sections, items: nextItems };
   }
   function result(page, context) {
     return {
-      rev: page.rev, draft: { ...page.draft, sections: page.draft.sections || defaultSections() }, files: Object.values(page.files),
+      rev: page.rev, draft: { ...page.draft, sections: sectionsFor(page.draft) }, files: Object.values(page.files),
       published: page.live ? { at: page.live.at, rev: page.live.rev, access: page.live.access } : null,
       hasPassword: Boolean(page.password), url: page.live ? slugPath(page.slug) : '',
-      reviewCode: page.live && review ? page.reviewCode : '', review, trends: context.trends,
+      reviewCode: page.live && review && !context.viewer.preview ? page.reviewCode : '', review,
+      ...(context.initialTrend ? { initialTrend: context.initialTrend } : {}),
     };
   }
   function edit(input, context) {
-    const supported = pilotChannel(pilot, context.workspaceId, context.viewer);
-    if (!key || !supported || supported !== context.channelId) throw fail('This channel doesn’t have a briefing page.', 403);
     const page = read() || { rev: 0, slug: secret(), reviewCode: secret(), readerEpoch: secret(), files: {},
       draft: { title: context.channelName + ' creator briefing', intro: '', access: 'password', items: [] }, live: null, password: null };
     if (input.action === 'read') return result(page, context);
@@ -158,7 +261,9 @@ function createCreatorPages({ root, pilot = '', review = false }) {
       page.draft = draft;
       page.rev += 1;
     } else if (input.action === 'publish') {
-      if (!page.draft.title || !page.draft.items.length || page.draft.items.some((item) => !item.title)) throw fail('Add a page title and at least one item. Give every item a title.');
+      if (!page.draft.title || !page.draft.items.length) throw fail('Add a page title and at least one item.');
+      if (page.draft.items.some((item) => item.kind !== 'note' && !item.title)) throw fail('Give the briefs, data drops, and updates a title.');
+      if (page.draft.items.some((item) => item.kind === 'note' && !item.title && !item.body && !item.links.length && !item.files.length)) throw fail('Add text, a link, or a file to each content block.');
       if (page.draft.items.some((item) => item.kind === 'data' && !item.links.length && !item.files.length)) throw fail('Each data drop needs a link or file.');
       if (page.draft.access === 'password' && !page.password) throw fail('Set a page password before publishing.');
       const { items, ...header } = page.draft;
@@ -184,12 +289,11 @@ function createCreatorPages({ root, pilot = '', review = false }) {
     const file = isId(id) && page.live.items.some((item) => item.files.includes(id)) && page.files[id];
     return file ? { ...file, path: filePath(id) } : null;
   }
-  function previewFile(id, viewer) {
-    if (!isId(id) || !pilotChannel(pilot, viewer?.workspaceId, viewer)) return null;
+  function previewFile(id) {
     const file = read()?.files[id];
     return file && image(file.type) ? { ...file, path: filePath(id) } : null;
   }
-  return { edit, published, publishedFile, previewFile, review };
+  return { edit, published, publishedFile, previewFile, read };
 }
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -199,7 +303,7 @@ function readerShell(title, body, { review = false, preview = false } = {}) {
   *{box-sizing:border-box}body{margin:0}main{max-width:800px;margin:0 auto;padding:clamp(24px,6vw,68px) clamp(18px,5vw,42px)}
   header{border-top:3px solid var(--gold);padding-top:clamp(16px,4vw,28px);margin-bottom:28px}header p{color:var(--muted)}
   h1{font-size:clamp(2rem,6vw,3.5rem);font-weight:780;line-height:1.06;letter-spacing:-.045em;margin:0 0 16px;overflow-wrap:anywhere}
-  h2{font-size:1.375rem;line-height:1.25;letter-spacing:-.026em;margin:28px 0 12px}h3{font-size:1.125rem;line-height:1.3;margin:0 0 7px}
+  h2{font-size:1.375rem;line-height:1.25;letter-spacing:-.026em;margin:28px 0 12px}h3{font-size:1.125rem;line-height:1.3;margin:0 0 7px}h4{font-size:.95rem;line-height:1.4;margin:16px 0 2px}
   p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.4rem 0 .9rem}section{margin-bottom:28px}
   article{padding:18px 20px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
   article :last-child{margin-bottom:0}img{max-width:100%;height:auto;border-radius:8px;margin:.7rem 0}a{color:var(--accent);text-underline-offset:3px}ul{padding-left:20px}
@@ -214,18 +318,21 @@ function renderPage(contents, { slug, files, review = false, preview = false }) 
   function showFile(id, item) {
     const file = files[id];
     if (!file) return '';
-    if (preview) return image(file.type) && item.kind === 'update'
+    const inlineImage = image(file.type) && ['update', 'note'].includes(item.kind);
+    if (preview) return inlineImage
       ? `<li><img src="/api/creator-preview/file/${id}" alt="${escape(item.title)}" loading="lazy"><br>${escape(file.name)}</li>`
       : `<li>${escape(file.name)}</li>`;
     const url = attachmentPath(slug, id);
-    return image(file.type) && item.kind === 'update'
+    return inlineImage
       ? `<li><img src="${url}" alt="${escape(item.title)}" loading="lazy"><br><a href="${url}?download=1">Download ${escape(file.name)}</a></li>`
       : `<li><a href="${url}?download=1">Download ${escape(file.name)}</a></li>`;
   }
-  const body = (contents.sections || defaultSections()).map(({ kind, title }) => {
-    const items = contents.items.filter((item) => item.kind === kind);
+  const body = sectionsFor(contents).map((section) => {
+    const items = contents.items.filter((item) => itemSection(item) === sectionKey(section));
     if (!items.length) return '';
-    return `<section><h2>${escape(title)}</h2>${items.map((item) => `<article><h3>${escape(item.title || 'Untitled')}</h3>${item.body ? `<p>${escape(item.body)}</p>` : ''}
+    return `<section><h2>${escape(section.title)}</h2>${items.map((item) => `<article>${item.title ? `<h3>${escape(item.title)}</h3>` : ''}${item.body ? `<p>${escape(item.body)}</p>` : ''}
+      ${item.kind === 'brief' && item.context ? `<h4>Why it matters</h4><p>${escape(item.context)}</p>` : ''}
+      ${item.kind === 'brief' && item.angle ? `<h4>Creator angle</h4><p>${escape(item.angle)}</p>` : ''}
       ${item.links.length ? `<ul>${item.links.map(({ label, url }) => `<li><a href="${escape(url)}" rel="noreferrer">${escape(label || url)}</a></li>`).join('')}</ul>` : ''}
       ${item.files.length ? `<ul>${item.files.map((id) => showFile(id, item)).join('')}</ul>` : ''}</article>`).join('')}</section>`;
   }).join('');
@@ -242,4 +349,4 @@ function renderUnlock(slug, gate, review, error = '') {
   </form>`, { review });
 }
 
-module.exports = { createCreatorPages, pilotChannel, verifiesPassword, matches, slugPath, renderPage, renderUnlock, readerShell };
+module.exports = { createCreatorPages, creatorTrendBrief, verifiesPassword, matches, slugPath, renderPage, renderUnlock, readerShell };
