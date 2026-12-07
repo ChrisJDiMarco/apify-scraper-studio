@@ -589,12 +589,14 @@ describe('creator briefing reader', () => {
   it('uses the toolkit’s reader-facing copy and shares only original public posts', () => {
     const brief = creatorModule.creatorTrendBrief({ id: 'trend-1', title: 'Trend', summary: 'Teaser' }, {
       origin: scope.origin,
-      toolkit: { output: { whatHappened: 'The platform changed its reporting.', whyMatters: { intro: 'Creators can compare changes over time.' }, caveats: ['Internal note'] } },
+      toolkit: { output: { whatHappened: 'The platform changed its reporting.', whyMatters: { intro: 'Creators can compare changes over time.' },
+        howToTalk: { intro: 'Explain how to compare measurements.' }, caveats: ['Internal note'] } },
       report: { evidence: [{ url: 'https://linkedin.com/posts/public-example?tracking=1' }, { url: 'https://linkedin.com/posts/public-example' },
         { url: 'https://studio.example.test/report/1' }, { url: 'https://drive.google.com/document/d/private' }] },
     });
     expect(brief).toEqual({ id: 'trend-1', title: 'Trend', summary: 'Teaser', body: 'The platform changed its reporting.',
-      context: 'Creators can compare changes over time.', links: [{ label: 'Original post on LinkedIn', url: 'https://linkedin.com/posts/public-example' }] });
+      context: 'Creators can compare changes over time.', angle: 'Explain how to compare measurements.',
+      links: [{ label: 'Original post on LinkedIn', url: 'https://linkedin.com/posts/public-example' }] });
   });
   async function makeCase({ review = false } = {}) {
     let creators;

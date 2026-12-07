@@ -9,7 +9,7 @@ const sectionKey = (section) => section.id || section.kind;
 const itemSection = (item) => item.sectionId || item.kind;
 const newItem = (kind, trend) => ({
   id: crypto.randomUUID(), kind, title: trend?.title || '', body: trend?.body || trend?.summary || '', links: trend?.links || [], files: [],
-  ...(trend ? { trendId: trend.id, context: trend.context || '' } : {}),
+  ...(trend ? { trendId: trend.id, context: trend.context || '', angle: trend.angle || '' } : {}),
 });
 function encodeFile(file) {
   return new Promise((resolve, reject) => {
@@ -142,6 +142,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
       replace(item, {
         body: !item.body || item.body.trim() === brief.summary ? brief.body : item.body,
         context: item.context || brief.context,
+        angle: item.angle || brief.angle,
         links: item.links.length ? item.links : brief.links,
       });
       setFeedback(`Filled available details for “${item.title}”.`);
@@ -344,6 +345,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
               <label>{kind === 'custom' ? 'Title (optional)' : 'Title'}<input value={item.title} maxLength={160} onChange={(event) => replace(item, { title: event.target.value })} /></label>
               <label>{kind === 'brief' ? 'Summary' : kind === 'data' ? 'Context for creators' : kind === 'custom' ? 'Text' : 'Update'}<textarea rows={4} value={item.body} maxLength={5000} onChange={(event) => replace(item, { body: event.target.value })} /></label>
               {kind === 'brief' && <label>Why it matters<textarea rows={3} value={item.context || ''} maxLength={2500} onChange={(event) => replace(item, { context: event.target.value })} /></label>}
+              {kind === 'brief' && <label>Creator angle<textarea rows={3} value={item.angle || ''} maxLength={2500} onChange={(event) => replace(item, { angle: event.target.value })} /></label>}
               {item.links.map((link, linkIndex) => <div className="creator-link" key={linkIndex}>
                 <label>Link label<input value={link.label} maxLength={100} onChange={(event) => replace(item, { links: item.links.map((row, i) => i === linkIndex ? { ...row, label: event.target.value } : row) })} /></label>
                 <label>URL<input type="url" value={link.url} maxLength={1500} onChange={(event) => replace(item, { links: item.links.map((row, i) => i === linkIndex ? { ...row, url: event.target.value } : row) })} /></label>
@@ -352,7 +354,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
               <div className="creator-actions">
                 <button type="button" className="simple-quiet" disabled={item.links.length >= 8} onClick={() => replace(item, { links: [...item.links, { label: '', url: '' }] })}>Add link</button>
                 {kind === 'brief' && <button type="button" className="simple-quiet" onClick={() => openSources(item)}>Choose sources</button>}
-                {kind === 'brief' && item.trendId && (!item.context || !item.links.length) && <button type="button" className="simple-quiet" onClick={() => fillFromTrend(item)}>Fill from trend</button>}
+                {kind === 'brief' && item.trendId && (!item.context || !item.angle || !item.links.length) && <button type="button" className="simple-quiet" onClick={() => fillFromTrend(item)}>Fill from trend</button>}
                 <label className="creator-file">{kind === 'update' ? 'Attach image' : 'Attach file'}
                   <input type="file" disabled={item.files.length >= (kind === 'update' ? 1 : 5)} accept={kind === 'update' ? '.png,.jpg,.jpeg,.webp' : '.pdf,.csv,.xlsx,.png,.jpg,.jpeg,.webp'} onChange={(event) => {
                     const file = event.currentTarget.files?.[0];

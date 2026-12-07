@@ -113,16 +113,18 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
     const { brief } = await alex('studio:creatorPage', { channelId: 'blog', action: 'brief', trendId: 'theme-citations' });
     expect(brief).toMatchObject({
       id: 'theme-citations', title: TREND, body: 'Report: practitioners cannot tie AI citations to revenue.',
+      angle: 'Toolkit: lead with the measurement gap.',
       links: [{ label: 'Original post on X', url: 'https://x.com/someone/status/1' }],
     });
     expect(JSON.stringify(brief)).not.toContain('We still cannot prove ROI');
     const draft = { ...result.draft, title: 'Channel owner draft', access: 'anyone', items: [{
       id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', kind: 'brief', trendId: brief.id, title: brief.title,
-      body: brief.body, context: 'Compare citation counts and verified conversions.', links: brief.links,
+      body: brief.body, context: 'Compare citation counts and verified conversions.', angle: brief.angle, links: brief.links,
     }] };
     const { html } = await alex('studio:creatorPage', { channelId: 'blog', action: 'preview', rev: result.rev, draft });
     expect(html).toContain('<h4>Why it matters</h4>');
     expect(html).toContain('Compare citation counts and verified conversions.');
+    expect(html).toContain('<h4>Creator angle</h4><p>Toolkit: lead with the measurement gap.</p>');
     expect(html).toContain('Original post on X');
     const saved = await alex('studio:creatorPage', { channelId: 'blog', action: 'save', rev: result.rev, draft });
     expect(saved.draft.title).toBe('Channel owner draft');

@@ -54,10 +54,13 @@ function externalUrl(value, origin) {
 function creatorTrendBrief(trend, { toolkit, report, origin }) {
   const section = (asset, headings) => array(asset?.output?.sections)
     .find(({ heading }) => headings.includes(String(heading).trim().toLowerCase()))?.body;
+  const legacyToolkitOpening = section(toolkit, ['what happened']);
   const body = toolkit?.output?.whatHappened || report?.output?.trendSummary || report?.output?.executiveSummary
-    || section(report, ['what happened', 'trend summary', 'executive summary']) || section(toolkit, ['what happened']) || trend.summary;
+    || section(report, ['what happened', 'trend summary', 'executive summary']) || legacyToolkitOpening || trend.summary;
   const context = toolkit?.output?.whyMatters?.intro || section(toolkit, ['why this matters to marketers', 'why it matters'])
     || array(report?.output?.keyTakeaways).filter((line) => typeof line === 'string').slice(0, 3).join('\n\n');
+  const angle = toolkit?.output?.howToTalk?.intro || section(toolkit, ['how to talk about it', 'creator angle'])
+    || (legacyToolkitOpening !== body ? legacyToolkitOpening : '');
   const links = new Map();
   const records = [...array(report?.output?.evidenceLinks), ...array(report?.output?.evidenceRegister),
     ...array(report?.evidence), ...array(toolkit?.evidence)];
@@ -75,7 +78,7 @@ function creatorTrendBrief(trend, { toolkit, report, origin }) {
     } catch (_) { /* The draft only suggests public post links. */ }
   }
   return { id: trend.id, title: text(trend.title, 160), summary: text(trend.summary, 5000),
-    body: text(body, 5000), context: text(context, 2500), links: [...links.values()] };
+    body: text(body, 5000), context: text(context, 2500), angle: text(angle, 2500), links: [...links.values()] };
 }
 function matches(a, b) {
   const left = Buffer.from(a); const right = Buffer.from(b);
@@ -207,7 +210,9 @@ function createChannelPage({ dir, review }) {
         return id;
       });
       const whyItMatters = kind === 'brief' ? text(item.context, 2500) : '';
-      return { id: item.id, kind, ...(kind === 'note' ? { sectionId } : {}), ...(trendId ? { trendId } : {}), ...(whyItMatters ? { context: whyItMatters } : {}), title: text(item.title, 160), body: text(item.body, 5000),
+      const angle = kind === 'brief' ? text(item.angle, 2500) : '';
+      return { id: item.id, kind, ...(kind === 'note' ? { sectionId } : {}), ...(trendId ? { trendId } : {}),
+        ...(whyItMatters ? { context: whyItMatters } : {}), ...(angle ? { angle } : {}), title: text(item.title, 160), body: text(item.body, 5000),
         links: array(item.links).slice(0, 8).filter((link) => text(link?.url, 1500)).map((link) => ({ label: text(link.label, 100), url: checkUrl(link.url) })), files };
     });
     return { title: text(input?.title, 150), intro: text(input?.intro, 800), access: input?.access === 'anyone' ? 'anyone' : 'password', sections, items: nextItems };
@@ -323,6 +328,7 @@ function renderPage(contents, { slug, files, review = false, preview = false }) 
     if (!items.length) return '';
     return `<section><h2>${escape(section.title)}</h2>${items.map((item) => `<article>${item.title ? `<h3>${escape(item.title)}</h3>` : ''}${item.body ? `<p>${escape(item.body)}</p>` : ''}
       ${item.kind === 'brief' && item.context ? `<h4>Why it matters</h4><p>${escape(item.context)}</p>` : ''}
+      ${item.kind === 'brief' && item.angle ? `<h4>Creator angle</h4><p>${escape(item.angle)}</p>` : ''}
       ${item.links.length ? `<ul>${item.links.map(({ label, url }) => `<li><a href="${escape(url)}" rel="noreferrer">${escape(label || url)}</a></li>`).join('')}</ul>` : ''}
       ${item.files.length ? `<ul>${item.files.map((id) => showFile(id, item)).join('')}</ul>` : ''}</article>`).join('')}</section>`;
   }).join('');
