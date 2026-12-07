@@ -85,12 +85,15 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
   const [feedback, setFeedback] = useState('');
   const [activeId, setActiveId] = useState('');
   const [sources, setSources] = useState(null);
+  const [newSectionId, setNewSectionId] = useState('');
+  const sectionNameField = useRef(null);
   const previewDialog = useRef(null);
   const settings = useRef(null);
   const write = (payload) => api.creatorPage({ channelId, ...payload });
   const dirty = Boolean(page && draft && (password || JSON.stringify(page.draft) !== JSON.stringify(draft)));
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   useEffect(() => { if (preview && !previewDialog.current?.open) previewDialog.current?.showModal(); }, [preview]);
+  useEffect(() => { if (newSectionId) sectionNameField.current?.select(); }, [newSectionId]);
 
   useEffect(() => {
     let live = true;
@@ -128,6 +131,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
   function addSection() {
     const section = { kind: 'custom', id: crypto.randomUUID(), title: 'New section' };
     setDraft((current) => ({ ...current, sections: [...current.sections, section] }));
+    setNewSectionId(section.id);
     setFeedback('Section added. Name it and add content when you’re ready.');
   }
   function addSectionContent(sectionId) {
@@ -299,7 +303,7 @@ export function CreatorPageEditor({ api, channelId, readOnly = false, initialTre
           } : undefined}>
           <div className="creator-section-title">
             {kind === 'custom' && !readOnly ? <label className="creator-custom-title"><span className="sr-only">Custom section title</span>
-              <input maxLength={80} required value={title} onChange={(event) => renameSection(id, event.target.value)} />
+              <input ref={id === newSectionId ? sectionNameField : undefined} maxLength={80} required value={title} onChange={(event) => renameSection(id, event.target.value)} />
             </label> : <h4>{title || 'Unnamed section'}</h4>}
             {!readOnly && <div className="creator-actions">
               {kind === 'data' && <button className="simple-quiet" type="button" onClick={() => add('data')}><Upload size={15} aria-hidden="true" />Add data drop</button>}
