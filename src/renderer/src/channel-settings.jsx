@@ -62,7 +62,7 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
   }
   const name = data?.channelName || list(channels).find((row) => row.id === channelId)?.name || 'this channel';
   const tabs = [['knowledge', 'Channel knowledge'], ['images', 'Image examples'], ['instructions', 'Asset types']];
-  if (channelId && viewer.creatorPageChannel === channelId && api?.creatorPage) tabs.push(['published', 'Published page']);
+  if (channelId && (viewer.creatorPageChannel === channelId || viewer.creatorPagesAllChannels) && api?.creatorPage) tabs.push(['published', 'Published page']);
   const shownTab = tabs.some(([id]) => id === tab) ? tab : 'knowledge';
   if (!fixed && !channelId) return <ChannelTable api={api} channels={channels} formats={formats} onOpen={openChannel} onNotice={onNotice} />;
   // A channel an admin added (custom-channels.js) can be edited or removed here; its asset instructions are the built-in
@@ -92,7 +92,7 @@ export function ChannelSettings({ api, channels = [], formats = [], channelId: f
       {data && shownTab === 'knowledge' && <KnowledgeForm key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
       {data && shownTab === 'images' && <ChannelImages key={data.channelId} api={api} data={data} viewer={viewer} onNotice={onNotice} />}
       {data && shownTab === 'instructions' && <InstructionsTab key={data.channelId} api={api} data={data} viewer={viewer} channels={channels} onOpenChannel={fixed ? undefined : openChannel} onNotice={onNotice} onSaved={() => setReload((value) => value + 1)} />}
-      {shownTab === 'published' && <CreatorPageEditor key={`${channelId}:${tabRequest?.key || ''}`} api={api} channelId={channelId} initialTrendId={tabRequest?.trendId} onDirty={setCreatorDirty} onNotice={onNotice} />}
+      {shownTab === 'published' && <CreatorPageEditor key={`${channelId}:${tabRequest?.key || ''}`} api={api} channelId={channelId} readOnly={viewer.preview} initialTrendId={tabRequest?.trendId} onDirty={setCreatorDirty} onNotice={onNotice} />}
     </div>
   </div>;
 }

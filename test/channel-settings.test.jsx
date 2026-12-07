@@ -22,6 +22,43 @@ const api = () => ({
 const show = (ui) => render(<ViewerContext.Provider value={{ id: 'm-alex', role: 'channel', base: 'channel', preview: false, allowed: null }}>{ui}</ViewerContext.Provider>);
 
 describe('a channel’s settings', () => {
+  it('adds a trend in one click or drop and gives an owner an editable custom section', async () => {
+    const trends = [{ id: 'new', title: 'AI citation tracking', summary: 'Recent summary' }, { id: 'old', title: 'Earlier reporting', summary: 'Historical summary' }];
+    const calls = { ...api(), creatorPage: vi.fn(async ({ action, query, draft }) => {
+      if (action === 'trends') return { trends: trends.filter(({ title }) => title.toLowerCase().includes(query.toLowerCase())), hasMore: false };
+      return { rev: action === 'save' ? 1 : 0, published: null, draft: draft || {
+        title: 'Blog briefing', intro: '', access: 'anyone', sections: [{ kind: 'brief', title: 'Briefs' }], items: [],
+      } };
+    }) };
+    render(<ViewerContext.Provider value={{ role: 'channel', base: 'channel', creatorPageChannel: 'blog' }}>
+      <ChannelSettings api={calls} channelId="blog" />
+    </ViewerContext.Provider>);
+    fireEvent.click(screen.getByRole('tab', { name: 'Published page' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI citation tracking to draft' }));
+    const briefs = screen.getByRole('region', { name: 'Briefs' });
+    expect(within(briefs).getByRole('textbox', { name: 'Summary' })).toHaveValue('Recent summary');
+    expect(screen.getByRole('button', { name: 'AI citation tracking, added to draft' })).toBeDisabled();
+    expect(calls.creatorPage.mock.calls.some(([input]) => input.action === 'publish')).toBe(false);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search trends' }), { target: { value: 'Earlier' } });
+    const earlier = await screen.findByRole('button', { name: 'Add Earlier reporting to draft' });
+    const data = new Map();
+    const dataTransfer = { setData: (type, value) => data.set(type, value), getData: (type) => data.get(type) };
+    fireEvent.dragStart(earlier, { dataTransfer });
+    fireEvent.drop(briefs, { dataTransfer });
+    expect(within(briefs).getByRole('textbox', { name: 'Summary' })).toHaveValue('Historical summary');
+    fireEvent.click(screen.getByRole('button', { name: 'Add section' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Custom section title' }), { target: { value: 'Creator checklist' } });
+    const section = screen.getByRole('region', { name: 'Creator checklist' });
+    fireEvent.click(within(section).getByRole('button', { name: 'Add content' }));
+    fireEvent.change(within(section).getByRole('textbox', { name: 'Text' }), { target: { value: 'Check credits before posting.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(calls.creatorPage).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'save', channelId: 'blog', draft: expect.objectContaining({
+        sections: expect.arrayContaining([expect.objectContaining({ title: 'Creator checklist', kind: 'custom' })]),
+        items: expect.arrayContaining([expect.objectContaining({ title: '', body: 'Check credits before posting.', kind: 'note' })]),
+      }),
+    })));
+  });
   it('offers generic starters on Add channel and opens the format editor after saving', async () => {
     const calls = { ...api(), saveCustomChannel: vi.fn(async () => ({ channel: { id: 'c-podcast', name: 'Podcast', formats: [] } })), saveChannelAssetType: vi.fn() };
     render(<ChannelSettings api={calls} formats={[{ id: 'backlinko', label: 'Backlinko video script', channel: 'Backlinko' }]} />);

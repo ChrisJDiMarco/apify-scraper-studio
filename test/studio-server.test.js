@@ -587,6 +587,39 @@ describe('creator briefing reader', () => {
     const saved = edit({ action: 'save', rev: 0, draft, password: 'creator-example' });
     return { h, edit, saved, draft, fileId: uploaded.file.id };
   }
+  it('keeps the existing link and publishes a separate page for another owner', async () => {
+    let pages;
+    const h = await fixture({ creators: (root) => {
+      const pilot = creatorModule.createCreatorPages({ root, pilot: 'semrush/social' });
+      const draft = { ...initial, access: 'anyone', items: [initial.items[2]] };
+      const saved = pilot.edit({ action: 'save', rev: 0, draft }, scope);
+      const original = pilot.edit({ action: 'publish', rev: saved.rev }, scope);
+      pages = creatorModule.createCreatorPages({ root, pilot: 'semrush/social', review: true });
+      expect(pages.edit({ action: 'read' }, scope).url).toBe(original.url);
+      return pages;
+    } });
+    const viewer = { base: 'channel', channelId: 'blog', allowed: ['creatorPage'] };
+    const blog = { ...scope, channelId: 'blog', channelName: 'Semrush Blog', viewer };
+    expect(() => pages.edit({ action: 'read' }, { ...scope, viewer })).toThrow(/doesn’t have/);
+    const customId = 'dddddddd-dddd-4ddd-dddd-dddddddddddd';
+    const draft = { ...initial, title: 'Blog briefing', access: 'anyone',
+      sections: [{ kind: 'brief', title: 'Briefs' }, { kind: 'custom', id: customId, title: 'What to know' }],
+      items: [{ kind: 'note', id: initial.items[2].id, sectionId: customId, body: 'Check credits before posting.' }],
+    };
+    const saved = pages.edit({ action: 'save', rev: 0, draft }, blog);
+    const social = pages.edit({ action: 'read' }, scope);
+    const published = pages.edit({ action: 'publish', rev: saved.rev }, blog);
+    expect(published.url).not.toBe(social.url);
+    expect(await (await h.request(published.url)).text()).toContain('Reviewer access code');
+    const blogCookie = cookieOf(await postCode(h, published.url, published.reviewCode));
+    const blogPage = await (await h.request(published.url, { cookie: blogCookie })).text();
+    expect(blogPage).toContain('Blog briefing');
+    expect(blogPage).toContain('<h2>What to know</h2>');
+    expect(blogPage).toContain('<p>Check credits before posting.</p>');
+    expect(await (await h.request(social.url, { cookie: blogCookie })).text()).toContain('Reviewer access code');
+    expect(await (await h.request(social.url, { cookie: cookieOf(await postCode(h, social.url, social.reviewCode)) })).text()).toContain(initial.title);
+    expect(() => pages.edit({ action: 'read' }, { ...blog, workspaceId: 'general' })).toThrow(/doesn’t have/);
+  });
   it('publishes a reviewed snapshot, gates attachments, and revokes reader access on password change or unpublish', async () => {
     const { h, edit, saved, draft, fileId } = await makeCase();
     expect(() => edit({ action: 'publish', rev: 0 })).toThrow(/Reload/);
@@ -613,7 +646,7 @@ describe('creator briefing reader', () => {
     expect(await file.text()).toContain('Example,8');
     draft.items[0].body = 'Unpublished edit';
     draft.sections = [{ kind: 'update', title: 'Product & news' }, { kind: 'brief', title: 'Market briefs' }, { kind: 'data', title: 'Files' }];
-    expect(() => edit({ action: 'save', rev: page.rev, draft: { ...draft, sections: draft.sections.map((section) => ({ ...section, kind: 'brief' })) } })).toThrow(/all three/);
+    expect(() => edit({ action: 'save', rev: page.rev, draft: { ...draft, sections: draft.sections.map((section) => ({ ...section, kind: 'brief' })) } })).toThrow(/distinct ID/);
     const preview = edit({ action: 'preview', rev: page.rev, draft }).html;
     expect(preview.indexOf('<h2>Product &amp; news</h2>')).toBeLessThan(preview.indexOf('<h2>Market briefs</h2>'));
     const next = edit({ action: 'save', rev: page.rev, draft, password: 'changed-example' });

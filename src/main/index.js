@@ -2023,9 +2023,13 @@ workspaceService = contentWorkspace;
 // an admin, and View as lives in this process; on the web each browser request carries its identity and session.
 const creatorPilot = WEB_RUNTIME ? String(process.env.STUDIO_CREATOR_PILOT || '').trim() : '';
 const creatorReview = WEB_RUNTIME && process.env.STUDIO_CREATOR_REVIEW === '1';
-const creatorPages = creatorPilot && require('./creator-pages').createCreatorPages({ root: dataPath('content-studio', 'creator-pages'), pilot: creatorPilot, review: creatorReview });
+const creatorPages = creatorPilot && require('./creator-pages').createCreatorPages({
+  root: dataPath('content-studio', 'creator-pages'), pilot: creatorPilot, review: creatorReview,
+  channelExists: (workspaceId, channelId) => Boolean(contentWorkspace.workspaceById(workspaceId))
+    && contentWorkspace.withWorkspace(workspaceId, () => channelList().some((channel) => channel.id === channelId)),
+});
 if (creatorPages) require('./web-runtime').provide('creatorPages', creatorPages);
-const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor, creatorPilot });
+const access = createAccess({ teamStore, roles, workspace: contentWorkspace, web: WEB_RUNTIME, currentCall: WEB_RUNTIME ? require('./web-runtime').currentCall : () => null, notes: { inboxFor: (identityId) => (reportNotes ? reportNotes.inboxFor(identityId) : null) }, workflowState: workflowStateFor, creatorPages });
 if (creatorPages) require('./web-runtime').provide('creatorPreviewFile', (identity, session, id) => creatorPages.previewFile(id, access.viewerFor(identity, session)));
 const OWNER_IDENTITY = Object.freeze({ id: 'owner', name: 'Studio admin', email: '', role: 'admin', channelId: null, via: 'password', disabled: false, memberSince: null });
 // The browser studio's sign-in, for studio-server.js: the admin password, a trusted SSO email, Google or a one-time
@@ -2156,16 +2160,37 @@ const handle = (channel, fn) => ipcMain.handle(channel, gated(channel, fn));
 
 handle('studio:creatorPage', async (_, input = {}) => {
   const viewer = access.currentViewer();
-  const channelId = viewer.creatorPageChannel;
-  if (!creatorPages || !channelId || input.channelId !== channelId) throw refuse('This channel doesn’t have a briefing page.', 403);
+  const { channelId } = input;
+  if (!creatorPages?.canAccess(viewer, channelId)) throw refuse('This channel doesn’t have a briefing page.', 403);
   const channel = channelList().find((row) => row.id === channelId);
   if (!channel) throw refuse('This channel is no longer available.', 404);
   const context = { viewer, channelId, channelName: channel.name, workspaceId: viewer.workspaceId, origin: linkOrigin(), trends: [] };
   const studio = viewer.base === 'channel' ? access.project(publicState(), viewer).contentStudio : contentWorkspace.publicState();
   const rows = viewer.base === 'channel' ? studio.channelView?.trends || [] : require('./channel-view').readyTrends(studio);
-  context.trends = rows.filter((trend) => trend.offered !== false).slice(0, 150).map((trend) => ({
-    id: trend.themeId, title: trend.name, summary: trend.description, assetId: trend.primaryReportId,
+  context.trends = rows.filter((trend) => {
+    const targets = trend.decidedBy?.channels;
+    return trend.offered !== false && (!targets?.length || targets.includes(channelId));
+  }).map((trend) => ({
+    id: trend.themeId, title: trend.name, summary: trend.description, assetId: trend.primaryReportId, readyAt: trend.readyAt,
   }));
+  if (input.action === 'trends') {
+    const query = typeof input.query === 'string' ? input.query.trim().slice(0, 120).toLowerCase() : '';
+    const terms = query ? query.split(/\s+/) : [];
+    const matches = context.trends.filter(({ title, summary }) => {
+      const text = `${title} ${summary || ''}`.toLowerCase();
+      return terms.every((term) => text.includes(term));
+    });
+    const offset = Number.isSafeInteger(input.offset) ? Math.max(0, input.offset) : 0;
+    const limit = 8;
+    return {
+      trends: matches.slice(offset, offset + limit).map(({ id, title, summary, readyAt }) => ({ id, title, summary, readyAt })),
+      hasMore: offset + limit < matches.length,
+    };
+  }
+  if (input.action === 'read' && input.trendId) {
+    const trend = context.trends.find((row) => row.id === input.trendId);
+    if (trend) context.initialTrend = { id: trend.id, title: trend.title, summary: trend.summary };
+  }
   if (input.action === 'sources') {
     const trend = context.trends.find((row) => row.id === input.trendId);
     if (!trend?.assetId) return { links: [] };

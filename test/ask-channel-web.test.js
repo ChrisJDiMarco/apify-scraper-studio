@@ -97,13 +97,33 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
     codex = fakeCodex();
     vm.runInNewContext(fs.readFileSync(mainPath, 'utf8'), {
       require: (name) => (name === 'child_process' ? { spawn: codex.spawn } : mainRequire(name)),
-      process: { pid: process.pid, platform: 'darwin', env: { STUDIO_RUNTIME: 'web', STUDIO_PASSWORD: 'ask-channel-web-admin-password' }, argv: [] },
+      process: { pid: process.pid, platform: 'darwin', env: { STUDIO_RUNTIME: 'web', STUDIO_PASSWORD: 'ask-channel-web-admin-password', STUDIO_CREATOR_PILOT: 'semrush/social', STUDIO_CREATOR_REVIEW: '1' }, argv: [] },
       __dirname: path.dirname(mainPath), Buffer, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate,
       fetch: () => { throw new Error('Network access is forbidden in this test.'); },
     }, { filename: mainPath });
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
   afterAll(() => { runtime?.shutdown(); });
+
+  it('opens the briefing for the assigned owner and allows only reading in View as', async () => {
+    const read = { channelId: 'blog', action: 'read' };
+    expect((await alex('state')).viewer.creatorPageChannel).toBe('blog');
+    const result = await alex('studio:creatorPage', read);
+    const draft = { ...result.draft, title: 'Channel owner draft', access: 'anyone', items: [{ id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', kind: 'update', title: 'Update' }] };
+    const saved = await alex('studio:creatorPage', { channelId: 'blog', action: 'save', rev: result.rev, draft });
+    expect(saved.draft.title).toBe('Channel owner draft');
+    expect(await alex('studio:creatorPage', { channelId: 'blog', action: 'trends', query: 'citation' })).toMatchObject({ trends: [{ title: TREND }] });
+    expect(await alex('studio:creatorPage', { channelId: 'blog', action: 'trends', query: 'xyzzy' })).toEqual({ trends: [], hasMore: false });
+    await expect(sam('studio:creatorPage', read)).rejects.toMatchObject({ status: 403 });
+    await chris('team:view-as', { role: 'channel', channelId: 'blog' });
+    try {
+      expect((await chris('state')).viewer).toMatchObject({ preview: true, creatorPageChannel: 'blog' });
+      expect(await chris('studio:creatorPage', read)).toMatchObject({ draft: { title: 'Channel owner draft' }, reviewCode: '' });
+      await expect(chris('studio:creatorPage', { channelId: 'blog', action: 'publish', rev: saved.rev })).rejects.toMatchObject({ status: 403, code: 'preview' });
+    } finally {
+      await chris('team:view-as', { role: 'admin' });
+    }
+  });
 
   it('lists Ask AI in a channel owner’s layout by default, with no cost estimate in their state', async () => {
     const state = await alex('state');
