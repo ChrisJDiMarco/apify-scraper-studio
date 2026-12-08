@@ -161,7 +161,7 @@
 .simple-trend h3 { margin: 0; font-size: 18px; line-height: 1.3; letter-spacing: -.3px; }
 .simple-trend > p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--s-muted); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .simple-trend-actions { display: flex; gap: 8px; margin-top: 6px; }
-.simple-shell .simple-yes { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; font-size: 14.5px; font-weight: 650; color: var(--s-on-accent, var(--s-ink)); background: var(--s-accent); border: 0; border-radius: 14px; }
+.simple-shell .simple-yes { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; font-size: 14.5px; font-weight: 650; white-space: nowrap; color: var(--s-on-accent, var(--s-ink)); background: var(--s-accent); border: 0; border-radius: 14px; }
 .simple-shell .simple-yes:hover:not(:disabled) { background: var(--s-accent-strong); }
 .simple-shell .simple-skip { min-height: 46px; padding: 0 20px; font-size: 14.5px; font-weight: 600; color: var(--s-muted); background: var(--s-card); border: 1px solid var(--s-line); border-radius: 14px; }
 .simple-shell .simple-skip:hover:not(:disabled) { color: var(--s-ink); background: var(--s-bg); }
@@ -539,7 +539,6 @@
 .simple-shell .simple-kanban-move { display: grid; place-items: center; width: 26px; height: 26px; min-height: 26px; padding: 0; color: var(--s-muted); background: transparent; border: 0; border-radius: 8px; }
 .simple-shell .simple-kanban-move:hover { color: var(--s-ink); background: var(--s-bg); }
 .simple-kanban-col.stage-archived { opacity: .88; }
-.stage-archived .simple-kanban-buttons { flex-wrap: wrap; }
 .simple-shell .stage-archived .simple-kanban-buttons button { flex: 1 1 100%; white-space: nowrap; }
 .simple-kanban-drop { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--s-muted); }
 .simple-kanban-card .simple-trend-open { text-align: left; }
@@ -567,8 +566,9 @@
 .simple-kanban-card h3 { margin: 0; font-size: 15px; line-height: 1.35; letter-spacing: -.2px; }
 .simple-kanban-card > p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--s-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .simple-kanban-card .simple-trend-meta { font-size: 12px; }
-.simple-kanban-buttons { display: flex; gap: 6px; }
+.simple-kanban-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .simple-shell .simple-kanban-buttons button { flex: 1; justify-content: center; min-height: 34px; padding: 0 10px; font-size: 13px; }
+.simple-kanban-buttons > .simple-skip { white-space: nowrap; }
 .simple-kanban-status { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--s-muted); }
 .simple-kanban-status .simple-link { margin-left: auto; font-size: 12.5px; }
 .simple-shell .simple-kanban-read:hover:not(:disabled) { background: color-mix(in srgb, var(--s-mint) 80%, var(--s-mint-ink)); }
@@ -592,8 +592,8 @@
 
 /* Trend cards: Yes with its caret (trend-decision-sheet.jsx) fills the row as Yes alone did, and the caret stays narrow;
    who decided and why it matters sit under the description. */
-.simple-trend-actions .td-yes, .simple-kanban-buttons .td-yes { flex: 1; min-width: 0; }
-.simple-shell .td-yes > .simple-yes:first-child { flex: 1; min-width: 0; }
+.simple-trend-actions .td-yes, .simple-kanban-buttons .td-yes { flex: 1; }
+.simple-shell .td-yes > .simple-yes:first-child { flex: 1; }
 .simple-shell .td-yes .td-caret.simple-yes { flex: none; width: auto; padding: 0 10px; }
 .simple-shell .simple-kanban-buttons .td-yes .td-caret { flex: none; padding: 0 8px; }
 .simple-trend .tp-why, .simple-trend .tp-decided { padding-top: 2px; }
