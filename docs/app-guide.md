@@ -424,7 +424,7 @@ Use the date and platform filters to change the sample. Select a brand, platform
 
 **Program name** is required.
 
-**Research focus (optional)** guides what the AI looks for. It doesn't filter collection: accounts and communities are collected in full. LinkedIn keyword search uses it as its search term. Keep it under 500 characters. With a focus entered, **Also filter account and community collection by this focus** adds the focus to each X search and switches Reddit from newest posts to a keyword search inside your subreddits.
+**Research focus (optional)** guides AI and supplies the LinkedIn search term. Maximum 500 characters. **Also filter account and community collection by this focus** adds the term to X searches and switches Reddit to a keyword search in your communities.
 
 **Choose your sources**: tick a source and paste a list, one per line. Entries are cleaned and deduplicated on save. Limits: 1,000 targets per source, 2,000 per program.
 
@@ -449,13 +449,13 @@ Each ticked source has **Collection options**:
 - On demand: **Last few days (n8n default)** with **Search the last (days)** (default 7, up to now), or **Custom dates** with **Start date** and optional **End date** (inclusive, UTC).
 - Scheduled runs and **Run now** use the program's **Collection window**. **Complete UTC days** searches the selected number of finished days. **Rolling up to run start** searches 24 hours per selected day, with two extra hours for posts that arrive late.
 
-The **Schedule** tab previews when the next run should start and what it expects to search. For scheduled rolling runs, a source job with a known coverage gap can reach up to 24 additional hours back within the existing collection budget. Other source jobs use their regular windows. A run with an unconfirmed provider start pauses so the next scheduled job cannot repeat the unknown charge.
+**Schedule** previews the next start and expected window. Rolling schedules can search up to 24 extra hours for affected sources within the collection budget. An unconfirmed provider start pauses the schedule to prevent a duplicate charge.
 
-Open **Run history** from the program card and select a run to see its actual window, retained evidence and coverage by source. **Check a story** searches the run's saved posts by headline or source URL. It can show whether a post was outside the evidence window, passed discovery, or supported a trend or alert. The check reads saved data and does not start collection or AI work.
+Open **Run history** for actual windows, retained posts and source coverage. **Check a story** searches saved results by headline or URL and shows whether a match was retained, passed discovery or supported a trend or alert. It uses no paid services.
 
 **Spending limits per run**: **Collection budget (USD)** (default $10) caps Apify; **AI budget (USD)** (default $25) caps Claude. Both apply to every run.
 
-**Estimated cost per run** updates as you edit: **Apify collection: up to $X** (the worst case, with the number of Actor jobs) and **AI (all stages): about $Y** (with planned posts, batches and a per-stage line), plus warnings when a budget is below the estimate or too low to start. It says **Estimating…** while the first estimate loads; after an edit, the last estimate stays on screen, dimmed, with **Updating…**, until the new one arrives. **Add sources to see an estimate.** shows only when no source is ticked with targets. See [Costs and budgets](#costs-and-budgets).
+**Estimated cost per run** shows the Apify maximum and an AI estimate by stage, with warnings for low budgets. Add a source with targets to see an estimate. See [Costs and budgets](#costs-and-budgets).
 
 **Approve themes automatically** sends eligible trends to tagging and reports within the AI budget. An uncertain editorial comparison still sends the run to review.
 
@@ -503,28 +503,26 @@ Models: Claude Fable 5.1, Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 4.5. 
 
 ### Starting a run
 
-Under **Evidence for this run**, choose **Collect configured sources** (runs Apify; shows the estimate and "Collection cap $X · AI budget $Y") or **Use saved collections** (reuse up to 50 earlier collections; in the Semrush workspace, these are collections from earlier research runs in this workspace). The program's date window still applies to reused posts.
+Under **Evidence for this run**, choose **Collect configured sources** (Apify) or **Use saved collections** (up to 50, scoped to the Semrush workspace there). The program's window still applies.
 
-Click **Start research**. A confirmation shows the estimate against the caps, for example "about $4.20 AI (cap $25.00), up to $3.10 on Apify (cap $10.00)" (the AI figure is for finding trends; writing reports is confirmed when you write them, unless **Approve themes automatically** is on). Runs that reuse saved collections say nothing is spent on Apify, and on Codex it notes that the AI cap doesn't apply. Before anything is spent, the app also checks that Claude can use every model the program needs, that the AI budget is large enough to start, and that the collection budget covers every Actor's smallest cap; if not, it stops with a message ending "Nothing was started." and no run is created.
+**Start research** confirms the estimated AI cost and collection maximum. Saved collections have no Apify cost. Manual report approval has its own estimate. Codex runs are exempt from the AI cap. The app checks model access and minimum budgets before starting.
 
 Quick scans appear in **Run history** too, marked **Quick scan** with the topic, the window and the platforms, and they don't count as the program's own search when you start research.
 
 ### Watching a run
 
-The run panel shows the current message, a status (**Queued**, **Running**, **Awaiting review**, **Succeeded**, **Partial**, **Failed**, **Cancelled**), the start time, **Recorded cost** (Claude spend for the run and its reports) and **Reserved budget**. Counters show **Retained evidence items**, **Discovery batches** and **Classification batches**. **Open in Sheets** appears once posts are kept. Warnings appear as a list, errors in a red box.
-
-Messages run from "Collecting X 2/4 · LinkedIn 1/1 · Reddit 0/3 (3 of 8 source jobs)" through "Discovering trends · Twitter batch 2" to the review pause, then "Tagging posts · Reddit batch 3" and "Writing the trends report · <theme>". With a studio-wide AI limit, a step can wait first: "Waiting for a free AI slot (next in line) · …".
+The run panel shows status, current step, start time, recorded cost, reserved budget and counters for evidence, discovery and classification. **Open in Sheets** appears when evidence is kept. A step can wait for a free AI slot.
 
 ### Reviewing themes
 
-At **Awaiting review**, use **Trends** or the run panel's **Needs your OK** list. Each box starts from the team's Yes or Skip on Trends (only a Yes is ticked) and says who decided ("Skipped by Sam"). Each trend has **Write “<trend>”**, a sources badge, score chips (tier and score, velocity, gap signal, taxonomy category and zone, **Matches tracked theme "…"**), name warnings such as "Name: too long 7w", editable **Trend name** and **Description**, and **Source references (N)**. Tick the trends to write and press **Write reports**: a confirmation shows the estimate against what's left of the run's AI budget, and says how many trends the team skipped will be written anyway and how many will be skipped. Edited names become the tracked names.
+At **Awaiting review**, select trends in **Trends** or **Needs your OK**. The run starts from the team's Yes or Skip decisions. Inspect scores and sources, edit trend names and descriptions, then select **Write reports**. The confirmation shows estimated spend and how skipped trends will be handled. Edited names become tracked names.
 
 ### Cancel, retry and outputs
 
 - **Cancel run** works while a run is queued, running or awaiting review, after a confirmation (**Keep it running** backs out). Finished outputs are kept.
 - Failed, partial and cancelled runs show **Total retry budget (USD)** and **Retry unfinished outputs**. The budget is the run's new total AI budget, including what it already spent, and can't be below what is reserved. To add $10 to a $25 run, enter 35.
-- **Emailed when a run stops** (browser studio, when email is on): a research run, quick scan, its trends report or a content run that ends **Failed** or **Partial** emails every enabled admin and the member who started it, with the run's title, the step it got to ("Tagging posts · batch 64 of 65"), the error (with file paths, keys and tokens taken out), the recorded cost and **Open Golden Thread**. A cancelled run sends nothing, a report run inside a research run is covered by that run's email, and a retry that stops again within 30 minutes doesn't send another. The Mac app never emails.
-- Retry resumes where the run stopped: finished Apify jobs, evidence, discovery and tagging batches, synthesis, matching and finished reports are kept. If a prompt the run used was changed since it started, retry asks **Use the newest prompts?** first (see [Prompts](#prompts)). Apify jobs still running when the run stopped are picked up from Apify, not paid for twice. Jobs you cancelled start again.
+- **Emailed when a run stops** (web, with email on) sends enabled admins and the starter the run title, step, redacted error, cost and studio link on failure or partial completion. The parent covers its report runs. Cancellation and repeat failures within 30 minutes send nothing.
+- Retry reuses saved collection jobs, analysis, tagging and reports, and resumes known active Apify jobs. Cancelled jobs start again. If prompts changed, the app offers **Use the newest prompts?** See [Prompts](#prompts).
 - **Saved outputs** lists the run's reports and toolkits, each with **Create content**. **Export run** writes them (Markdown, HTML, JSON, images) with a manifest to the data folder's exports. **Publish to Google Drive**, when set up, creates Docs named `Priority_Trends_<Theme>_<date>` (trends reports) and `<Theme>__<date>` (toolkits).
 
 ### Schedules
@@ -535,8 +533,6 @@ The schedule box shows **Run on demand**, **Schedule is on** or **Schedule is pa
 - After sleep, only the latest missed time runs.
 - Scheduled runs skip a time if the program is still running. Trends awaiting review can accumulate in **Needs your OK** while the schedule continues. Reports still require approval unless automatic approval is enabled.
 - A failed, partial or cancelled scheduled run pauses the schedule with "Schedule paused: <reason>". Fix it, then **Resume schedule**.
-- Themes still need your review unless **Approve themes automatically** is on.
-
 ## How a research run works
 
 | Stage | What happens | Where results land |
@@ -558,7 +554,7 @@ The schedule box shows **Run on demand**, **Schedule is on** or **Schedule is pa
 - **Reddit** scrolls each subreddit's newest posts back toward the window start, in parallel groups of subreddits. Each group may return up to 1.5× **Target items per platform** results. Time limit 120 minutes.
 - **LinkedIn keyword search** searches the focus. Time limit 60 minutes.
 - Per-job sizes come from **Advanced research controls**. If a job fails, times out or hits its spending cap, the posts it already collected are kept, with a warning such as "reddit job ended ABORTED (time limit); kept the 412 rows it collected."
-- If some jobs fail, the run stops with "N of M source jobs failed; K finished and are saved for the retry." Retry reuses the finished jobs.
+- Successful batches are saved for retry. A scheduled rolling run can analyze available evidence with an incomplete coverage warning and attempt a later catch-up.
 
 ### Evidence preparation
 
@@ -582,7 +578,7 @@ Research compares fresh posts with earlier observations and saved report summari
 - **Renewed discussion** needs at least four fresh, distinct posts from three authors. **New development** needs a specific change supported by at least one fresh cited post.
 - **Needs editorial review** flags uncertain comparisons. It depends on the evidence of a change. The confidence thresholds under Tagging apply to post classification.
 - **Possible breaking news** can alert admins and editors in Inbox when a significant event happened within 48 hours and at least two posts from different authors corroborate it with distinct wording.
-- In a program's **Automation** tab, enable official Google Search updates to see announcements from the Google Search Status Dashboard in Inbox. Its notices distinguish advance announcements, rollouts, and completion. Changes to an incident update the existing item, and related social evidence can appear with the official notice.
+- Enable **Official Google Search updates** under **Automation** to get Google Search Status Dashboard notices in Inbox. Advance notices, launches and completions update the same incident and can show related social evidence.
 
 ### Theme scoring
 

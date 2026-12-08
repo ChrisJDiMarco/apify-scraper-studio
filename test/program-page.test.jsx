@@ -118,10 +118,15 @@ it('checks a story from the selected run and only opens safe source URLs', async
     { id: 'm2', url: 'javascript:alert(1)', text: 'An unsafe URL', reason: 'Below the discovery threshold' },
   ] } }));
   const run = { ...runs[0], window: { startAt: '2026-10-13T08:00:00Z', endAt: '2026-10-14T10:00:00Z' }, coverage: { retainedCount: 8, discoveryEligibleCount: 6 },
-    collectionReceipt: { coverageComplete: false, sourceCoverage: [{ jobId: 'job-1', platform: 'reddit', status: 'capped', targetCount: 4 }] } };
+    collectionReceipt: { coverageComplete: false, sourceCoverage: [
+      { jobId: 'job-1', platform: 'reddit', sourceId: 'reddit', status: 'capped', targetCount: 4 },
+      { jobId: 'job-2', platform: 'linkedin', sourceId: 'linkedin-search', status: 'unknown', uncertainStart: true },
+    ] } };
   render(<ProgramRunReceipt program={program} run={run} api={{ readStudioRun }} canCheckStory={true} />);
   expect(screen.getByText('Searched window')).toBeInTheDocument();
   expect(screen.getByText('Reached collection limit')).toBeInTheDocument();
+  expect(screen.getByText('LinkedIn keyword search')).toBeInTheDocument();
+  expect(screen.getByText('Provider start could not be confirmed.')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Open source/ })).toBeNull();
   fireEvent.change(screen.getByLabelText('Headline or source URL'), { target: { value: 'Spam update' } });
   fireEvent.click(screen.getByRole('button', { name: 'Check this run' }));

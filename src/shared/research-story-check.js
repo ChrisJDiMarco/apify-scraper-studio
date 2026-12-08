@@ -54,9 +54,18 @@ function sourceRow(row) {
   };
 }
 
-function matchesStory({ url, text }, query) {
+function linkedStoryUrls(raw = {}) {
+  const xLinks = Array.isArray(raw.entities?.urls) ? raw.entities.urls : [];
+  return [
+    raw.url_overridden_by_dest, raw.link, raw.article?.url, raw.article?.link,
+    ...xLinks.slice(0, 30).map((link) => link?.unwound_url || link?.expanded_url || link?.expandedUrl),
+  ];
+}
+
+function matchesStory({ url, text }, query, raw) {
   if (query.url) {
     if (storyUrl(url) === query.url) return true;
+    if (linkedStoryUrls(raw).some((value) => storyUrl(value) === query.url)) return true;
     return (text.match(/https?:\/\/[^\s<>"')\]]+/g) || []).some((value) => storyUrl(value.replace(/[.,;]+$/, '')) === query.url);
   }
   const tokens = new Set(words(text));
@@ -110,7 +119,7 @@ async function checkResearchStory({ query: input, run, program, items, datasets,
   }
   for (const item of items) {
     const row = sourceRow(item);
-    if (matchesStory(row, query)) add(row, item);
+    if (matchesStory(row, query, item.raw || undefined)) add(row, item);
   }
   let skippedRows = false;
   let remaining = SOURCE_ROW_LIMIT;
@@ -129,8 +138,9 @@ async function checkResearchStory({ query: input, run, program, items, datasets,
     for (let index = 0; index < end && matches.size < MATCH_LIMIT; index++) {
       const item = rows[index];
       if (!item) continue;
-      const row = sourceRow({ ...item, platform: item.platform || dataset.platform, raw: item.raw || raws?.[index] });
-      if (matchesStory(row, query)) add(row, retained.get(row.id), jobWindow);
+      const raw = item.raw || raws?.[index];
+      const row = sourceRow({ ...item, platform: item.platform || dataset.platform, raw });
+      if (matchesStory(row, query, raw || undefined)) add(row, retained.get(row.id), jobWindow);
     }
   }
   const results = [...matches.values()].sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status)).slice(0, MATCH_LIMIT);
