@@ -449,7 +449,7 @@ describe('StudioSidebar: the unified pipeline', () => {
   it('draws the stages on one spine, each a group named for its page, with no layout switch', () => {
     sidebar({ nav: unifiedNav() });
     const pipeline = main().getByRole('group', { name: 'Pipeline' });
-    expect(within(pipeline).getAllByRole('group').filter((node) => node.classList.contains('sb-stage')).map((node) => node.getAttribute('aria-label'))).toEqual(['Research programs', 'Trends', 'Assets', 'Calendar']);
+    expect(within(pipeline).getAllByRole('group').filter((node) => node.classList.contains('sb-stage')).map((node) => node.getAttribute('aria-label'))).toEqual(['Research programs', 'Trends', 'Assets', 'Results']);
     expect(pipeline.querySelectorAll('.sb-node')).toHaveLength(4);
     expect(within(pipeline).queryByRole('button', { name: /tools$/ })).not.toBeInTheDocument(); // no stage has tools to fold
     expect(screen.queryByRole('radiogroup', { name: 'Layout' })).not.toBeInTheDocument();

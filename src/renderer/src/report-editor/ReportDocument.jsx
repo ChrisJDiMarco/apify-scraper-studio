@@ -15,7 +15,7 @@ import { ariaKey } from '../platform.js';
 import { contentExtensions, jsonToMarkdown, safeHref } from './markdown.js';
 import { FIELD, anchorFromSelection, applyRemoteUpdate, createReportYDoc, findQuote, fromBase64, newClientId, resolveAnchor } from './ydoc.js';
 import { createDocSync } from './sync.js';
-import { MarkdownLink, NoteHighlights, NoteShortcut, refreshNoteHighlights } from './extensions.js';
+import { ClaimHighlights, MarkdownLink, NoteHighlights, NoteShortcut, refreshClaimHighlights, refreshNoteHighlights } from './extensions.js';
 import { subscribePersonEvents, takeNoteFocus } from './events.js';
 import { NotesPanel } from './NotesPanel.jsx';
 import { HistoryMenu, versionWhen } from './HistoryMenu.jsx';
@@ -85,7 +85,7 @@ function SaveStatus({ status, onRetry }) {
 // original says whose edits go). `onMarkdown(md)` after each save; `onSaved({ markdown, result, restored? })`;
 // `onText(md)` as the text changes (debounced); `onUnsaved(bool)` while a save is failing; `barEnd` sits at the end of
 // the bar (the editor's Done). The ref offers flush(), markdown(), selectText(excerpt) and the editor.
-export const ReportDocument = forwardRef(function ReportDocument({ api = {}, asset, markdown = '', web = false, editable = false, edited = null, baseEditedAt = '', variant = 'reader', autoFocus = false, members: membersIn = null, onMarkdown, onSaved, onText, onUnsaved, barEnd = null, label = '' }, ref) {
+export const ReportDocument = forwardRef(function ReportDocument({ api = {}, asset, markdown = '', web = false, editable = false, edited = null, baseEditedAt = '', variant = 'reader', autoFocus = false, members: membersIn = null, onMarkdown, onSaved, onText, onUnsaved, claims = null, onClaim, barEnd = null, label = '' }, ref) {
   const viewer = useViewer();
   const confirm = useConfirm();
   const assetId = asset?.id || '';
@@ -157,6 +157,8 @@ export const ReportDocument = forwardRef(function ReportDocument({ api = {}, ass
   const currentMarkdown = useCallback(() => (doc ? jsonToMarkdown(yXmlFragmentToProsemirrorJSON(doc.ydoc.getXmlFragment(FIELD))) : String(markdown || '')), [doc, markdown]);
 
   const openNote = useCallback((noteId) => { setActiveId(noteId); setPanelOpen(true); }, []);
+  const claimOptions = useRef(null);
+  claimOptions.current = { claims, onClaim };
   const editor = useEditor({
     extensions: doc ? [
       ...contentExtensions(),
@@ -164,6 +166,7 @@ export const ReportDocument = forwardRef(function ReportDocument({ api = {}, ass
       Collaboration.configure({ document: doc.ydoc, field: FIELD }),
       ...(awareness ? [CollaborationCaret.configure({ provider: { awareness }, user: { id: me, name: viewer?.name || 'Someone', color: myColor } })] : []),
       NoteHighlights.configure({ getNotes: () => notesRef.current, getActive: () => activeRef.current, onOpen: openNote }),
+      ClaimHighlights.configure({ getClaims: () => claimOptions.current.claims || [], onOpen: (id) => claimOptions.current.onClaim?.(id) }),
       MarkdownLink,
       NoteShortcut.configure({ onAddNote: () => addNoteRef.current?.() }),
     ] : [...contentExtensions()],
@@ -176,6 +179,7 @@ export const ReportDocument = forwardRef(function ReportDocument({ api = {}, ass
     onSelectionUpdate: ({ editor: current }) => senseSlash(current),
   }, [doc, awareness, canEdit]);
   editorRef.current = editor;
+  useEffect(() => { refreshClaimHighlights(editor); }, [editor, claims]);
 
   // Leaving the report (unmount) sends what is left; losing edit rights or the report itself (a switched workspace)
   // stops saving without sending it. Declared before the autosave so its cleanup runs first.

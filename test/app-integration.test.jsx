@@ -70,16 +70,17 @@ describe('pages both layouts share', () => {
     await waitFor(() => expect(api.setViewPrefs).toHaveBeenCalledWith({ inboxSeenAt: expect.any(String) }));
   });
 
-  it('opens the Calendar in Simple and in Advanced', async () => {
+  it('opens Results and retains Upcoming in both layouts', async () => {
     await openStudio();
-    fireEvent.click(navButton('Calendar'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Calendar' })).toBeInTheDocument();
+    fireEvent.click(navButton('Results'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Results' })).toBeInTheDocument();
     cleanup(); delete window.apifyStudio;
     await openStudio({ uiMode: 'classic' });
-    fireEvent.click(navButton('Calendar'));
-    expect((await screen.findAllByRole('heading', { level: 1, name: 'Calendar' })).length).toBeGreaterThan(0); // the top bar names the page too
+    fireEvent.click(navButton('Results'));
+    expect((await screen.findAllByRole('heading', { level: 1, name: 'Results' })).length).toBeGreaterThan(0); // the top bar names the page too
+    fireEvent.click(screen.getByRole('button', { name: 'Upcoming' }));
     expect(document.querySelector('.cal-page')).toBeInTheDocument();
-    expect(navButton('Calendar')).toHaveAttribute('aria-current', 'page');
+    expect(navButton('Results')).toHaveAttribute('aria-current', 'page');
   });
 
   it('lists Prompts in Studio setup and opens the Prompt Library there', async () => {
@@ -106,7 +107,7 @@ describe('share links', () => {
     fireEvent.click(document.querySelector('[data-spot="nav.trends"]'));
     await waitFor(() => expect(window.location.hash).toBe('#/trends'));
     fireEvent.click(document.querySelector('[data-spot="nav.calendar"]'));
-    await waitFor(() => expect(window.location.hash).toBe('#/calendar'));
+    await waitFor(() => expect(window.location.hash).toBe('#/results'));
     act(() => { window.history.back(); });
     await waitFor(() => expect(document.querySelector('[data-spot="nav.trends"]')).toHaveAttribute('aria-current', 'page'));
     expect(window.location.hash).toBe('#/trends');

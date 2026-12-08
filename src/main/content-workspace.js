@@ -9,8 +9,11 @@ const research = require('../shared/research-program');
 const researchPrompts = require('../shared/research-prompts');
 const intel = require('../shared/research-intel');
 const voice = require('../shared/share-of-voice');
+const { dailyCoverage, singleCompleteRoster } = require('../shared/voice-coverage');
+const { trendOpportunity } = require('../shared/trend-opportunity');
 const programScope = require('./program-scope');
 const { summarizeInfluencers } = require('./program-influencers');
+const results = require('./publication-results');
 const recurring = require('../shared/recurring-trends');
 const { matchingOfficialUpdate, sameBreakingStory } = require('../shared/news-identity');
 const { mergeOfficialSearchUpdates } = require('./official-search-updates');
@@ -92,7 +95,7 @@ const LEGACY_SEMRUSH_BRAND_FIELDS = Object.freeze({
 // onRunEvent (optional) hears when a run started from an Ask AI conversation reaches a point worth posting there (a quick
 // scan's trends report, trends waiting for an OK, reports written, a stop): { type, key, identityId, conversationId, run,
 // report?, error?, attempt? } → { messageId } | null (src/main/ask-followups.js). It never fails a run.
-function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates } = {}) {
+function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, getCallerChannel = () => '', trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates, measureLinkedInPublication, canMeasureLinkedIn = () => false } = {}) {
   if (!root || typeof runAI !== 'function') throw new Error('Studio storage and AI host are required.');
   // One workspace or several (src/main/workspace-policy.js). Single mode keeps one workspace of the package's edition,
   // shown as policy.name (Main); the others are hidden (archived), never deleted. See migrateWorkspacePolicy below.
@@ -125,6 +128,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   let state;
   try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw new Error('Studio data could not be read. Restore the saved state before continuing.'); state = fresh(); }
   state.detections ||= [];
+  state.publications ||= [];
   const active = new Map(); const stopped = new Set(); const publishing = new Set();
   let shuttingDown = false;
   let researchScheduleTimer;
@@ -313,7 +317,69 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     if (allowed && !allowed.has(program.id)) throw new Error('Research program unavailable.');
     return program;
   }
+  const linkedinMeasurements = new Set();
+  function eligibleLinkedIn(publication) {
+    return publication.platform === 'linkedin' && (/^\d{15,22}$/).test(publication.providerId) && publication.distribution === 'organic'
+      && /^(?:semrush|https:\/\/www\.linkedin\.com\/company\/semrush\/?)$/i.test(publication.account)
+      && workspace(publication.workspaceId).editionId === 'semrush' && canMeasureLinkedIn();
+  }
+  function visiblePublications(channelId = '', programId = '') {
+    const workspaceId = currentWorkspaceId();
+    const ownChannel = getCallerChannel();
+    if (channelId && ownChannel && channelId !== ownChannel) return [];
+    const channel = ownChannel || channelId;
+    const scope = callerPrograms();
+    const index = programScope.indexStudio(state);
+    const editionId = workspace(workspaceId).editionId;
+    const runs = new Map(state.contentRuns.filter(row => row.workspaceId === workspaceId).map(row => [row.id, row]));
+    const assets = new Map(state.assets.filter(asset => asset.workspaceId === workspaceId).map(asset => [asset.id, asset]));
+    const rows = new Map(state.publications.filter(row => row.workspaceId === workspaceId).map(row => [row.key, row]));
+    const savedIds = new Set([...rows.values()].map(row => row.id));
+    const linked = new Set([...rows.values()].flatMap(row => row.attachments.map(item => item.assetId)));
+    for (const asset of assets.values()) {
+      if (linked.has(asset.id) || asset.review?.status !== 'published') continue;
+      const link = results.publicationLink(asset.review.link);
+      if (!link) continue;
+      const run = runs.get(asset.runId);
+      const assetChannel = kit().kitFolderFor(asset.deliverableId, editionId)?.id || '';
+      const attachment = results.attachmentFor(asset, run, index, assetChannel, run?.kit?.sourceTitle || '');
+      const existing = rows.get(link.key);
+      if (existing && ((existing.ownerProgramId || '') !== attachment.programId || (existing.ownerChannelId || '') !== attachment.channelId)) continue;
+      const row = results.recordPublication(existing ? [existing] : [], { workspaceId, attachment, input: {}, link, by: asset.review.by || SYSTEM, now: asset.review.at || stamp() });
+      rows.set(row.key, row);
+    }
+    return [...rows.values()].flatMap(row => {
+      if (scope && row.ownerProgramId && !scope.has(row.ownerProgramId) || channel && row.ownerChannelId !== channel) return [];
+      const attachments = row.attachments.filter(item => assets.has(item.assetId) && (!scope || !item.programId || scope.has(item.programId))
+        && (!programId || item.programId === programId) && (!channel || item.channelId === channel));
+      if (!attachments.length) return [];
+      const { key: _key, ...result } = row;
+      return [{ ...result, attachments, ...(savedIds.has(row.id) ? {} : { legacy: true }) }];
+    });
+  }
   const datasetOwner = (dataset) => state.datasetOwners[dataset.id] || dataset.workspaceId || datasetFallback();
+  function keepCollectedPublicationMeasurements(program, datasetIds, items) {
+    if (!datasetIds?.length || !state.publications.some(row => row.workspaceId === program.workspaceId && row.ownerProgramId === program.id && row.platform === 'linkedin')) return;
+    const selected = new Set(datasetIds);
+    const dates = new Map(researchDatasets(program.workspaceId).filter(row => selected.has(row.id) && row.programId === program.id).map(row => [row.id, row.createdAt]));
+    const byKey = new Map(state.publications.flatMap((row, index) => row.workspaceId === program.workspaceId && row.ownerProgramId === program.id && row.platform === 'linkedin' ? [[row.key, index]] : []));
+    const now = stamp();
+    for (const item of items) {
+      if (item.platform !== 'linkedin' || (item.type && item.type !== 'post') || !item.raw) continue;
+      const link = results.publicationLink(item.url);
+      const index = byKey.get(link?.key);
+      if (index === undefined) continue;
+      const publication = state.publications[index];
+      const observedAt = item.raw.scrapedAt || dates.get(item.datasetId);
+      if (!Number.isFinite(Date.parse(observedAt)) || Date.parse(observedAt) > Date.parse(now) || !publication.publishedAt || Date.parse(observedAt) < Date.parse(publication.publishedAt)) continue;
+      const { metrics } = research.researchMetrics(item);
+      const measured = Object.fromEntries([['reactions', metrics.likes], ['comments', metrics.comments], ['shares', metrics.shares]]
+        .filter(([, value]) => Number.isSafeInteger(value) && value >= 0));
+      if (!Object.keys(measured).length) continue;
+      const observation = results.observationFor({ observedAt: new Date(observedAt).toISOString(), metrics: measured, source: 'saved-collection', sourceUrl: link.url }, now);
+      state.publications[index] = results.withObservation(publication, observation);
+    }
+  }
   function researchDatasets(workspaceId) {
     const runs = new Map(state.researchRuns.filter((run) => run.workspaceId === workspaceId).map((run) => [run.id, run]));
     return getDatasets().filter((dataset) => datasetOwner(dataset) === workspaceId).flatMap((dataset) => {
@@ -1344,7 +1410,20 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         all = collection.items; run.collectionReceipt = collection.receipt; for (const datasetId of collection.datasetIds || []) state.datasetOwners[datasetId] = run.workspaceId;
         run.warnings = [...new Set([...(run.warnings || []), ...(collection.receipt?.warnings || []).filter(warning => !/^Planned counts/.test(warning))])];
         // Raw provider rows carry the fields the n8n tabs show (handles, titles, subreddits).
-        if (collection.datasetIds?.length) { const rawById = new Map(); for (const datasetId of collection.datasetIds) { try { const stored = await readDataset(datasetId); for (const item of withRaw(stored.items || [], stored.rawItems)) if (item.raw) rawById.set(item.id, item.raw); } catch (_) { /* Normalized rows remain usable. */ } } all = all.map(item => (rawById.has(item.id) && !item.raw ? { ...item, raw: rawById.get(item.id) } : item)); }
+        if (collection.datasetIds?.length) {
+          const storedById = new Map();
+          for (const datasetId of collection.datasetIds) {
+            try {
+              const stored = await readDataset(datasetId);
+              for (const item of withRaw(stored.items || [], stored.rawItems)) storedById.set(item.id, { datasetId, raw: item.raw });
+            } catch { /* Normalized rows remain usable. */ }
+          }
+          all = all.map(item => {
+            const saved = storedById.get(item.id);
+            return saved ? { ...item, datasetId: item.datasetId || saved.datasetId, raw: item.raw || saved.raw } : item;
+          });
+          if (!quick) keepCollectedPublicationMeasurements(program, collection.datasetIds, all);
+        }
       }
       evidence = research.prepareResearchEvidence({ runId: run.id, program, items: all, sourceWindows: run.collectionReceipt?.sourceCoverage }); write(file(run.id, 'evidence.json'), evidence); run.coverage = evidence.receipt;
       const savedProgram = !quick && state.programs.find((row) => row.id === run.programId && row.workspaceId === run.workspaceId);
@@ -2746,6 +2825,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (existing) scopedProgram(existing.id);
       staleSave(existing, payload.baseUpdatedAt, 'this program');
       if (existing?.shareOfVoiceDataAt) p.shareOfVoiceDataAt = existing.shareOfVoiceDataAt;
+      if (existing?.publicationDataAt) p.publicationDataAt = existing.publicationDataAt;
       if (existing?.shareOfVoice) Object.assign(p, { shareOfVoice: existing.shareOfVoice, shareOfVoiceEnabled: existing.shareOfVoice.enabled });
       p.schedule = scheduleState(p.schedule, existing?.schedule);
       state.programs = state.programs.filter(row => row.id !== p.id); state.programs.push(p); save();
@@ -2857,6 +2937,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const caps = callerCaps();
       const mayConfigure = caps.has('*') || caps.has('managePrograms');
       const canReadPosts = caps.has('*') || caps.has('readResearch');
+      const publicationMarkers = (range) => overview || !(caps.has('*') || caps.has('readAssets')) ? [] : visiblePublications('', program.id)
+        .filter(row => row.publishedAt && row.publishedAt.slice(0, 10) >= range.start && row.publishedAt.slice(0, 10) <= range.end && (!query.platform || query.platform === row.platform))
+        .sort((a, b) => a.publishedAt.localeCompare(b.publishedAt)).slice(0, 100)
+        .map(row => ({ id: row.id, day: row.publishedAt.slice(0, 10), title: row.attachments[0].title, platform: row.platform, at: row.publishedAt }));
+
       const includePosts = !aggregateOnly && (canReadPosts || Boolean(candidate));
       const detailAccess = overview ? {} : { canReadPosts };
       const settings = collectionSample || (mayConfigure && !aggregateOnly) ? config : { enabled: config.enabled, source: config.source, changedAt: config.changedAt, terms: config.terms, brands: config.brands.map(({ name }) => ({ name })) };
@@ -2866,7 +2951,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const { posts, importedAt } = voiceImport(program.id);
         const summary = voice.trackingSummary(config, posts, query, now, undefined, { overview, includePosts });
         const platforms = new Set(posts.filter((post) => post.publishedAt.slice(0, 10) >= summary.start && post.publishedAt.slice(0, 10) <= summary.end).map((post) => post.platform));
-        return { settings, ...detailAccess, ...summary, refreshedAt: importedAt, coverage: { platforms: [...platforms], failed: 0, partial: 0, datasets: importedAt ? 1 : 0 } };
+        return { settings, ...detailAccess, ...summary, publicationMarkers: publicationMarkers(summary), refreshedAt: importedAt, coverage: { platforms: [...platforms], failed: 0, partial: 0, datasets: importedAt ? 1 : 0 } };
       }
       const runs = state.researchRuns.filter((run) => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan');
       const runById = new Map(runs.map((run) => [run.id, run]));
@@ -2927,7 +3012,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           .slice(0, 18).map(({ platform, text }) => ({ platform, text: text.slice(0, 280) }));
         return { sample };
       }
-      const summary = voice.trackingSummary(config, posts.values(), query, now, dates, { overview, includePosts });
+      const summary = voice.trackingSummary(config, posts.values(), query, now, dates, { overview, includePosts,
+        comparisonCoverage: (start, end) => {
+          const period = dailyCoverage(runs, program, start, end, query.platform);
+          if (!period.some(day => Object.values(day.platforms).some(status => status !== 'unknown'))) return undefined;
+          return singleCompleteRoster(period) ? Object.keys(period[0].platforms) : [];
+        },
+      });
       const relevant = coverage.filter((entry) => overlaps(entry.window, summary));
       const failedRunsIn = (range) => runs.filter((run) => !run.collectionReceipt && run.stage === 'collecting' && ['failed', 'partial', 'cancelled'].includes(run.status) && overlaps(windowOf(run, run.finishedAt || run.updatedAt || run.createdAt), range));
       const failedRuns = failedRunsIn(summary);
@@ -2939,7 +3030,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const incomplete = coverage.some((entry) => (entry.failed || entry.partial) && (!entry.platform || !query.platform || query.platform === entry.platform) && overlaps(entry.window, both));
         if (incomplete || failedRunsIn(both).length || selected.some((platform) => !comparison.platforms.includes(platform))) summary.comparison = null;
       }
-      return { settings, ...detailAccess, ...summary, refreshedAt, coverage: {
+      const days = overview ? [] : dailyCoverage(runs, program, summary.start, summary.end, query.platform);
+      return { settings, ...detailAccess, ...summary, publicationMarkers: publicationMarkers(summary), refreshedAt, coverage: {
+        days,
+
         platforms: [...new Set(relevant.map((entry) => entry.platform).filter(Boolean))],
         expected, failed: relevant.filter((entry) => entry.failed).length + failedRuns.length,
         partial: relevant.filter((entry) => entry.partial).length, datasets: relevant.length,
@@ -3247,12 +3341,40 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         query: storyQuery, run, program: input.program, items: evidence.items || [], datasets, readDataset,
       }).then((storyCheck) => ({ ...publicRun(run), storyCheck }));
     },
+    async readTrendOpportunities({ programId } = {}) {
+      const program = scopedProgram(programId);
+      const current = clock();
+      const cutoff = new Date(current.getTime() - 30 * 86400000).toISOString();
+      const runs = state.researchRuns.filter(run => run.workspaceId === program.workspaceId && run.programId === program.id
+        && run.origin !== 'quick-scan' && run.createdAt >= cutoff).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12);
+      const report = await api.readShareOfVoice({ programId, days: 14 }, { aggregateOnly: true });
+      const seen = new Set();
+      const entries = [];
+      for (const run of runs) {
+        const themes = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []).filter(theme => !seen.has(theme.id));
+        let postIndex = new Map();
+        try { postIndex = new Map((read(file(run.id, 'evidence.json')).items || []).map(item => [item.id, item])); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+        for (const theme of themes) {
+          seen.add(theme.id);
+          if (run.decisions?.[theme.id] === 'passed' || run.archivedThemes?.[theme.id]) continue;
+          const posts = (theme.evidenceIds || []).flatMap(key => postIndex.has(key) ? [postIndex.get(key)] : []);
+          entries.push({ themeId: theme.id, runId: run.id, name: theme.name,
+            ...trendOpportunity({ theme, report, posts, program, now: current.getTime() }) });
+        }
+      }
+      entries.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)) || a.name.localeCompare(b.name) || a.themeId.localeCompare(b.themeId));
+      return { entries, programId, start: report.start || '', end: report.end || '' };
+    },
     readProgramInfluencers({ programId, runId } = {}) {
       const caps = callerCaps();
       if (callerRole() !== 'admin' && !caps.has('*') && !caps.has('readResearch')) throw refusal('outOfScope', {}, 403);
       const program = scopedProgram(programId);
       let collected = state.researchRuns.filter((run) => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan')
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const until = stamp();
+      const since = new Date(Date.parse(until) - 30 * 86400000).toISOString();
+      if (!runId) collected = collected.filter(run => run.createdAt >= since && ['succeeded', 'awaiting-review', 'partial'].includes(run.status)).slice(0, 35);
       if (runId !== undefined) {
         const run = collected.find((entry) => entry.id === runId && ['succeeded', 'partial'].includes(entry.status));
         if (!run) throw refusal('outOfScope', {}, 404);
@@ -3267,13 +3389,55 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           if (!Array.isArray(items) || !items.length) continue;
           included.push(run.createdAt || '');
           yield items;
-          if (included.length === 5) return;
         }
       }
-      const result = summarizeInfluencers(batches());
-      return { ...result, runCount: included.length, firstRunAt: included.at(-1) || '', lastRunAt: included[0] || '' };
+      const result = summarizeInfluencers(batches(), runId ? {} : { since, until });
+      const watchlist = state.influencerWatchlists?.[program.id] || {};
+      const followed = new Set(program.sourceGroups.filter(group => group.enabled && ['x', 'linkedin-profile'].includes(group.sourceId)).flatMap(group => group.targets.map(target => target.toLowerCase())));
+      return { ...result, candidates: result.candidates.map(row => ({ ...row, decision: followed.has(row.target.toLowerCase()) ? 'following' : watchlist[row.key]?.decision || '', canFollow: Boolean(row.qualified && row.target) })),
+        watchlist: Object.values(watchlist).map(copy), programUpdatedAt: program.updatedAt || '', runCount: included.length, firstRunAt: included.at(-1) || '', lastRunAt: included[0] || '' };
     },
-    readStudioAsset({ assetId }) { return assetResult(owned(state.assets, assetId)); },
+    decideProgramInfluencer({ programId, candidateKey, decision, baseUpdatedAt } = {}) {
+      const program = scopedProgram(programId);
+      const candidate = api.readProgramInfluencers({ programId }).candidates.find(row => row.key === candidateKey);
+      if (!candidate || !['shortlist', 'dismiss', 'follow'].includes(decision)) throw refusal('outOfScope', {}, 404);
+      if (candidate.decision === 'following') return { decision: 'following' };
+      if (decision === 'follow') {
+        if (!candidate.canFollow) throw new Error('Following needs a verified profile and original posts on at least two days.');
+        const sourceId = candidate.platform === 'linkedin' ? 'linkedin-profile' : 'x';
+        const group = program.sourceGroups.find(row => row.enabled && row.sourceId === sourceId);
+        const sourceGroups = group ? program.sourceGroups.map(row => row.id === group.id ? { ...row, targets: [...row.targets, candidate.target] } : row)
+          : [...program.sourceGroups, { name: 'Influencer watchlist', sourceId, platform: candidate.platform, targets: [candidate.target], enabled: true }];
+        api.saveResearchProgram({ ...program, sourceGroups, baseUpdatedAt });
+      }
+      state.influencerWatchlists ||= {};
+      const rows = state.influencerWatchlists[program.id] ||= {};
+      rows[candidate.key] = { key: candidate.key, name: candidate.name, platform: candidate.platform, target: candidate.target,
+        sourceUrl: candidate.example.url, decision: decision === 'follow' ? 'following' : decision, at: stamp(), by: who() };
+      const old = Object.values(rows).sort((a, b) => b.at.localeCompare(a.at)).slice(250);
+      for (const entry of old) delete rows[entry.key];
+      save();
+      return { decision: rows[candidate.key]?.decision || decision };
+    },
+    readStudioAsset({ assetId, preview = false }) {
+      const asset = owned(state.assets, assetId);
+      if (preview !== true) return assetResult(asset);
+      const result = { asset: copy(asset) };
+      if (asset.kind === 'text') {
+        const buffer = Buffer.alloc(8192);
+        const descriptor = fs.openSync(assetFile(asset, 'md'), 'r');
+        try {
+          const read = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
+          const text = buffer.toString('utf8', 0, read).split(/\r?\n/)
+            .map(line => line.trim()).find(line => /^[\p{L}\p{N}][^|]{30,}/u.test(line));
+          return { ...result, excerpt: text?.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').slice(0, 320) || '' };
+        } finally { fs.closeSync(descriptor); }
+      }
+      const filename = file(asset.runId, asset.kind === 'video' ? `${asset.id}.poster.png` : `${asset.id}.png`);
+      if ((fs.statSync(filename, { throwIfNoEntry: false })?.size || Infinity) > 1024 * 1024) return result;
+      const image = `data:image/png;base64,${fs.readFileSync(filename).toString('base64')}`;
+      return { ...result, [asset.kind === 'video' ? 'posterDataUrl' : 'imageDataUrl']: image };
+    },
     // Edits a written report or draft in place (D5): the edited Markdown and its page sit beside the generated files, and
     // everything made from the report afterwards uses them. baseEditedAt is the edit the person opened ('' for the
     // generated text); if someone saved or restored since, nothing is written and they're told who and when.
@@ -3290,7 +3454,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     // reviewStatus holds it (assets saved before this say 'draft'); `review` says who moved it and when, and Published
     // keeps the live link. The channel's "Using" answer lives in the team store, so a published channel asset made from
     // a trend comes back with adoptionSuggested and the screen records the answer with that link.
-    setAssetStatus({ assetId, status, link } = {}) {
+    setAssetStatus({ assetId, status, link, publishedAt, publicationRevision, account, distribution } = {}) {
       const by = who(); const asset = owned(state.assets, assetId);
       if (!['draft', 'in-review', 'approved', 'scheduled', 'published'].includes(status)) throw new Error('Choose Draft, In review, Approved, Scheduled or Published.');
       const raw = typeof link === 'string' ? link.trim() : '';
@@ -3301,11 +3465,147 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       }
       // Published again without a link keeps the link it already had.
       const kept = status === 'published' ? live || (asset.review?.status === 'published' ? asset.review.link || '' : '') : '';
-      asset.reviewStatus = status; asset.review = { status, by, at: stamp(), ...(kept ? { link: kept } : {}) }; save();
       const run = state.contentRuns.find(row => row.id === asset.runId);
       const editionId = state.workspaces.find(w => w.id === asset.workspaceId)?.editionId || 'general';
       const themeId = run?.kit?.themeId || ''; const channelId = themeId ? kit().kitFolderFor(asset.deliverableId, editionId)?.id || '' : '';
-      return { asset: copy(asset), ...(status === 'published' && themeId && channelId ? { adoptionSuggested: true, themeId, channelId, link: kept } : {}) };
+      let publication;
+      if (kept) {
+        const destination = results.publicationLink(kept);
+        if (!destination) throw new Error('That doesn’t look like a web link.');
+        const index = programScope.indexStudio(state);
+        const themeTitle = state.themes.find(row => row.id === (themeId || run?.themeId) && row.workspaceId === asset.workspaceId)?.name || run?.kit?.sourceTitle || '';
+        const attachment = results.attachmentFor(asset, run, index, channelId || kit().kitFolderFor(asset.deliverableId, editionId)?.id || '', themeTitle);
+        publication = results.recordPublication(state.publications, {
+          workspaceId: asset.workspaceId, attachment, input: { publishedAt, publicationRevision, account, distribution },
+          link: destination, by, now: stamp(),
+        });
+        const at = state.publications.findIndex(row => row.id === publication.id);
+        if (at >= 0) state.publications[at] = publication;
+        else state.publications.push(publication);
+        const program = state.programs.find(item => item.id === attachment.programId && item.workspaceId === asset.workspaceId);
+        if (program) program.publicationDataAt = stamp();
+      }
+      asset.reviewStatus = status; asset.review = { status, by, at: stamp(), ...(kept ? { link: kept } : {}), ...(publication ? { publicationId: publication.id, publicationRevision: publication.metadataRevision || publication.revision, publishedAt: publication.publishedAt || '', account: publication.account, distribution: publication.distribution } : {}) }; save();
+      return { asset: copy(asset), ...(publication ? { publicationId: publication.id } : {}), ...(status === 'published' && themeId && channelId ? { adoptionSuggested: true, themeId, channelId, link: kept } : {}) };
+    },
+    async readPublicationResults({ programId = '', channelId = '', publicationId = '', start = '', end = '', cursor = 0, remindersOnly = false } = {}) {
+      if (programId) scopedProgram(programId);
+      for (const day of [start, end]) if (day && results.publicationDate(day)?.precision !== 'day') throw new Error('Use dates for publication filters.');
+      if (start && end && start > end) throw new Error('The end date must be on or after the start date.');
+      const rows = visiblePublications(channelId, programId);
+      const now = stamp();
+      const reminders = rows.flatMap(row => results.dueCheckpoints(row, now)).filter(row => {
+        const entry = state.publicationReminderPrefs?.['member:' + who().id]?.[row.id];
+        return !entry?.dismissed && (!entry?.until || entry.until <= now);
+      });
+      if (remindersOnly === true) {
+        const byId = new Map(rows.map(row => [row.id, row]));
+        return {
+          reminders: reminders.map(item => ({ ...item, title: byId.get(item.publicationId)?.attachments[0]?.title || 'Published asset' }))
+            .sort((a, b) => b.dueAt.localeCompare(a.dueAt)).slice(0, 60),
+          fulfilledPlans: [...new Set(rows.flatMap(row => row.attachments.filter(item => item.themeId && item.channelId).map(item => item.themeId + ':' + item.channelId)))],
+        };
+      }
+      const dated = rows.filter(row => {
+        if (publicationId) return row.id === publicationId;
+        const day = row.publishedAt?.slice(0, 10);
+        return (!start || day >= start) && (!end || day <= end);
+      }).sort((a, b) => (b.publishedAt || b.recordedAt).localeCompare(a.publishedAt || a.recordedAt));
+      const offset = Math.max(0, Math.min(dated.length, Number.isSafeInteger(cursor) ? cursor : 0));
+      let market = null;
+      const selected = publicationId && dated[0];
+      const linkedProgram = selected && state.programs.find(row => row.workspaceId === selected.workspaceId && row.id === selected.attachments[0].programId);
+      if (linkedProgram?.shareOfVoice?.enabled && selected.publishedAt) {
+        const day = selected.publishedAt.slice(0, 10);
+        const boundary = Date.parse(day);
+        const before = new Date(boundary - 7 * 86400000).toISOString().slice(0, 10);
+        const after = new Date(boundary + 7 * 86400000).toISOString().slice(0, 10);
+        if (after <= now.slice(0, 10)) {
+          try {
+            const report = await api.readShareOfVoice({ programId: linkedProgram.id, start: before, end: after }, { aggregateOnly: true });
+            market = results.marketMovement(report, day);
+          } catch { market = { status: 'unavailable' }; }
+        } else market = { status: 'waiting' };
+      }
+      return { total: dated.length, market, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
+        entries: dated.slice(offset, offset + 40).map(row => ({ ...copy(row), canMeasure: !row.legacy && eligibleLinkedIn(row), benchmark: results.typicalResults(row, rows), reminders: reminders.filter(item => item.publicationId === row.id) })),
+      };
+    },
+    async refreshLinkedInPublication({ publicationId } = {}) {
+      const visible = visiblePublications().find(row => row.id === publicationId);
+      const publication = state.publications.find(row => row.id === publicationId);
+      if (!visible || !publication) throw refusal('outOfScope', {}, 404);
+      if (!eligibleLinkedIn(publication) || typeof measureLinkedInPublication !== 'function') throw new Error('Public LinkedIn collection is unavailable for this publication.');
+      if (isDraining()) throw new Error('The studio is restarting. Try again after it is ready.');
+      const by = who();
+      const now = stamp();
+      const timestamp = Date.parse(now);
+      const workspaceId = publication.workspaceId;
+      const checkpoint = results.linkedinCheckpoint(publication, now);
+      const previous = (state.linkedinMeasurementAttempts || []).filter(row => row.status === 'started'
+        || Date.parse(row.at) >= timestamp - (row.checkpoint?.startsWith('day-') ? 30 : 1) * 86400000);
+      const saved = previous.find(row => row.publicationId === publicationId && (row.status === 'started' || row.checkpoint === checkpoint));
+      if (linkedinMeasurements.has(publicationId)) throw new Error('This post is already being measured.');
+      if (saved && saved.status !== 'started') throw new Error('This measurement has already been checked. View the saved result or record a manual measurement.');
+      if (saved && !saved.runId) throw new Error('The previous provider start is uncertain. Use a manual measurement while the Apify run is reconciled.');
+      if (!saved && previous.some(row => row.publicationId === publicationId && Date.parse(row.at) >= timestamp - 6 * 3600000)) throw new Error('This post can be refreshed once every six hours.');
+      if (!saved && previous.filter(row => row.workspaceId === workspaceId && Date.parse(row.at) >= timestamp - 86400000).length >= 20) throw new Error('This workspace has reached its 24-hour LinkedIn refresh limit.');
+      const job = trackJob?.({ id: id('publication-measurement'), type: 'apify', title: 'Measure LinkedIn publication' });
+      const attempt = saved || { publicationId, workspaceId, checkpoint, at: now, status: 'started' };
+      state.linkedinMeasurementAttempts = saved ? previous : [...previous, attempt];
+      linkedinMeasurements.add(publicationId);
+      try {
+        save();
+        flushSave();
+        const value = await measureLinkedInPublication(publication.providerId, {
+          runId: attempt.runId,
+          onRun: runId => { attempt.runId = runId; save(); flushSave(); },
+        });
+        attempt.status = 'failed';
+        const measured = results.linkedinMeasurement(value, publication);
+        if (!measured) throw new Error('The public post returned no usable measurements. Check the link or enter results manually.');
+        const index = state.publications.findIndex(row => row.id === publicationId);
+        if (index < 0) throw refusal('outOfScope', {}, 404);
+        const current = state.publications[index];
+        const observation = results.observationFor({ ...measured, by }, stamp());
+        if (current.publishedAt && Date.parse(observation.observedAt) < Date.parse(current.publishedAt)) throw new Error('This measurement predates publication.');
+        state.publications[index] = results.withObservation(current, observation);
+        attempt.status = 'succeeded';
+        save();
+        job?.finish();
+        return { revision: state.publications[index].revision };
+      } catch (error) {
+        if (error.providerTerminal) attempt.status = 'failed';
+        save();
+        job?.fail(error);
+        throw error;
+      } finally { linkedinMeasurements.delete(publicationId); }
+    },
+    savePublicationObservation({ publicationId, revision, observedAt, metrics, sourceUrl } = {}) {
+      const visible = visiblePublications().find(row => row.id === publicationId);
+      const index = state.publications.findIndex(row => row.id === publicationId);
+      if (!visible || index < 0) throw refusal('outOfScope', {}, 404);
+      const current = state.publications[index];
+      const observation = results.observationFor({ observedAt, metrics, sourceUrl, by: who() }, stamp());
+      if (current.publishedAt && Date.parse(observation.observedAt) < Date.parse(current.publishedAt)) throw new Error('The measurement must be after publication.');
+      const next = results.withObservation(current, observation);
+      if (next === current) return { revision: current.revision };
+      if (revision !== current.revision) throw Object.assign(new Error('This result changed. Reopen it before saving.'), { status: 409 });
+      state.publications[index] = next; save();
+      return { revision: next.revision };
+    },
+    savePublicationReminder({ publicationId, checkpoint, action } = {}) {
+      const publication = visiblePublications().find(row => row.id === publicationId);
+      const now = stamp();
+      const reminder = publication && results.dueCheckpoints(publication, now).find(row => row.checkpoint === checkpoint);
+      if (!reminder) throw refusal('outOfScope', {}, 404);
+      if (!['snooze', 'dismiss'].includes(action)) throw new Error('Choose Snooze or Dismiss.');
+      const member = 'member:' + who().id;
+      state.publicationReminderPrefs ||= {};
+      state.publicationReminderPrefs[member] ||= {};
+      state.publicationReminderPrefs[member][reminder.id] = action === 'dismiss' ? { dismissed: true } : { until: new Date(Date.parse(now) + 86400000).toISOString() };
+      save();
+      return { id: reminder.id };
     },
     // Back to the generated text. Drafts already made from the edit keep it.
     restoreStudioAsset({ assetId } = {}) {

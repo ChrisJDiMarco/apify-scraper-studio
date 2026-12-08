@@ -120,7 +120,7 @@ function previousTrackingWindow({ start, span }) {
   return { start: utcDay(first - (span + 1) * DAY), end: utcDay(first - DAY) };
 }
 
-function trackingSummary(config, posts, query = {}, now = new Date(), dates = postDateRange(posts), { overview = false, includePosts = true } = {}) {
+function trackingSummary(config, posts, query = {}, now = new Date(), dates = postDateRange(posts), { overview = false, includePosts = true, comparisonCoverage } = {}) {
   const { start, end, span } = trackingWindow(query, dates.lastDate, now);
   const topic = matcher(config.terms);
   const checks = config.brands.map((brand) => matcher(brand.aliases));
@@ -161,7 +161,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
   const perPlatform = (make) => Object.fromEntries(PLATFORMS.map((source) => [source, make()]));
   const platformCounts = perPlatform(() => 0);
   const brandPlatformCounts = perPlatform(() => checks.map(() => 0));
-  const topics = config.terms.map((term) => ({ term, posts: 0, platforms: perPlatform(() => 0) }));
+  const topics = config.terms.map((term) => ({ term, posts: 0, brands: checks.map(() => 0), platforms: perPlatform(() => 0) }));
   const previousTopicCounts = terms.map(() => 0);
   const observedDays = perPlatform(() => new Set());
   let postsCount = 0;
@@ -183,7 +183,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
     for (let index = 0; index < checks.length; index++) if (checks[index].test(content)) {
       brands.push(index); brandCounts[index]++; row.brands[index]++; brandPlatformCounts[post.platform][index]++;
     }
-    for (const index of matchedTopics) { topics[index].posts++; topics[index].platforms[post.platform]++; }
+    for (const index of matchedTopics) { topics[index].posts++; topics[index].platforms[post.platform]++; for (const brand of brands) topics[index].brands[brand]++; }
     postsCount++;
     row.posts++;
     platformCounts[post.platform]++;
@@ -200,9 +200,12 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
   matches.sort((a, b) => byNewest(a.post, b.post));
   // A post on every date for every observed platform is a conservative coverage check for a partial sample.
   const observed = PLATFORMS.filter((network) => observedDays[network].size > 0);
-  const comparison = observed.length && observed.every((network) => observedDays[network].size === 2 * (span + 1))
-    ? { ...previous, platforms: observed, brandCounts: previousBrandCounts, topicCounts: previousTopicCounts } : null;
-  return { start, end, ...dates, scannedPosts, postsCount, brandCounts, platformCounts, brandPlatformCounts, topics, comparison,
+  const verified = comparisonCoverage?.(previous.start, end);
+  const comparable = verified ?? (observed.length && observed.every((network) => observedDays[network].size === 2 * (span + 1)) ? observed : []);
+  const comparison = comparable.length ? { ...previous, platforms: comparable, brandCounts: previousBrandCounts, topicCounts: previousTopicCounts, ...(verified ? { coverage: 'verified' } : {}) } : null;
+  const topicBrandCounts = topics.map(row => row.brands);
+  return { start, end, ...dates, scannedPosts, postsCount, brandCounts, platformCounts, brandPlatformCounts,
+    topics: topics.map(({ brands: _brands, ...row }) => row), topicBrandCounts, comparison,
     series: [...byDay].map(([date, counts]) => ({ date, ...counts })),
     posts: matches.slice(offset, offset + 20).map(({ post, brands }) => ({ ...post, text: post.text.slice(0, 700), brands })), matches: matching, offset };
 }

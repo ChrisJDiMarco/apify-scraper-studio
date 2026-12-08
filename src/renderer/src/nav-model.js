@@ -25,7 +25,7 @@ export const SIMPLE_PAGES = Object.freeze([
   { id: 'trends', label: 'Trends', icon: 'TrendingUp' },
   { id: 'assets', label: 'Assets', icon: 'Images' },
   { id: 'inbox', label: 'Inbox', icon: 'Inbox' },
-  { id: 'calendar', label: 'Calendar', icon: 'CalendarDays' },
+  { id: 'calendar', label: 'Results', icon: 'CalendarDays' },
 ]);
 // Advanced, Semrush edition: Research and Content. Studio views open inside the content studio; Sheets, Inbox and
 // Calendar are app pages.
@@ -39,7 +39,7 @@ export const RESEARCH_PAGES = Object.freeze([
 export const CONTENT_PAGES = Object.freeze([
   { id: 'create', label: 'Create content', icon: 'SquarePen', kind: 'studio' },
   { id: 'library', label: 'Library', icon: 'Library', kind: 'studio' },
-  { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', kind: 'app' },
+  { id: 'calendar', label: 'Results', icon: 'CalendarDays', kind: 'app' },
   { id: 'knowledge', label: 'Brand knowledge', icon: 'BookOpen', kind: 'studio' },
 ]);
 // Advanced, General edition: the content studio is one page with its own tabs.
@@ -48,7 +48,7 @@ export const WORKSPACE_PAGES = Object.freeze([
   { id: 'dashboard', label: 'Overview', icon: 'Gauge', kind: 'app' },
   { id: 'sheets', label: 'Sheets', icon: 'Sheet', kind: 'app' },
   { id: 'inbox', label: 'Inbox', icon: 'Inbox', kind: 'app' },
-  { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', kind: 'app' },
+  { id: 'calendar', label: 'Results', icon: 'CalendarDays', kind: 'app' },
 ]);
 // The General edition's content studio tabs: not in its sidebar, but the palette finds them.
 const GENERAL_STUDIO_TABS = Object.freeze([
@@ -66,7 +66,7 @@ export const PIPELINE = Object.freeze([
   { id: 'programs', label: 'Research programs', icon: 'Radar', tools: [] },
   { id: 'trends', label: 'Trends', icon: 'TrendingUp', tools: [] },
   { id: 'assets', label: 'Assets', icon: 'Images', tools: [] },
-  { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', tools: [] },
+  { id: 'calendar', label: 'Results', icon: 'CalendarDays', tools: [] },
 ]);
 // Data tools: three labelled sets, then Activity on its own. Ids are App's page ids; spots keep their old names.
 export const DATA_TOOLS = Object.freeze([
@@ -95,7 +95,7 @@ export const CHANNEL_PAGES = Object.freeze([
   { id: 'programs', label: 'Research programs', icon: 'Radar', group: 'pipeline' },
   { id: 'trends', label: 'Trends', icon: 'TrendingUp', group: 'pipeline' },
   { id: 'assets', label: 'Assets', icon: 'FolderOpen', group: 'pipeline' },
-  { id: 'plan', label: 'Calendar', icon: 'CalendarDays', group: 'pipeline' },
+  { id: 'plan', label: 'My plan', icon: 'CalendarDays', group: 'pipeline' },
   { id: 'inbox', label: 'Inbox', icon: 'Inbox', group: 'top' },
   { id: 'mychannel', label: 'My channel', icon: 'Megaphone', group: 'studio' },
 ]);

@@ -15,7 +15,8 @@ export function restoreShareOfVoice(key, end) {
 
 export function rememberShareOfVoice(key, data) {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ key, data }));
+    const safe = data?.defaultReport?.data ? { ...data, defaultReport: { ...data.defaultReport, data: { ...data.defaultReport.data, publicationMarkers: [] } } } : data;
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ key, data: safe }));
   } catch { /* The live result is still available in memory. */ }
 }
 
@@ -41,7 +42,7 @@ export function rememberShareOfVoiceReport(key, data) {
     // Evidence is authorization-sensitive and is loaded from the server when the report opens.
     const { enabled, source, changedAt, terms, brands } = data.settings;
     const settings = { enabled, source, changedAt, terms, brands: brands.map(({ name }) => ({ name })) };
-    const entry = { key, data: { ...data, posts: [], settings } };
+    const entry = { key, data: { ...data, posts: [], publicationMarkers: [], settings } };
     const next = [entry, ...reports.filter((report) => report.key !== key)].slice(0, MAX_REPORTS);
     sessionStorage.setItem(REPORTS_KEY, JSON.stringify(next));
   } catch { /* The live report stays available. */ }

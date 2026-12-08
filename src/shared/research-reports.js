@@ -330,6 +330,7 @@ const arraySchema = (items, minItems, maxItems) => ({ type: 'array', items, ...(
 const STRING = { type: 'string' };
 const TREND_REPORT_SCHEMA = objectSchema({
   executiveSummary: STRING, trendSummary: STRING,
+  claims: arraySchema(objectSchema({ text: STRING, evidenceIds: arraySchema(STRING, 1, 4) }), 0, 16),
   quotes: arraySchema(labelText('evidenceId', 'text'), 0, 9),
   evidenceLinks: arraySchema(labelText('evidenceId', 'description'), 0, 12),
   painPoints: arraySchema(objectSchema({ label: STRING, postCount: { type: 'integer' }, text: STRING }), 3, 3),
@@ -370,7 +371,7 @@ function buildTrendReportRequest({ theme, selection, editionId = 'general', bran
         : 'Prior coverage exists. State what is evidenced in this sample and separate returning discussion from any independently supported change. Do not imply a new event based on attention alone.',
     JSON.stringify({ kind: coverage.kind, newInformation: coverage.newInformation, supportingEvidenceIds: support }),
   ].join('\n') : '';
-  const prompt = `SYSTEM INSTRUCTIONS\n${trendSystemMessage(b, vars)}${teamNotesBlock(notes)}\n\n${EDITORIAL_STYLE}${editorialGuidance ? `\n\n${editorialGuidance}` : ''}\n\nTASK\n${trendUserPrompt(theme, selection).trimEnd()}\n\n${trendOutputInstruction(selection, b)}`;
+  const prompt = `SYSTEM INSTRUCTIONS\n${trendSystemMessage(b, vars)}${teamNotesBlock(notes)}\n\n${EDITORIAL_STYLE}${editorialGuidance ? `\n\n${editorialGuidance}` : ''}\n\nTASK\n${trendUserPrompt(theme, selection).trimEnd()}\n\n${trendOutputInstruction(selection, b)}\n\nCLAIM SOURCES\nFor factual claims in executiveSummary, trendSummary, painPoints, technicalDetails, or keyTakeaways, include up to 16 claims. Copy the exact claim text as one complete sentence from your report. List only the supplied EVIDENCE_ID values whose posts directly support that sentence. Omit interpretations or unsupported claims. Return an empty claims list if none can be sourced.`;
   return { prompt, schema: TREND_REPORT_SCHEMA, context: { editionId, brandName: brand, theme: summary, selection, ...(coverage ? { editorial: coverage } : {}) } };
 }
 
@@ -535,13 +536,28 @@ function validateTrendReport(raw, context = {}, { final = false } = {}) {
   for (const platform of PLATFORM_ORDER) { const needed = Math.min(2, shownCount(platform)); const have = evidenceLinks.filter(link => link.platform === platform).length; if (have < needed) warnings.push(`Only ${have} ${PLATFORM_LABELS[platform]} evidence link${have === 1 ? '' : 's'} although that platform has data (target at least 2).`); }
   if (int(coverage.omittedCount) > 0) warnings.push(`${fmt(coverage.omittedCount)} lower-ranked matched posts were counted in the metrics but not shown to the model (the ${fmt(coverage.maxPosts || MAX_POSTS)}-post limit).`);
 
-  const cited = [...new Set([...quotes.map(quote => quote.evidenceId), ...evidenceLinks.map(link => link.evidenceId), ...(topPerformingContent.evidenceId ? [topPerformingContent.evidenceId] : [])])];
+  const cited = new Set([...quotes.map(quote => quote.evidenceId), ...evidenceLinks.map(link => link.evidenceId), ...(topPerformingContent.evidenceId ? [topPerformingContent.evidenceId] : [])]);
+  const narrative = [executiveSummary, trendSummary, ...painPoints.map(row => row.text), ...Object.values(technicalDetails), ...keyTakeaways];
+  const claims = new Map();
+  for (const entry of Array.isArray(output.claims) ? output.claims.slice(0, 16) : []) {
+    const text = clean(entry?.text);
+    if (text.length < 16 || text.length > 500 || !narrative.some(value => value.includes(text))) continue;
+    const ids = (Array.isArray(entry.evidenceIds) ? entry.evidenceIds.slice(0, 4) : [])
+      .map(id => known(id, 'Claim source')).filter(post => post && safeUrl(post.url)).map(post => post.id);
+    if (!ids.length) continue;
+    claims.set(text, [...new Set([...(claims.get(text) || []), ...ids])].slice(0, 4));
+  }
+  for (const quote of quotes) {
+    if (quote.url && !claims.has(quote.text)) claims.set(quote.text, [quote.evidenceId]);
+  }
+  for (const ids of claims.values()) for (const id of ids) cited.add(id);
   return {
     deliverableId: 'evidence-report', layout: TREND_REPORT_LAYOUT, editionId, title: `${theme.name} — Comprehensive Trends Report`, summary: executiveSummary, theme,
     executiveSummary, trendSummary, painPoints, opportunities, technicalDetails, topPerformingContent, keyTakeaways, caveats,
     ...(context.editorial ? { editorial: context.editorial } : {}),
     aggregateMetrics: selection.metrics, signals: selection.signals, coverage: selection.coverage, quotes, evidenceLinks, warnings, ...(salvaged.length ? { salvaged } : {}),
-    evidenceRegister: cited.map(id => registerEntry(posts.get(id))),
+    evidenceRegister: [...cited].map(id => registerEntry(posts.get(id))),
+    ...(claims.size ? { claims: [...claims].map(([text, evidenceIds]) => ({ text, evidenceIds })) } : {}),
   };
 }
 

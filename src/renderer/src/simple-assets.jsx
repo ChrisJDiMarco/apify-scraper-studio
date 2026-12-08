@@ -1,3 +1,4 @@
+import { AssetPreviewCard } from './asset-preview-card.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CircleStop, Clapperboard, ClipboardCopy, CloudUpload, Download, ExternalLink, FileText, Folder, FolderOpen, Image as ImageIcon, LayoutTemplate, LoaderCircle, Megaphone, PenLine, Radar, RefreshCw, Search, Sparkles, TriangleAlert, Wand2, X, Zap } from 'lucide-react';
 import { MarkdownContent } from './markdown-content.jsx';
@@ -191,7 +192,10 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
   // a report or draft opens in the reader on this page.
   function openItem(item) {
     if (item.kind === 'image' || item.kind === 'video') { setOpen(items.find((row) => row.key === item.key) || { key: item.key, id: item.id, source: item.source, kind: item.kind, ...(item.kind === 'video' ? { asset: item.asset } : {}), title: item.title, createdAt: item.createdAt, label: item.label }); return; }
-    if (item.kitRunId) { go({ node: pageOf(item.location).node, runId: item.kitRunId }); return; }
+    if (item.kitRunId) {
+      const run = kitRuns.find(row => row.id === item.kitRunId);
+      if (item.asset && run) { openFile(item.asset, run); return; }
+      go({ node: pageOf(item.location).node, runId: item.kitRunId }); return; }
     if (READ_TYPES.has(item.type) && onOpenReport) onOpenReport(item.id);
   }
   const itemLine = (item) => { const trend = library.nodes[item.trendNodeId]; return [TYPE_LABEL[item.type] || item.label, item.channelName, trend && trend.title !== cleanTitle(item.title) ? trend.title : '', item.programName, formatDate(item.createdAt)].filter(Boolean).join(' · '); };
@@ -348,6 +352,23 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
   const filesView = filters.group === 'files';
   const results = searching || filesView ? filterLibrary(library, { query, types: KIND_TYPES[filters.kind] || [], channels: filters.channel ? [filters.channel] : [], programs: programIds, ...span }).items.filter((item) => item.source !== 'legacy') : [];
   const trends = trendFolders(library, { ...span, programs: programIds });
+  const previews = new Map();
+  for (const item of library.items) {
+    if (item.source !== 'studio' || !item.trendNodeId) continue;
+    const group = previews.get(item.trendNodeId) || [];
+    const visual = item.kind === 'image' || item.kind === 'video';
+    if (group.filter(row => (row.kind === 'image' || row.kind === 'video') === visual).length < (visual ? 1 : 2)) group.push(item);
+    previews.set(item.trendNodeId, group);
+  }
+  const previewsFor = (node) => {
+    const items = previews.get(node.id);
+    if (!items?.length) return folderCard(node.id);
+    return <section className="asset-preview-trend" key={node.id}>
+      <div className="asset-preview-trend-head"><div><h4>{node.title}</h4><small>{folderSummary(node)}</small></div>
+        <button type="button" className="simple-link" aria-label={`Open the ${node.title} folder`} data-spot="assets.folder" data-spot-item={node.title} {...studioRefDragProps({ kind: 'asset-folder', ref: node.title, id: node.id })} onClick={() => go({ node: node.id })}>Open trend folder <ArrowRight size={14} aria-hidden="true" /></button></div>
+      <div className="asset-preview-grid">{items.map(item => <AssetPreviewCard key={item.key} api={api} item={item} onOpen={openItem} />)}</div>
+    </section>;
+  };
   const scans = scanFolders(library, { ...span, programs: programIds });
   const inWindow = (value) => { const at = Date.parse(value || ''); return (!span.from || at >= new Date(`${span.from}T00:00:00`).getTime()) && (!span.to || at <= new Date(`${span.to}T23:59:59.999`).getTime()); };
   const runFolders = runs.filter((id) => { const node = library.nodes[id]; return inWindow(node.date) && (!programIds.length || programIds.includes(node.meta.programId)); });
@@ -402,7 +423,7 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
             {canMake && <button type="button" className="simple-primary" disabled={busy} onClick={() => setCreating({ key: Date.now() })}>Choose a report<ArrowRight size={15} aria-hidden="true" /></button>}
           </div>
             : filters.group === 'run' ? (runFolders.length || earlier.length ? <div className="simple-folder-grid">{runFolders.map((id) => folderCard(id))}{!narrowed && earlier.map((id) => folderCard(id))}</div> : <div className="simple-empty"><p>No research runs in this window.</p></div>)
-            : trends.length ? byPeriod(trends, (node) => node.date).map((group) => <div className="simple-group-bucket" key={group.label}><h3 className="simple-group-sublabel">{group.label}</h3><div className="simple-folder-grid">{group.rows.map((node) => folderCard(node.id))}</div></div>)
+            : trends.length ? byPeriod(trends, (node) => node.date).map((group) => <div className="simple-group-bucket" key={group.label}><h3 className="simple-group-sublabel">{group.label}</h3><div>{group.rows.map(previewsFor)}</div></div>)
             : <div className="simple-empty"><p>{narrowed ? 'No trends in this window.' : 'No trends have reports yet.'}</p>{narrowed && <button type="button" className="simple-quiet" onClick={() => setFilters({ range: 'all', program: '' })}>Show all trends</button>}</div>}
         </section>}
 
