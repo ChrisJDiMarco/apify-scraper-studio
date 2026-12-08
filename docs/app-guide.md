@@ -447,7 +447,7 @@ Each ticked source has **Collection options**:
 **What dates to search**:
 
 - On demand: **Last few days (n8n default)** with **Search the last (days)** (default 7, up to now), or **Custom dates** with **Start date** and optional **End date** (inclusive, UTC).
-- Scheduled: **Look back (days)** searches that many complete UTC days before the run, excluding today (defaults: 1 daily, 7 weekly, 30 monthly). Runs you start yourself on a scheduled program use the same rolling window.
+- Scheduled runs and **Run now** use the program's **Collection window**. **Complete UTC days** searches the selected number of finished days. **Rolling up to run start** searches 24 hours per selected day, with two extra hours for posts that arrive late.
 
 **Spending limits per run**: **Collection budget (USD)** (default $10) caps Apify; **AI budget (USD)** (default $25) caps Claude. Both apply to every run.
 

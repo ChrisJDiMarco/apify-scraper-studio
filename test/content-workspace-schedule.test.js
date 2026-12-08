@@ -67,6 +67,38 @@ describe('durable research scheduling', () => {
     expect(saved.programs[0].schedule.nextRunAt).toBe('2026-10-09T13:00:00.000Z');
     expect(h.api.checkDueResearchSchedules()).toEqual([]);
   });
+  it('anchors a rolling window to the actual launch and admits overnight evidence across providers', async () => {
+    const h = harness({ collect: async () => ({ items: [
+      { id: 'overnight', platform: 'x', text: 'Overnight announcement', publishedAt: '2026-12-08T08:00:00Z' },
+      { id: 'too-old', platform: 'reddit', text: 'Old post', publishedAt: '2026-12-07T12:01:30.249Z' },
+      { id: 'at-cutoff', platform: 'linkedin', text: 'Post at cutoff', publishedAt: '2026-12-08T14:01:30.250Z' },
+      { id: 'just-before-cutoff', platform: 'linkedin', text: 'Post just before cutoff', publishedAt: '2026-12-08T14:01:30.249Z' },
+    ], receipt: {} }) });
+    h.setTime('2026-12-08T13:00:00Z');
+    h.api.saveResearchProgram(program({ schedule: { ...program().schedule, windowMode: 'rolling' } }));
+    h.setTime('2026-12-08T14:01:30.250Z');
+    const [started] = h.api.checkDueResearchSchedules();
+    expect(started.status).toBe('started');
+    await h.api.waitForIdle();
+    const window = { startDate: '2026-12-07', endDate: '2026-12-08', startAt: '2026-12-07T12:01:30.250Z', endAt: '2026-12-08T14:01:30.250Z' };
+    expect(h.collect.mock.calls[0][0].program.window).toEqual(window);
+    expect(h.api.publicState().researchRuns[0]).toMatchObject({ window, createdAt: window.endAt, scheduledFor: '2026-12-08T14:00:00.000Z', counts: { retained: 2, platforms: { x: 1, linkedin: 1 } } });
+  });
+  it('bridges the previous complete-day cutoff once when the program switches to rolling', async () => {
+    const h = harness();
+    h.setTime('2026-12-08T13:00:00Z');
+    h.api.saveResearchProgram(program());
+    h.setTime('2026-12-08T14:00:00Z');
+    h.api.checkDueResearchSchedules(); await h.api.waitForIdle();
+    const saved = h.api.publicState().programs[0];
+    h.api.saveResearchProgram({ ...saved, schedule: { ...saved.schedule, windowMode: 'rolling' } });
+    h.setTime('2026-12-09T14:00:00Z');
+    h.api.checkDueResearchSchedules(); await h.api.waitForIdle();
+    expect(h.collect.mock.calls[1][0].program.window).toMatchObject({ startAt: '2026-12-08T00:00:00.000Z', endAt: '2026-12-09T14:00:00.000Z' });
+    h.setTime('2026-12-10T14:00:00Z');
+    h.api.checkDueResearchSchedules(); await h.api.waitForIdle();
+    expect(h.collect.mock.calls[2][0].program.window).toMatchObject({ startAt: '2026-12-09T12:00:00.000Z', endAt: '2026-12-10T14:00:00.000Z' });
+  });
   it('skips while research is executing, then starts the next occurrence with the earlier trends still on the board', async () => {
     const h = harness({ review: true }); h.api.saveResearchProgram(program()); h.setTime('2026-09-27T13:01:00Z');
     const [first] = h.api.checkDueResearchSchedules();

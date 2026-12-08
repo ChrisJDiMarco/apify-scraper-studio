@@ -5,6 +5,7 @@ import { ProgramsPanel } from './home-programs.jsx';
 import { Dialog, DialogClose, copyText } from './role-screens.jsx';
 import { can, useViewer } from './viewer.js';
 import { ProgramInfluencers } from './program-influencers.jsx';
+import { scheduleWindowLabel } from './program-summary.js';
 import './programs-page.css';
 
 // The Research programs page (the first pipeline stage, for admins with Manage research programs): every program at a
@@ -58,7 +59,7 @@ export function ChannelPrograms({ programs = [], api = {}, viewer = {}, workspac
         {list(program.sourceGroups).length ? <ul className="program-source-list">{list(program.sourceGroups).map((group, index) => <li key={group.id || index}><strong>{group.name || group.platform || 'Sources'}{group.enabled === false ? ' · Paused' : ''}</strong><ul>{list(group.targets).length ? list(group.targets).map((target, i) => <li key={i}>{typeof target === 'string' ? target : target.label || target.url || target.handle || 'Source'}</li>) : <li>No sources added</li>}</ul></li>)}</ul> : <p>No sources have been added yet.</p>}
         <h3>Schedule</h3><p>{schedule(program.schedule)}</p>
         {(program.window?.startDate || program.window?.endDate) && <p>Research dates: {program.window.startDate || 'Start not set'} to {program.window.endDate || 'End not set'}</p>}
-        {program.schedule?.lookbackDays > 0 && <p>Each scheduled run looks back {program.schedule.lookbackDays} days.</p>}
+        {program.schedule?.frequency !== 'manual' && program.schedule?.lookbackDays > 0 && <p>{scheduleWindowLabel(program.schedule)}.</p>}
         {program.brand?.mode === 'own' && <><h3>Brand context</h3><p><strong>{program.brand.name}</strong></p>{program.brand.audience && <p>Audience: {program.brand.audience}</p>}{program.brand.positioning && <p>{program.brand.positioning}</p>}{program.brand.voice && <p>Voice: {program.brand.voice}</p>}</>}
         {can(viewer, 'readProgramInfluencers') && typeof api.readProgramInfluencers === 'function' && <ProgramInfluencers key={program.id} api={api} programId={program.id} />}
       </div><footer className="workspace-tour-actions"><button type="button" className="studio-quiet" onClick={() => contact(program.name)}>Request a change</button>{hasVoice(program) && <button type="button" className="studio-quiet" onClick={() => select(program.id, 'share-of-voice')}>Share of voice</button>}<button type="button" className="studio-primary" onClick={() => select('')}>Done</button></footer>

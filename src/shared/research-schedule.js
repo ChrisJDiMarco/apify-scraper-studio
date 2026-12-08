@@ -1,5 +1,7 @@
 // Calendar recurrence for Research Programs. No timers, files, or provider calls.
 const DEFAULT_RESEARCH_SCHEDULE = Object.freeze({ frequency: 'manual', enabled: false, time: '09:00', timeZone: 'UTC', weekday: 1, dayOfMonth: 1, lookbackDays: 7 });
+const HOUR_MS = 3600000;
+const ROLLING_OVERLAP_HOURS = 2;
 const fail = (field, message) => { const error = new Error(message); error.field = `schedule.${field}`; throw error; };
 function validateResearchSchedule(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('frequency', 'Choose a research schedule.');
@@ -11,6 +13,8 @@ function validateResearchSchedule(input = {}) {
   if (typeof value.timeZone !== 'string' || value.timeZone.length > 100 || !value.timeZone || /^[+-]/.test(value.timeZone)) fail('timeZone', 'Choose a valid IANA time zone.');
   try { new Intl.DateTimeFormat('en-US', { timeZone: value.timeZone }).format(0); } catch { fail('timeZone', 'Choose a valid IANA time zone.'); }
   for (const [field, min, max] of [['weekday', 0, 6], ['dayOfMonth', 1, 31], ['lookbackDays', 1, 365]]) if (!Number.isInteger(value[field]) || value[field] < min || value[field] > max) fail(field, `${field} must be a whole number from ${min} to ${max}.`);
+  if (input.windowMode !== undefined && !['complete-days', 'rolling'].includes(input.windowMode)) fail('windowMode', 'Choose complete UTC days or a rolling window.');
+  if (input.windowMode === 'rolling') value.windowMode = 'rolling';
   return value;
 }
 const dateParts = (value, formatter) => Object.fromEntries(formatter.formatToParts(value).filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
@@ -44,9 +48,20 @@ function occurrenceAt(input, from, direction) {
 }
 function nextResearchScheduleAt(input, { from = new Date().toISOString() } = {}) { return occurrenceAt(input, from, 1); }
 function latestResearchScheduleAt(input, { at = new Date().toISOString() } = {}) { return occurrenceAt(input, at, -1); }
-function researchScheduleWindow(input, scheduledFor) {
-  const schedule = validateResearchSchedule(input); const occurrence = new Date(scheduledFor);
+function researchScheduleWindow(input, scheduledFor, startedAt = scheduledFor, previousWindow = null) {
+  const schedule = validateResearchSchedule(input); const occurrence = new Date(schedule.windowMode === 'rolling' ? startedAt : scheduledFor);
   if (!Number.isFinite(occurrence.getTime())) throw new Error('A valid scheduled occurrence is required.');
+  if (schedule.windowMode === 'rolling') {
+    const end = occurrence.getTime();
+    const regularStart = end - (schedule.lookbackDays * 24 + ROLLING_OVERLAP_HOURS) * HOUR_MS;
+    // Bridge the change from complete UTC days once, without replaying an older backlog.
+    const legacyCutoff = previousWindow?.endDate && !previousWindow.endAt
+      ? Date.parse(`${previousWindow.endDate}T00:00:00Z`) + 24 * HOUR_MS : NaN;
+    const start = legacyCutoff >= regularStart - 24 * HOUR_MS && legacyCutoff < regularStart ? legacyCutoff : regularStart;
+    const startAt = new Date(start).toISOString();
+    const endAt = new Date(end).toISOString();
+    return { startDate: startAt.slice(0, 10), endDate: new Date(end - 1).toISOString().slice(0, 10), startAt, endAt };
+  }
   const midnight = Date.UTC(occurrence.getUTCFullYear(), occurrence.getUTCMonth(), occurrence.getUTCDate());
   // Completed UTC days align exactly with the collector's inclusive date filters.
   return { startDate: new Date(midnight - schedule.lookbackDays * 86400000).toISOString().slice(0, 10), endDate: new Date(midnight - 86400000).toISOString().slice(0, 10) };

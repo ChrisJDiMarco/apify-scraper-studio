@@ -4,9 +4,12 @@ import { researchRunCost } from './run-cost.js';
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-export const emptySchedule = () => ({ frequency: 'manual', enabled: false, time: '09:00', timeZone: localTimeZone(), weekday: 1, dayOfMonth: 1, lookbackDays: 7 });
+export const emptySchedule = () => ({ frequency: 'manual', enabled: false, time: '09:00', timeZone: localTimeZone(), weekday: 1, dayOfMonth: 1, lookbackDays: 7, windowMode: 'complete-days' });
 export const timeZones = () => [...new Set([localTimeZone(), 'UTC', ...(typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Paris', 'Asia/Tokyo', 'Australia/Sydney'])])];
-export const programWindowLabel = (program) => program.schedule?.frequency && program.schedule.frequency !== 'manual' ? `Previous ${program.schedule.lookbackDays} complete UTC days` : program.window?.startDate ? `${program.window.startDate} → ${program.window.endDate || 'Present'}` : `Last ${program.lookbackDays || 7} days`;
+export const scheduleWindowLabel = (schedule) => schedule.windowMode === 'rolling'
+  ? `Last ${schedule.lookbackDays * 24} hours plus 2 hours of overlap`
+  : `Previous ${schedule.lookbackDays} complete UTC ${schedule.lookbackDays === 1 ? 'day' : 'days'}`;
+export const programWindowLabel = (program) => program.schedule?.frequency && program.schedule.frequency !== 'manual' ? scheduleWindowLabel(program.schedule) : program.window?.startDate ? `${program.window.startDate} → ${program.window.endDate || 'Present'}` : `Last ${program.lookbackDays || 7} days`;
 export const scheduleSummary = (schedule) => schedule.frequency === 'manual' ? 'Only when you start it' : `${schedule.frequency === 'weekly' ? `Every ${WEEKDAYS[schedule.weekday]}` : schedule.frequency === 'monthly' ? `Monthly on day ${schedule.dayOfMonth}` : 'Every day'} at ${schedule.time} · ${schedule.timeZone}`;
 export function scheduledDate(value, timeZone) { if (!value) return ''; try { return new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(value)); } catch { return ''; } }
 
