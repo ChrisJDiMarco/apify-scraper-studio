@@ -125,6 +125,7 @@ export const statusLabel = (status) => ASSET_STATUSES.find(([id]) => id === stat
 // the live link and, for a channel asset made from a trend, records the channel's "Using" answer with it when this
 // person may (channel owners for their channel, admins for any).
 function localPublicationDate(value = '') {
+  if (typeof value !== 'string') return '';
   if (!value.includes('T')) return value;
   const instant = new Date(value);
   return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 10);

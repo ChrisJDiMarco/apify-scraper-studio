@@ -49,7 +49,7 @@ function ObservationForm({ row, api, viewer, onSaved }) {
   </form>;
 }
 
-function PublicationCard({ row, programs, api, viewer, reload, onNavigate, onOpenTarget, voice }) {
+function PublicationCard({ row, programs, api, viewer, reload, onNavigate, voice }) {
   const [problem, setProblem] = useState('');
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -85,7 +85,9 @@ function PublicationCard({ row, programs, api, viewer, reload, onNavigate, onOpe
     </div>)}</div>}
     <div className="results-actions">
       <a className="simple-link" href={row.url} target="_blank" rel="noreferrer">Open publication <ExternalLink size={13} aria-hidden="true" /></a>
-      <button className="simple-link" type="button" onClick={() => onOpenTarget({ kind: 'report', id: row.attachments[0].assetId, page: 'assets' })}>Open asset</button>
+      {typeof api.openStudioAsset === 'function' && canCall(viewer, 'openStudioAsset') && <button className="simple-link" type="button" onClick={() => {
+        api.openStudioAsset({ assetId: row.attachments[0].assetId }).catch(error => setProblem(friendlyMessage(error.message)));
+      }}>Open asset file</button>}
       {program?.shareOfVoiceEnabled && canCall(viewer, 'readShareOfVoice') && <a className="simple-link" href={hashForRoute({ kind: 'page', page: 'share-of-voice', voice: { ...voice, program: program.id } })}>Share of Voice</a>}
       {onNavigate && <button className="simple-link" type="button" onClick={() => onNavigate({ id: row.id })}>Open result</button>}
     </div>
@@ -155,7 +157,7 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
   const rest = entries.filter(row => !winIds.has(row.id) && !queueIds.has(row.id));
   const groups = publicationId ? [['', entries]] : [['Wins', wins], ['Needs measurement or details', queue], ['Measured publications', rest]];
   const renderCard = row => <PublicationCard key={row.id} row={row} api={api} viewer={viewer} programs={programs} reload={reload}
-    onOpenTarget={onOpenTarget} onNavigate={publicationId ? undefined : onNavigate} voice={request.voice} />;
+    onNavigate={publicationId ? undefined : onNavigate} voice={request.voice} />;
   return <main className="simple-page publication-results">
     <header className="trend-page-head">
       {publicationId && <button type="button" className="simple-back" onClick={() => onNavigate({})}><ArrowLeft size={15} aria-hidden="true" />All results</button>}
@@ -173,7 +175,11 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
         </div>}
         {problem && <p role="alert">{problem} <button type="button" className="simple-link" onClick={reload}>Try again</button></p>}
         {loading && !response && <p role="status">Loading results…</p>}
-        {!loading && response && !entries.length && <div className="results-card"><h2>{publicationId ? 'Result unavailable' : 'No publications yet'}</h2><p>{publicationId ? 'This result may belong to another program.' : 'Mark an asset Published and add its live link to see it here.'}</p></div>}
+        {response?.missingLinks?.length > 0 && <section className="results-card"><h2>Publication link needed</h2><ul>{response.missingLinks.map(asset => <li key={asset.id}>
+          <button type="button" className="simple-link" onClick={() => onOpenTarget({ kind: 'report', page: 'assets', id: asset.id })}>{asset.title}</button>
+          {' · '}{asset.publishedAt ? date(asset.publishedAt) : 'Date needed'}
+        </li>)}</ul></section>}
+        {!loading && response && !response.missingLinks?.length && !entries.length && <div className="results-card"><h2>{publicationId ? 'Result unavailable' : 'No publications yet'}</h2><p>{publicationId ? 'This result may belong to another program.' : 'Mark an asset Published and add its live link to see it here.'}</p></div>}
         {groups.map(([label, rows]) => rows.length > 0 && <section className="results-group" key={label} aria-label={label || undefined}>{label && <h2>{label}</h2>}{rows.map(renderCard)}</section>)}
         {publicationId && response?.market && <section className="results-card"><h2>Share of Voice around publication</h2>
           {response.market.status === 'measured' ? <><p>{response.market.delta > 0 ? '+' : ''}{response.market.delta.toFixed(1)} percentage points across the 7 days before and after. The publication day is excluded.</p><p>{response.market.before.brand} of {response.market.before.mentions} tracked mentions before · {response.market.after.brand} of {response.market.after.mentions} after.</p>{response.market.nearby > 1 && <p>{response.market.nearby} publications in this period.</p>}</> : <p>{response.market.status === 'waiting' ? 'Waiting for the full 7-day follow-up window.' : 'Comparable collection coverage and mentions are needed on both sides of the publication.'}</p>}

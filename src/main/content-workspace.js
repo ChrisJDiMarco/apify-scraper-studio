@@ -3420,15 +3420,21 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     decideProgramInfluencer({ programId, candidateKey, decision, baseUpdatedAt } = {}) {
       const program = scopedProgram(programId);
       const candidate = api.readProgramInfluencers({ programId }).candidates.find(row => row.key === candidateKey);
-      if (!candidate || !['shortlist', 'dismiss', 'follow'].includes(decision)) throw refusal('outOfScope', {}, 404);
+      if (!candidate || !['shortlist', 'dismiss', 'follow', 'estimate'].includes(decision)) throw refusal('outOfScope', {}, 404);
       if (candidate.decision === 'following') return { decision: 'following' };
-      if (decision === 'follow') {
+      if (decision === 'follow' || decision === 'estimate') {
         if (!candidate.canFollow) throw new Error('Following needs a verified profile and original posts on at least two days.');
         const sourceId = candidate.platform === 'linkedin' ? 'linkedin-profile' : 'x';
         const group = program.sourceGroups.find(row => row.enabled && row.sourceId === sourceId);
         const sourceGroups = group ? program.sourceGroups.map(row => row.id === group.id ? { ...row, targets: [...row.targets, candidate.target] } : row)
           : [...program.sourceGroups, { name: 'Influencer watchlist', sourceId, platform: candidate.platform, targets: [candidate.target], enabled: true }];
-        api.saveResearchProgram({ ...program, sourceGroups, baseUpdatedAt });
+        const proposed = { ...program, sourceGroups, baseUpdatedAt };
+        const { buildCollectionPlan } = require('../shared/research-collection');
+        const now = new Date(clock());
+        const current = buildCollectionPlan(program, { now });
+        const revised = buildCollectionPlan(proposed, { now });
+        if (decision === 'estimate') return { decision, addedJobs: revised.jobs.length - current.jobs.length, increaseUsd: Math.max(0, revised.receipt.worstCaseUsd - current.receipt.worstCaseUsd), capUsd: program.budgets.collectionUsd };
+        api.saveResearchProgram(proposed);
       }
       state.influencerWatchlists ||= {};
       const rows = state.influencerWatchlists[program.id] ||= {};
@@ -3505,14 +3511,20 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const program = state.programs.find(item => item.id === attachment.programId && item.workspaceId === asset.workspaceId);
         if (program) program.publicationDataAt = stamp();
       }
-      asset.reviewStatus = status; asset.review = { status, by, at: stamp(), ...(kept ? { link: kept } : {}), ...(publication ? { publicationId: publication.id, publicationRevision: publication.metadataRevision || publication.revision, publishedAt: publication.publishedAt || '', account: publication.account, distribution: publication.distribution } : {}) }; save();
+      const unlinkedDate = status === 'published' && !publication ? results.publicationDate(publishedAt || asset.review?.publishedAt) : null;
+      if (unlinkedDate && Date.parse(unlinkedDate.publishedAt) > Date.parse(stamp())) throw new Error('Enter a publication date that has already passed.');
+      asset.reviewStatus = status; asset.review = { status, by, at: stamp(), ...(unlinkedDate || {}), ...(kept ? { link: kept } : {}), ...(publication ? { publicationId: publication.id, publicationRevision: publication.metadataRevision || publication.revision, publishedAt: publication.publishedAt || '', account: publication.account, distribution: publication.distribution } : {}) }; save();
       return { asset: copy(asset), ...(publication ? { publicationId: publication.id } : {}), ...(status === 'published' && themeId && channelId ? { adoptionSuggested: true, themeId, channelId, link: kept } : {}) };
     },
     async readPublicationResults({ programId = '', channelId = '', publicationId = '', start = '', end = '', cursor = 0, remindersOnly = false } = {}) {
       if (programId) scopedProgram(programId);
       for (const day of [start, end]) if (day && results.publicationDate(day)?.precision !== 'day') throw new Error('Use dates for publication filters.');
       if (start && end && start > end) throw new Error('The end date must be on or after the start date.');
-      const rows = visiblePublications(channelId, programId);
+      const cohort = visiblePublications();
+      const rows = (channelId || programId) ? cohort.flatMap(row => {
+        const attachments = row.attachments.filter(item => (!channelId || item.channelId === channelId) && (!programId || item.programId === programId));
+        return attachments.length ? [{ ...row, attachments }] : [];
+      }) : cohort;
       const now = stamp();
       const reminders = rows.flatMap(row => results.dueCheckpoints(row, now)).filter(row => activeReminder(row, now));
       if (remindersOnly === true) {
@@ -3544,8 +3556,15 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           } catch { market = { status: 'unavailable' }; }
         } else market = { status: 'waiting' };
       }
-      return { total: dated.length, market, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
-        entries: dated.slice(offset, offset + 40).map(row => ({ ...copy(row), canMeasure: !row.legacy && eligibleLinkedIn(row), benchmark: results.typicalResults(row, rows), reminders: reminders.filter(item => item.publicationId === row.id) })),
+      const scope = callerPrograms();
+      const index = programScope.indexStudio(state);
+      const missingLinks = publicationId || getCallerChannel() || channelId ? [] : state.assets.filter(asset => asset.workspaceId === currentWorkspaceId()
+        && asset.review?.status === 'published' && !asset.review.link
+        && (!programId || index.ofAsset(asset.id) === programId)
+        && (!scope || !index.ofAsset(asset.id) || scope.has(index.ofAsset(asset.id))))
+        .slice(0, 40).map(asset => ({ id: asset.id, title: asset.title, publishedAt: asset.review.publishedAt || '' }));
+      return { total: dated.length, market, missingLinks, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
+        entries: dated.slice(offset, offset + 40).map(row => ({ ...copy(row), canMeasure: !row.legacy && eligibleLinkedIn(row), benchmark: results.typicalResults(row, cohort), reminders: reminders.filter(item => item.publicationId === row.id) })),
       };
     },
     async refreshLinkedInPublication({ publicationId } = {}) {

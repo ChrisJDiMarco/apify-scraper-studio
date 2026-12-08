@@ -55,7 +55,9 @@ function attachmentFor(asset, run, index, channelId, themeTitle = '') {
 
 function recordPublication(rows, { workspaceId, attachment, input, link, by, now }) {
   const previous = rows.find((row) => row.workspaceId === workspaceId && row.key === link.key);
-  if (previous?.ownerProgramId && previous.ownerProgramId !== attachment.programId || previous?.ownerChannelId && previous.ownerChannelId !== attachment.channelId) {
+  const programId = previous?.ownerProgramId ?? previous?.attachments[0]?.programId ?? attachment.programId;
+  const channelId = previous?.ownerChannelId ?? previous?.attachments[0]?.channelId ?? attachment.channelId;
+  if (programId !== attachment.programId || channelId !== attachment.channelId) {
     throw Object.assign(new Error('This destination is already recorded under another program or channel.'), { status: 409 });
   }
   const askedDate = publicationDate(input.publishedAt);
@@ -70,7 +72,7 @@ function recordPublication(rows, { workspaceId, attachment, input, link, by, now
   const next = {
     ...previous, ...link, ...(askedDate || {}),
     id: previous?.id || 'publication-' + digest(workspaceId + '\n' + link.key),
-    workspaceId, ownerProgramId: previous?.ownerProgramId ?? attachment.programId, ownerChannelId: previous?.ownerChannelId ?? attachment.channelId, recordedAt: previous?.recordedAt || now, recordedBy: previous?.recordedBy || by,
+    workspaceId, ownerProgramId: programId, ownerChannelId: channelId, recordedAt: previous?.recordedAt || now, recordedBy: previous?.recordedBy || by,
     account: account || previous?.account || '', distribution: input.distribution === 'paid' ? 'paid' : input.distribution === 'organic' || !previous ? 'organic' : previous.distribution,
     attachments: alreadyAttached ? previous.attachments.map(item => item.assetId === attachment.assetId ? attachment : item) : [...(previous?.attachments || []), attachment],
     observations: previous?.observations || [],

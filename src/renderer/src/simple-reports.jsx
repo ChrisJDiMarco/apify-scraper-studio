@@ -304,7 +304,7 @@ export function SimpleReports({ api, web, reports, selectedId, onSelect, backLab
   const setStatus = (value) => { setStatusState(value); remember({ status: value }); };
   const [payload, setPayload] = useState(null);
   const [claimId, setClaimId] = useState('');
-  const claims = useMemo(() => reportClaims(payload?.output), [payload?.output]);
+  const claims = useMemo(() => payload?.edited ? [] : reportClaims(payload?.output), [payload?.edited, payload?.output]);
   const [loading, setLoading] = useState(false);
   const [readError, setReadError] = useState('');
   const [copied, setCopied] = useState(false);
