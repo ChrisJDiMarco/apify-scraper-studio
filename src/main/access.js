@@ -227,7 +227,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     stageKitReference: { channel: () => ({}) },
     readStudioAsset: { channel: (payload, viewer) => ({ ...channelFile(payload, viewer), ...(payload.preview === true ? { preview: true } : {}) }) },
     readPublicationResults: { channel: (payload, viewer) => ({ ...payload, channelId: viewer.channelId }) },
-    savePublicationReminder: { channel: (payload) => ({ publicationId: text(payload.publicationId), checkpoint: text(payload.checkpoint), action: text(payload.action) }) },
+    savePublicationReminder: { channel: (payload) => ({ publicationId: text(payload.publicationId), checkpoint: text(payload.checkpoint), planId: text(payload.planId), action: text(payload.action) }) },
     openStudioAsset: { channel: channelFile },
     saveAssetKitFolder: { channel: (payload, viewer) => ({ runId: channelRun(payload, viewer).id }) },
     cancelStudioRun: { channel: ownSet(false) },
