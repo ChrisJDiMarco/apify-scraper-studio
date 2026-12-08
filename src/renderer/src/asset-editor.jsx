@@ -124,16 +124,41 @@ export const statusLabel = (status) => ASSET_STATUSES.find(([id]) => id === stat
 // The status chip, a menu where the person may change it (setAssetStatus), a plain chip otherwise. Published asks for
 // the live link and, for a channel asset made from a trend, records the channel's "Using" answer with it when this
 // person may (channel owners for their channel, admins for any).
-function localPublicationDate(value = '') {
+export function localPublicationDate(value = '') {
   if (typeof value !== 'string') return '';
   if (!value.includes('T')) return value;
   const instant = new Date(value);
   return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
-function localPublicationTime(value) {
+export function localPublicationTime(value) {
   if (!value?.includes('T')) return '';
   const instant = new Date(value);
   return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(11, 16);
+}
+
+export function publicationFields(fields, details = {}) {
+  const day = fields.get('publicationDay');
+  const time = fields.get('publicationTime');
+  const revision = details.metadataRevision || details.publicationRevision;
+  return {
+    ...(day ? { publishedAt: day === localPublicationDate(details.publishedAt) && time === localPublicationTime(details.publishedAt)
+      ? details.publishedAt : time ? new Date(day + 'T' + time).toISOString() : day } : {}),
+    ...(fields.get('account') ? { account: fields.get('account') } : {}),
+    ...(fields.get('distribution') === 'paid' ? { distribution: 'paid' } : details.distribution ? { distribution: 'organic' } : {}),
+    ...(revision ? { publicationRevision: revision } : {}),
+  };
+}
+
+export async function updateAssetStatus(api, viewer, request) {
+  const result = await api.setAssetStatus(request);
+  let notice = `Marked ${statusLabel(request.status)}.`;
+  if (result?.adoptionSuggested && typeof api.setTrendAdoption === 'function' && canRunCall(viewer, 'setTrendAdoption')) {
+    try {
+      await api.setTrendAdoption({ themeId: result.themeId, ...(isChannelBase(viewer) ? {} : { channelId: result.channelId }), status: 'using', ...(result.link ? { link: result.link } : {}) });
+      notice = 'Published, and the trend is marked as used for this channel.';
+    } catch (failure) { notice = `Published. The channel answer wasn’t saved: ${failure?.message || 'try again on Trends.'}`; }
+  } else if (result?.adoptionSuggested) notice = 'Published. The channel’s owner can mark the trend as used on Trends.';
+  return { result, notice };
 }
 
 export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNotice }) {
@@ -169,12 +194,7 @@ export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNoti
     if (!canRunCall(viewer, 'setAssetStatus') || (status === shown && status !== 'published')) return;
     setSaving(true); setPending(status);
     try {
-      const result = await api.setAssetStatus({ assetId: asset.id, status, ...(status === 'published' ? { link: live, ...publication } : {}) });
-      let notice = `Marked ${statusLabel(status)}.`;
-      if (result?.adoptionSuggested && typeof api.setTrendAdoption === 'function' && canRunCall(viewer, 'setTrendAdoption')) {
-        try { await api.setTrendAdoption({ themeId: result.themeId, ...(isChannelBase(viewer) ? {} : { channelId: result.channelId }), status: 'using', ...(result.link ? { link: result.link } : {}) }); notice = 'Published, and the trend is marked as used for this channel.'; }
-        catch (failure) { notice = `Published. The channel answer wasn’t saved: ${failure?.message || 'try again on Trends.'}`; }
-      } else if (result?.adoptionSuggested) notice = 'Published. The channel’s owner can mark the trend as used on Trends.';
+      const { result, notice } = await updateAssetStatus(api, viewer, { assetId: asset.id, status, ...(status === 'published' ? { link: live, ...publication } : {}) });
       onNotice?.(notice); onChanged?.(result);
     } catch (failure) { setPending(''); setProblem(failure?.message || 'That status couldn’t be saved. Try again.'); }
     finally { setSaving(false); button.current?.focus({ preventScroll: true }); }
@@ -207,16 +227,7 @@ export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNoti
       {ASSET_STATUSES.map(([value, label]) => <button key={value} type="button" role="menuitemradio" aria-checked={shown === value} onClick={() => (value === 'published' ? openPublication() : choose(value))}><span className={`studio-status-dot status-${value}`} aria-hidden="true" />{label}{shown === value && <Check size={14} aria-hidden="true" className="studio-status-check" />}</button>)}
     </span>}
     {asking && <form ref={menu} className={`studio-menu studio-status-form align-${align}`} aria-labelledby={`${id}-live`} onSubmit={(event) => { event.preventDefault();
-      const fields = new FormData(event.currentTarget);
-      const day = fields.get('publicationDay');
-      const time = fields.get('publicationTime');
-      choose('published', link.trim(), {
-        ...(day ? { publishedAt: day === localPublicationDate(details.publishedAt) && time === localPublicationTime(details.publishedAt)
-          ? details.publishedAt : time ? new Date(day + 'T' + time).toISOString() : day } : {}),
-        ...(fields.get('account') ? { account: fields.get('account') } : {}),
-        ...(fields.get('distribution') === 'paid' ? { distribution: 'paid' } : details.distribution ? { distribution: 'organic' } : {}),
-        ...(details.metadataRevision || details.publicationRevision ? { publicationRevision: details.metadataRevision || details.publicationRevision } : {}),
-      }); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setAsking(false); button.current?.focus(); } }}>
+      choose('published', link.trim(), publicationFields(new FormData(event.currentTarget), details)); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setAsking(false); button.current?.focus(); } }}>
       <label className="studio-field"><span id={`${id}-live`}>Where is it live? <em>(optional)</em></span><input ref={input} type="text" inputMode="url" placeholder="linkedin.com/posts/…" value={link} onChange={(event) => setLink(event.target.value)} /></label>
       <label className="studio-field"><span>Publication date</span><input name="publicationDay" type="date" defaultValue={localPublicationDate(details.publishedAt)} /></label>
       <label className="studio-field"><span>Local time <em>(optional)</em></span><input name="publicationTime" type="time" defaultValue={localPublicationTime(details.publishedAt)} /></label>
