@@ -1,7 +1,7 @@
 import React from 'react';
 import { Settings2 } from 'lucide-react';
 import { ProgramWindowFields, ProgramAiFields, ProgramAutomationFields, ProgramEstimateView, useProgramEstimate, ProgramCollectionFields, ProgramMatchFields, DEFAULT_PROGRAM_AI, DEFAULT_COLLECTION } from './research-program-fields.jsx';
-import { WEEKDAYS, emptySchedule, scheduleSummary, timeZones } from './program-summary.js';
+import { WEEKDAYS, coverageWindowLabel, emptySchedule, scheduleSummary, scheduledDate, timeZones } from './program-summary.js';
 import { ProgramOverlap } from './program-overlap.jsx';
 
 // The research program form, shared by the Research programs page (idPrefix 'cs', the fields in one column, ids exactly
@@ -97,7 +97,22 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
   const showEstimate = canEstimate && typeof api.estimateResearchProgram === 'function';
   const estimate = showEstimate ? <ProgramEstimateView draft={draft} preview={preview} /> : canEstimate ? null : <p className="cs-estimate-note">Estimates need Start research access.</p>;
   const scheduleEstimate = showEstimate ? <ProgramEstimateView draft={draft} preview={preview} projection /> : null;
-  const automation = <ProgramAutomationFields draft={draft} setDraft={setDraft} capabilities={capabilities} />;
+  const forecast = preview.status === 'ready' ? preview.estimate?.forecast : null;
+  const expectedWindow = coverageWindowLabel(forecast?.window, draft.schedule.timeZone);
+  const nextStart = scheduledDate(forecast?.nextRunAt, draft.schedule.timeZone);
+  const catchUpStart = scheduledDate(forecast?.catchUp?.startAt, draft.schedule.timeZone);
+  const schedulePreview = recurring && nextStart && expectedWindow && <dl className="cs-estimate-grid cs-window-preview" aria-label="Next research window">
+    <div><dt>{draft.schedule.enabled ? 'Next scheduled start' : 'Next start if enabled'}</dt><dd>{nextStart}</dd></div>
+    <div><dt>Expected search window</dt><dd>{expectedWindow}</dd>
+      {forecast.bridgesPreviousWindow && <small>The next run starts where the previous search ended.</small>}
+      {catchUpStart && <small>{forecast.catchUp.sourceJobs === 1 ? 'One source job may search' : `${forecast.catchUp.sourceJobs} source jobs may search`} back to {catchUpStart}.</small>}
+      {draft.schedule.windowMode === 'rolling' && <small>The run records the actual window when it starts.</small>}
+    </div>
+  </dl>;
+  const automation = <>
+    <label className="cs-check"><input type="checkbox" checked={draft.officialSearchUpdates === true} onChange={(event) => change('officialSearchUpdates', event.target.checked)} /><span><strong>Official Google Search updates</strong><small>Show official Google core and spam announcements in Inbox, even between research runs. No collection or AI spend.</small></span></label>
+    <ProgramAutomationFields draft={draft} setDraft={setDraft} capabilities={capabilities} />
+  </>;
   // Notes for the AI (research-program.js `notes`): added to the research prompts and to the report prompts after their
   // instructions. The key is left out when both are empty, so an untouched program saves exactly as before.
   const setNote = (key, value) => setDraft((current) => { const next = { research: current.notes?.research || '', reports: current.notes?.reports || '', [key]: value }; const { notes: _drop, ...rest } = current; return next.research || next.reports ? { ...rest, notes: next } : rest; });
@@ -109,7 +124,7 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
   const advanced = <><div className="cs-advanced-grid">{[['targetPerPlatform', 'Target items per platform', 1, 10000], ['maxEvidenceItems', 'Maximum evidence items', 1, 10000], ['perAuthorCap', 'Maximum items per author', 1, 1000], ['maxThemes', 'Maximum themes', 1, 6], ['discoveryBatchSize', 'Discovery batch size (per platform)', 40, 200]].map(([key, label, min, max]) => <Field id={`${p}-program-${key}`} label={label} key={key}><input id={`${p}-program-${key}`} type="number" min={min} max={max} step="1" value={draft[key]} onChange={(event) => change(key, Number(event.target.value))} /></Field>)}</div><div className="cs-thresholds">{['discovery', 'tagging'].map((stage) => <div key={stage}><h4>{stage === 'discovery' ? 'Discovery' : 'Classification'} engagement thresholds</h4><div className="cs-three-fields">{['x', 'linkedin', 'reddit'].map((platform) => <Field key={platform} id={`${p}-${stage}-${platform}`} label={platform === 'x' ? 'X' : readable(platform)}><input id={`${p}-${stage}-${platform}`} type="number" min="0" max="1000" value={draft.thresholds[stage][platform]} onChange={(event) => setDraft((current) => ({ ...current, thresholds: { ...current.thresholds, [stage]: { ...current.thresholds[stage], [platform]: Number(event.target.value) } } }))} /></Field>)}</div></div>)}</div><ProgramMatchFields idPrefix={p} draft={draft} setDraft={setDraft} /><ProgramCollectionFields idPrefix={p} draft={draft} setDraft={setDraft} /><label className="cs-check"><input type="checkbox" checked={draft.includeUndated} onChange={(event) => change('includeUndated', event.target.checked)} /><span>Include undated evidence in a dated search<small>Undated items otherwise stay outside the selected time frame.</small></span></label></>;
 
   if (grouped) {
-    const body = { basics, sources: <>{sourcesIntro}{sourceGroups}</>, when: <>{scheduleFields}{consent}{datesHeading}{dates}{(!activeGroup || activeGroup === 'when') && scheduleEstimate}</>, budgets: <><p className="cs-group-intro">These collection and AI limits apply separately to every run.</p>{budgets}{activeGroup !== 'when' && estimate}</>, ai: <><ProgramAiFields idPrefix={p} open draft={draft} setDraft={setDraft} api={api} />{notes}</>, automation, advanced };
+    const body = { basics, sources: <>{sourcesIntro}{sourceGroups}</>, when: <>{scheduleFields}{datesHeading}{dates}{schedulePreview}{consent}{(!activeGroup || activeGroup === 'when') && scheduleEstimate}</>, budgets: <><p className="cs-group-intro">These collection and AI limits apply separately to every run.</p>{budgets}{activeGroup !== 'when' && estimate}</>, ai: <><ProgramAiFields idPrefix={p} open draft={draft} setDraft={setDraft} api={api} />{notes}</>, automation, advanced };
     return <>{PROGRAM_GROUPS.map(([id, label]) => <section key={id} className={`pe-group${errorGroup === id ? ' has-error' : ''}`} id={`${p}-group-${id}`} aria-labelledby={`${p}-group-${id}-title`}><h3 id={`${p}-group-${id}-title`}>{label}</h3>{body[id]}</section>)}</>;
   }
   // The Research programs page: one column, in the order it has always had.
@@ -121,6 +136,7 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
     {scheduleFields}
     {datesHeading}
     {dates}
+    {schedulePreview}
     {scheduleEstimate}
     <div className="cs-field-heading"><h4>Spending limits per run</h4><p>These collection and AI limits apply separately to every run.</p></div>
     {budgets}

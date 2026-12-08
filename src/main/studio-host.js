@@ -192,14 +192,51 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
   }
   const redactError = error => String(error?.message || error).replace(/(?:Bearer\s+|(?:sk-|apify_api_))[\w.-]+/gi, '[redacted]').replace(/([?&]token=)[^&\s]+/gi, '$1[redacted]').slice(0, 1500);
   const TERMINAL = new Set(['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT']);
+  function reachedProviderLimit(job, result) {
+    const capWords = /(?:max(?:imum)? (?:total )?(?:charge|cost|item|result)|(?:budget|quota) (?:reached|exhausted|exceeded)|limit (?:reached|exceeded))/i;
+    if (capWords.test(result.run.statusMessage || '')) return true;
+    const reddit = job.sourceId === 'reddit';
+    const limit = reddit ? job.recipe.input.maxPostCount : job.sourceId === 'linkedin-profile' ? job.recipe.input.maxPosts : 0;
+    if (!limit) return false;
+    const counts = new Map();
+    for (const item of result.normalizedItems) {
+      if (!['post', 'submission'].includes(item.type)) continue;
+      const target = job.targets.length === 1 ? job.targets[0] : reddit
+        ? item.raw?.communityName || item.raw?.parsedCommunityName || item.raw?.subreddit
+        : item.raw?.author?.publicIdentifier || item.author;
+      if (!target) continue;
+      const key = String(target).toLowerCase().replace(/^r\//, '');
+      const count = (counts.get(key) || 0) + 1;
+      if (count >= limit) return true;
+      counts.set(key, count);
+    }
+    return false;
+  }
+  function sourceCoverageRow(job, saved, receipt) {
+    const { key, coveredThrough, gapSince, backfilledHours, uncoveredBefore } = job.coverage;
+    const { startDate, endDate, startAt, endAt } = job.postFilter;
+    const uncertainStart = !receipt && saved.status !== 'planned' && !saved.startRejected && !TERMINAL.has(saved.providerStatus);
+    let status;
+    if (!receipt) status = uncertainStart ? 'unknown' : 'failed';
+    else if (receipt.salvaged) status = 'partial';
+    else if (receipt.limitReached || receipt.providerRows >= job.maxItems || (receipt.costUsd !== null && receipt.costUsd >= job.budgetUsd - 1e-8)) status = 'capped';
+    else status = receipt.providerStatus === 'SUCCEEDED' && receipt.costUsd !== null ? 'complete' : 'unknown';
+    return {
+      key, jobId: job.id, sourceId: job.sourceId, sourceGroupId: job.sourceGroupId, platform: job.platform, targetCount: job.targets.length,
+      window: { startDate, endDate, startAt, endAt }, status, backfilledHours, ...(uncoveredBefore ? { uncoveredBefore } : {}),
+      coveredThrough: status === 'complete' ? endAt : coveredThrough,
+      gapSince: status === 'complete' ? '' : gapSince || coveredThrough || startAt,
+      ...(uncertainStart ? { uncertainStart: true } : {}),
+    };
+  }
   async function pool(items, limit, worker) {
     const queue = [...items]; const runners = Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, async () => { while (queue.length) await worker(queue.shift()); });
     await Promise.all(runners);
   }
-  async function collect({ program, runId, workspaceId, isCancelled = () => false, isInterrupted = () => false, onProgress = () => {} }) {
+  async function collect({ program, runId, workspaceId, coverage, isCancelled = () => false, isInterrupted = () => false, onProgress = () => {} }) {
     safeId(runId, 'research run'); safeId(workspaceId, 'workspace');
     if (activeCollections.has(runId)) throw new Error('This collection is already active.');
-    const { buildCollectionPlan } = require('../shared/research-collection'); const plan = buildCollectionPlan(program);
+    const { buildCollectionPlan } = require('../shared/research-collection'); const plan = buildCollectionPlan(program, { coverage });
     const fingerprint = createHash('sha256').update(JSON.stringify(plan)).digest('hex');
     const checkpointFile = path.join(collectionsDir, `${runId}.json`); const unlock = acquireCollectionLock(runId); activeCollections.add(runId);
     let checkpoint; let runner; const runAborts = new Map(); aborts.set(runId, runAborts);
@@ -212,6 +249,11 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
         atomicJson(checkpointFile, checkpoint);
       }
       const save = () => { checkpoint.updatedAt = new Date().toISOString(); atomicJson(checkpointFile, checkpoint); };
+      const trackCoverage = plan.jobs.some((job) => job.coverage);
+      const savedById = new Map(checkpoint.jobs.map((job) => [job.id, job]));
+      if (trackCoverage && checkpoint.jobs.some((saved) => saved.status !== 'planned' && !saved.providerRunId && !saved.startRejected && !fs.existsSync(datasetFile(saved.datasetId)))) {
+        throw new Error('A source job has an unknown start outcome and may already be charging in Apify. Automatic retry will not launch a duplicate.');
+      }
       const results = new Map(); const failures = [];
       const lanes = [...new Set(plan.jobs.map(job => job.lane))];
       const progress = () => {
@@ -223,7 +265,7 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
         // During a restart leave provider IDs and collection results attached to this run for a manual retry.
         if (isInterrupted()) throw new Error('The studio is restarting.');
         if (isCancelled()) throw new Error('Collection cancelled.');
-        const saved = checkpoint.jobs.find(entry => entry.id === job.id);
+        const saved = savedById.get(job.id);
         if (!saved) throw new Error('The saved collection checkpoint is incomplete. Review the run before collecting again.');
         // Dataset files are committed before the success checkpoint. Recover that small
         // crash window without repeating even the provider download.
@@ -239,7 +281,10 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
           // A run the user cancelled is restarted only once Apify confirms it is terminal.
           const prior = await client().run(saved.providerRunId).get().catch(() => null);
           if (!prior || !TERMINAL.has(prior.status)) throw new Error('The cancelled Apify run has not stopped yet. Retry once it shows as aborted in Apify.');
-          saved.previousProviderRunIds = [...(saved.previousProviderRunIds || []), saved.providerRunId]; saved.providerRunId = null; saved.status = 'planned'; save();
+          // A rolling scheduled run keeps its original charge reservation and recovers that dataset.
+          if (!trackCoverage) {
+            saved.previousProviderRunIds = [...(saved.previousProviderRunIds || []), saved.providerRunId]; saved.providerRunId = null; saved.status = 'planned'; save();
+          }
         }
         if (!saved.providerRunId) {
           // Fsync the intent and budget BEFORE the potentially billable POST. SDK retries
@@ -259,7 +304,8 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
           });
           if (isCancelled()) throw new Error('Collection cancelled.');
           const costUsd = typeof result.run.usageTotalUsd === 'number' && Number.isFinite(result.run.usageTotalUsd) && result.run.usageTotalUsd >= 0 ? result.run.usageTotalUsd : null;
-          const receipt = { jobId: job.id, sourceId: job.sourceId, lane: job.lane, apifyRunId: result.run.id, providerStatus: result.run.status, salvaged: !!result.salvaged, abortedForTimeLimit: !!result.run.abortedForTimeLimit, statusMessage: result.statusMessage || '', costUsd, budgetUsd: job.budgetUsd, itemCount: result.normalizedItems.length, providerRows: result.rawItems.length, targetCount: job.targets.length, reused: false };
+          const limitReached = trackCoverage && reachedProviderLimit(job, result);
+          const receipt = { jobId: job.id, sourceId: job.sourceId, lane: job.lane, apifyRunId: result.run.id, providerStatus: result.run.status, salvaged: !!result.salvaged, abortedForTimeLimit: !!result.run.abortedForTimeLimit, statusMessage: result.statusMessage || '', costUsd, budgetUsd: job.budgetUsd, itemCount: result.normalizedItems.length, providerRows: result.rawItems.length, targetCount: job.targets.length, reused: false, ...(limitReached ? { limitReached: true } : {}) };
           const dataset = { id: saved.datasetId, workspaceId, name: `${program.name} · ${job.sourceId}`, platform: job.platform, itemCount: result.normalizedItems.length, createdAt: new Date().toISOString(), researchRunId: runId, collectionJobId: job.id, apifyRunId: result.run.id, collectionReceipt: receipt };
           atomicJson(datasetFile(dataset.id), { dataset, items: result.normalizedItems, rawItems: result.rawItems }); rememberDataset(dataset);
           saved.status = result.salvaged ? 'partial' : 'succeeded'; saved.receipt = receipt; delete saved.error; save();
@@ -278,16 +324,20 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
       // lane a few jobs run concurrently so large X and LinkedIn rosters finish in one pass.
       await Promise.all(lanes.map(lane => pool(plan.jobs.filter(job => job.lane === lane), plan.receipt.laneConcurrency || 4, runJob)));
       if (isCancelled()) throw new Error('Collection cancelled.');
-      if (failures.length) {
-        const summary = failures.slice(0, 3).map(failure => `${failure.sourceId} (${failure.targets.join(', ')}${failure.targets.length < 5 ? '' : '…'}): ${failure.error}`).join(' | ');
-        throw new Error(`${failures.length} of ${plan.jobs.length} source jobs failed; ${results.size} finished and are saved for the retry. ${summary}`);
-      }
       const ordered = plan.jobs.map(job => results.get(job.id)).filter(Boolean);
-      const items = ordered.flatMap(entry => entry.items); const datasetIds = ordered.map(entry => entry.dataset.id); const receipts = ordered.map(entry => entry.receipt);
+      const items = ordered.flatMap(entry => trackCoverage ? entry.items.map((item) => ({ ...item, collectionJobId: entry.receipt.jobId })) : entry.items);
+      const datasetIds = ordered.map(entry => entry.dataset.id); const receipts = ordered.map(entry => entry.receipt);
+      const sourceCoverage = trackCoverage ? plan.jobs.map((job) => sourceCoverageRow(job, savedById.get(job.id), results.get(job.id)?.receipt)) : [];
       const salvaged = receipts.filter(receipt => receipt.salvaged);
       const warnings = [...plan.receipt.warnings, ...salvaged.map(receipt => `${receipt.sourceId} job ended ${receipt.providerStatus}${receipt.abortedForTimeLimit ? ' (time limit)' : ''}; kept the ${receipt.itemCount} rows it collected.`)];
+      if (trackCoverage && failures.length) warnings.push(`${failures.length} source jobs failed. Successful source results were kept.`);
       const lanesSummary = Object.fromEntries(lanes.map(lane => [lane, { jobs: receipts.filter(receipt => receipt.lane === lane).length, rows: receipts.filter(receipt => receipt.lane === lane).reduce((sum, receipt) => sum + receipt.itemCount, 0), salvagedJobs: receipts.filter(receipt => receipt.lane === lane && receipt.salvaged).length }]));
-      return { items, datasetIds, receipt: { ...plan.receipt, warnings, workspaceId, runId, lanes: lanesSummary, succeededJobs: receipts.filter(receipt => !receipt.salvaged).length, partialJobs: salvaged.length, reusedJobs: receipts.filter(receipt => receipt.reused).length, reservedBudgetUsd: Math.round(checkpoint.jobs.reduce((sum, job) => sum + job.reservedBudgetUsd, 0) * 100) / 100, costUsd: receipts.every(receipt => receipt.costUsd !== null) ? Math.round(receipts.reduce((sum, receipt) => sum + receipt.costUsd, 0) * 10000) / 10000 : null, runs: receipts } };
+      const receipt = { ...plan.receipt, warnings, workspaceId, runId, lanes: lanesSummary, succeededJobs: receipts.filter(receipt => !receipt.salvaged).length, partialJobs: salvaged.length, reusedJobs: receipts.filter(receipt => receipt.reused).length, reservedBudgetUsd: Math.round(checkpoint.jobs.reduce((sum, job) => sum + job.reservedBudgetUsd, 0) * 100) / 100, costUsd: !failures.length && receipts.every(receipt => receipt.costUsd !== null) ? Math.round(receipts.reduce((sum, receipt) => sum + receipt.costUsd, 0) * 10000) / 10000 : null, runs: receipts, ...(trackCoverage ? { sourceCoverage, coverageComplete: sourceCoverage.every((source) => source.status === 'complete') } : {}) };
+      if (failures.length && (!trackCoverage || !results.size || sourceCoverage.some((source) => source.uncertainStart))) {
+        const summary = failures.slice(0, 3).map(failure => `${failure.sourceId} (${failure.targets.join(', ')}${failure.targets.length < 5 ? '' : '…'}): ${failure.error}`).join(' | ');
+        throw Object.assign(new Error(`${failures.length} of ${plan.jobs.length} source jobs failed; ${results.size} finished and are saved for the retry. ${summary}`), { collectionReceipt: receipt });
+      }
+      return { items, datasetIds, receipt };
     } finally { aborts.delete(runId); activeCollections.delete(runId); unlock(); }
   }
   function runAI({ runId, schema, prompt, maxBudgetUsd, workspaceDir, outputPath, model: stageModel, effort, timeoutMs = 1800000 }) {

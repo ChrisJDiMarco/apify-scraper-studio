@@ -229,13 +229,13 @@ describe('Requests are spent once their page is left', () => {
     const readWorkbook = vi.fn(async ({ workbookId }) => workbook(workbookId));
     window.requestAnimationFrame = (callback) => setTimeout(callback, 0);
     await boot({ programs: [newest], researchRuns: [{ ...runOfNewest, counts: { retained: 5 } }] }, { uiMode: 'classic', edition: 'semrush', api: { listWorkbooks, readWorkbook, saveWorkbookEdits: vi.fn(async () => ({})), readDataset: vi.fn(async () => ({ items: [] })) } });
-    // Research programs › Runs and results shows the program's runs, with Open in Sheets.
+    // Research programs shows the program's run history, with Open in Sheets on the actual run.
     side('programs');
     await h1('Research programs');
-    fireEvent.click(screen.getByRole('button', { name: /^More for / }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Runs and results' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run history for Newest program' }));
     // The program's page lists its runs; a run opens with its results, where Open in Sheets is.
     fireEvent.click(await screen.findByRole('button', { name: /^Open the run from / }));
+    await waitFor(() => expect(window.location.hash).toBe('#/programs/p1/runs/r1'));
     fireEvent.click(await screen.findByRole('button', { name: /Open in Sheets/ }));
     await waitFor(() => expect(readWorkbook).toHaveBeenCalledWith({ workbookId: 'r1' }));
     side('assets');

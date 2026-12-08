@@ -383,6 +383,7 @@ function withoutUnheld(state, viewer) {
   if (!automation) for (const key of ['workflows', 'workflowRuns', 'playbooks']) if (own(studio, key)) studio[key] = [];
   if (!automation && own(studio, 'workflowSummary')) studio.workflowSummary = { active: 0, paused: 0, drafts: 0, waiting: 0 };
   if (!research) {
+    if (Array.isArray(studio.officialSearchUpdates)) studio.officialSearchUpdates = [];
     if (Array.isArray(studio.availableDatasets)) studio.availableDatasets = studio.availableDatasets.filter((dataset) => !dataset.programId);
     if (Array.isArray(studio.researchRuns)) studio.researchRuns = studio.researchRuns.map(runOutline);
     if (Array.isArray(studio.themes)) studio.themes = studio.themes.filter(isRecord).map((theme) => pick(theme, ['id', 'workspaceId', 'name', 'status']));

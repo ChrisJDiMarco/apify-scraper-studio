@@ -18,14 +18,16 @@ import './home-programs.css';
 // A run waiting for someone's OK is not "running": it keeps its Needs your OK chip and Run now.
 const list = (value) => (Array.isArray(value) ? value : []);
 const money = (value) => (Number.isFinite(Number(value)) ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value)) : '—');
-const readable = (value) => String(value || '').replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
 const day = (value) => { const date = new Date(value || 0); return value && Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
 
 // The dot beside a last run's status.
-const RUN_TONE = { succeeded: 'ok', partial: 'warn', failed: 'bad', cancelled: 'muted' };
+const RUN_TONE = { succeeded: 'ok', partial: 'warn', failed: 'bad', 'awaiting-review': 'warn', cancelled: 'muted' };
 
 function statusChip(row) {
-  if (row.activeRun?.status === 'awaiting-review') return { tone: 'review', label: 'Needs your OK' };
+  if (row.activeRun?.status === 'awaiting-review') {
+    const ready = row.lastRun?.id === row.activeRun.id && row.lastRun.label === 'Ready to write reports';
+    return { tone: 'review', label: ready ? 'Ready to write reports' : 'Needs your OK' };
+  }
   if (row.activeRun) return { tone: 'active', label: 'Running' };
   if (row.schedule.problem) return { tone: 'problem', label: 'Schedule paused' };
   if (row.lastRun?.status === 'failed') return { tone: 'problem', label: 'Stopped' };
@@ -86,10 +88,11 @@ export function ProgramsPanel({ state = {}, viewer: viewerIn, api = {}, busy = f
     {problem && <p className="wb-problem" role="alert">{problem}</p>}
     {shown.length ? <ul className="hp-list">{shown.map((row) => {
       const chip = statusChip(row);
-      const codex = codexStudio || row.lastRun?.route === 'codex';
       const runTitle = needsSetup ? 'Connect Apify first' : !row.sources.total ? 'Add sources first' : undefined;
       const { byPlatform } = row.sources;
       const running = Boolean(row.activeRun) && row.activeRun.status !== 'awaiting-review';
+      const reviewing = row.activeRun?.status === 'awaiting-review';
+      const openHistory = onOpenTarget ? (id) => onOpenTarget({ kind: 'program', id }) : onOpenProgramPage;
       const doing = running ? friendlyMessage(row.activeRun.message) : '';
       return <li key={row.id} className={`hp-row${running ? ' is-running' : ''}`}>
         <div className="hp-head">
@@ -97,20 +100,20 @@ export function ProgramsPanel({ state = {}, viewer: viewerIn, api = {}, busy = f
             <div className="hp-line">
               <button type="button" className="hp-name" onClick={() => edit(row.id)}>{row.name}</button>
               {chip && (chip.tone === 'review' && onOpenTarget
-                ? <button type="button" className={`hp-chip tone-${chip.tone}`} onClick={() => onOpenTarget({ kind: 'run', id: row.activeRun.id, page: 'research' })}>{chip.label}</button>
+                ? <button type="button" className={`hp-chip tone-${chip.tone}`} onClick={() => onOpenTarget({ kind: 'run', id: row.activeRun.id, page: 'research', runReceipt: true })}>{chip.label}</button>
                 : <span className={`hp-chip tone-${chip.tone}`} role={running ? 'status' : undefined}>{running && <LoaderCircle className="spin" size={12} aria-hidden="true" />}{chip.label}</span>)}
             </div>
             {doing && <p className="hp-meta hp-doing">{doing}</p>}
           </div>
           <div className="hp-actions">
             {running && canCancel ? <button type="button" className="wb-quiet hp-cancel" aria-label={`Cancel the run of “${row.name}”`} {...writeProps(viewer, Boolean(working))} onClick={() => cancelRun(row)}><CircleStop size={14} aria-hidden="true" />Cancel</button>
-              : canRun && <button type="button" className="wb-primary" aria-label={`Run “${row.name}” now`} title={runTitle} {...writeProps(viewer, busy || needsSetup || !row.sources.total || Boolean(working) || running)} onClick={() => onStartResearch(row.program)}><Radar size={14} aria-hidden="true" />Run now</button>}
+              : canRun && <button type="button" className="wb-primary" aria-label={reviewing ? `Start fresh research for “${row.name}”` : `Run “${row.name}” now`} title={runTitle} {...writeProps(viewer, busy || needsSetup || !row.sources.total || Boolean(working) || running)} onClick={() => onStartResearch(row.program)}><Radar size={14} aria-hidden="true" />{reviewing ? 'Start fresh run' : 'Run now'}</button>}
+            {openHistory && <button type="button" className="wb-quiet" aria-label={`Run history for ${row.name}`} onClick={() => openHistory(row.id)}><History size={14} aria-hidden="true" />Run history</button>}
             <button type="button" className="wb-quiet" data-spot="programs.edit" data-spot-item={row.name} aria-label={`Edit “${row.name}”`} onClick={() => edit(row.id)}><Pencil size={14} aria-hidden="true" />Edit</button>
             <MoreMenu label={`More for ${row.name}`} disabled={Boolean(working)} items={[
               row.schedule.recurring && !viewer.preview && { label: row.schedule.enabled ? 'Pause schedule' : 'Resume schedule', onSelect: () => saveSchedule(row, !row.schedule.enabled), disabled: busy },
               onPeople && { label: 'People who see it', onSelect: () => onPeople(row.program) },
               onEditProgram && { label: 'Quick edit', onSelect: () => setOpen(row.id) },
-              (onOpenProgramPage || onOpenTarget) && { label: 'Runs and results', onSelect: () => (onOpenProgramPage ? onOpenProgramPage(row.id) : onOpenTarget({ kind: 'program', id: row.id })) },
             ]} />
           </div>
         </div>
@@ -119,8 +122,9 @@ export function ProgramsPanel({ state = {}, viewer: viewerIn, api = {}, busy = f
           <div className="hp-fact"><dt><CalendarClock size={13} aria-hidden="true" />Schedule</dt>
             <dd className="hp-value">{row.schedule.recurring ? row.schedule.summary : 'On demand'}</dd>
             <dd className="hp-sub">{row.schedule.recurring ? [row.schedule.enabled ? 'Schedule on' : 'Paused', row.schedule.next ? `Next: ${row.schedule.next}` : ''].filter(Boolean).join(' · ') : 'Runs when you press Run now'}</dd></div>
-          <div className="hp-fact"><dt><History size={13} aria-hidden="true" />Last run</dt>
-            <dd className="hp-value">{row.lastRun ? <><span className={`hp-dot tone-${RUN_TONE[row.lastRun.status] || 'muted'}`} aria-hidden="true" />{day(row.lastRun.at)} · {readable(row.lastRun.status)}</> : 'No runs yet'}</dd>
+          <div className="hp-fact"><dt><History size={13} aria-hidden="true" />Latest research</dt>
+            <dd className="hp-value">{row.lastRun ? <><span className={`hp-dot tone-${RUN_TONE[row.lastRun.status] || 'muted'}`} aria-hidden="true" />{onOpenTarget && can('readStudioRun') ? <button type="button" className="hp-run-link" onClick={() => onOpenTarget({ kind: 'run', id: row.lastRun.id, page: 'research', runReceipt: true })}>{scheduledDate(row.lastRun.at, row.program.schedule?.timeZone) || 'Undated run'} · {row.lastRun.label}</button> : <>{scheduledDate(row.lastRun.at, row.program.schedule?.timeZone) || 'Undated run'} · {row.lastRun.label}</>}</> : 'No runs yet'}</dd>
+            {row.reportRun && <dd className="hp-sub">{number(row.reportRun.count)} {row.reportRun.count === 1 ? 'report' : 'reports'} ready from the {day(row.reportRun.at)} run</dd>}
             {seeCosts && row.lastRun && <dd className="hp-sub">{row.lastRun.costLines.map(([label, value]) => `${label} ${value}`).join(' · ')}</dd>}</div>
           <div className="hp-fact"><dt><Users size={13} aria-hidden="true" />Sources</dt>
             <dd className="hp-value">{row.sources.total ? `${number(row.sources.total)} followed` : 'None yet'}</dd>

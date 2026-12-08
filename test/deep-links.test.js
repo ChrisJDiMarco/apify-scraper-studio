@@ -93,6 +93,7 @@ describe('page addresses', () => {
       ['#/trends?program=p-1', { kind: 'page', page: 'trends', program: 'p-1' }], ['#/assets', { kind: 'page', page: 'assets' }],
       ['#/calendar', { kind: 'page', page: 'calendar' }], ['#/inbox', { kind: 'page', page: 'inbox' }], ['#/ask', { kind: 'page', page: 'ask' }],
       ['#/programs/p-1', { kind: 'page', page: 'program', id: 'p-1', section: '' }], ['#/programs/p-1/edit/sources', { kind: 'page', page: 'program', id: 'p-1', section: 'sources' }],
+      ['#/programs/p-1/runs/research-09', { kind: 'page', page: 'program', id: 'p-1', section: '', run: 'research-09' }],
       ['#/studio/prompts', { kind: 'page', page: 'prompts' }], ['#/studio/knowledge', { kind: 'page', page: 'knowledge' }],
       ['#/workbench/automation', { kind: 'page', page: 'workbench', id: 'automation' }], ['#/workbench/dataset-reports', { kind: 'page', page: 'workbench', id: 'dataset-reports' }],
     ];

@@ -1,3 +1,5 @@
+import { matchingOfficialUpdate, officialIncidentUrl, sameBreakingStory } from '../../shared/news-identity.js';
+
 // Inbox: what changed that this person should know about, derived on the client from the state the studio already
 // pushes (no new service, no polling). Pure ESM, so tests and both layouts share it.
 //
@@ -22,6 +24,7 @@ const plannedDay = (day) => (/^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? new
 const ACTIVE = new Set(['queued', 'running']);
 const STOPPED = new Set(['failed', 'partial', 'cancelled']);
 const REPORT_DELIVERABLES = new Set(['evidence-report', 'editorial-toolkit']);
+const OFFICIAL_PHASE = { announced: 'Preannounced', started: 'Rollout started', complete: 'Rollout complete', update: 'Official follow-up' };
 // A stop only an admin can fix (a key, a sign-in, a setting, the account's credit), as channel-view.js words it.
 const NEEDS_ADMIN = /(api[\s_-]?keys?|\bkeys?\b|\bsettings\b|\btokens?\b|\blog(?:ged)?[\s-]?in\b|\bsign(?:ed)?[\s-]?in\b|\bcredentials?\b|\bunauthori[sz]ed\b|\bauthenticat|\bcredits?\b|\bbilling\b)/i;
 // What the role has (in an admin's preview, the previewed role's controls), without importing React.
@@ -65,18 +68,28 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
     const canDecide = allows(viewer, 'decideResearchTheme');
     const role = viewer?.base || viewer?.role || '';
     if (['admin', 'editor'].includes(role) && allows(viewer, 'readTrendHistory')) {
-      const seenStories = new Set();
+      const seenStories = [];
+      const official = list(studio.officialSearchUpdates).filter((row) => officialIncidentUrl(row?.id) && list(row.programIds).length && time(row.updatedAt) >= since);
+      const related = new Map();
       // Keep the first alert a person could see, even if another program found the story later.
       const alerts = researchRuns.flatMap((run) => list(run.discoveredThemes || run.themes).filter((theme) => theme.breakingNews)
         .map((theme) => ({ run, theme, news: theme.breakingNews }))).sort((a, b) => time(a.news.detectedAt) - time(b.news.detectedAt));
       for (const { run, theme, news } of alerts) {
         if (!news.key || time(news.detectedAt) < since) continue;
-        const identifiers = [news.key, ...list(news.sourceKeys)];
-        if (identifiers.some((key) => seenStories.has(key))) continue;
-        for (const key of identifiers) seenStories.add(key);
+        const source = matchingOfficialUpdate(news, official);
+        const target = run.origin === 'quick-scan' ? { kind: 'run', id: run.id, page: 'research' }
+          : { kind: 'trend', id: theme.id, runId: run.id, tab: 'overview', page: 'trends' };
+        if (source) { related.set(source.id, target); continue; }
+        if (seenStories.some((earlier) => sameBreakingStory(earlier, news))) continue;
+        seenStories.push(news);
         push({ id: `breaking:${news.key}`, kind: 'breaking-news', at: news.detectedAt, title: `Possible breaking news · ${firstLine(news.headline)}`,
-          detail: firstLine(news.development, 160), target: run.origin === 'quick-scan' ? { kind: 'run', id: run.id, page: 'research' }
-            : { kind: 'trend', id: theme.id, runId: run.id, tab: 'overview', page: 'trends' } });
+          detail: firstLine(news.development, 160), target });
+      }
+      for (const row of official) {
+        const relatedTarget = related.get(row.id);
+        push({ id: `official-google:${row.id}`, kind: 'official-update', at: row.activityAt || row.updatedAt, title: `Official update · ${firstLine(row.title)}`,
+          detail: [OFFICIAL_PHASE[row.phase], firstLine(row.summary, 190)].filter(Boolean).join(' · '),
+          target: { kind: 'official-update', id: row.id }, ...(relatedTarget ? { relatedTarget } : {}) });
       }
     }
 
@@ -199,4 +212,4 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
 }
 
 // Words for the kind of row, for screen readers and the filter.
-export const INBOX_KIND_LABEL = Object.freeze({ 'breaking-news': 'Breaking news', 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });
+export const INBOX_KIND_LABEL = Object.freeze({ 'official-update': 'Official updates', 'breaking-news': 'Breaking news', 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });

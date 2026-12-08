@@ -40,7 +40,7 @@ describe('Home → Research programs', () => {
     const item = row('AI search pulse');
     const fact = (label) => within(item).getByText(label).closest('.hp-fact');
     expect(fact('Schedule')).toHaveTextContent('Every Monday at 09:00 · UTC'); expect(fact('Schedule')).toHaveTextContent(/Schedule on · Next: Mon, Oct 19/);
-    expect(fact('Last run')).toHaveTextContent('Oct 13 · Succeeded'); expect(fact('Last run')).toHaveTextContent('AI $3.20 recorded'); expect(fact('Last run').querySelector('.hp-dot')).toHaveClass('tone-ok');
+    expect(fact('Latest research')).toHaveTextContent(/Oct 13.*Finished/); expect(fact('Latest research')).toHaveTextContent('AI $3.20 recorded'); expect(fact('Latest research').querySelector('.hp-dot')).toHaveClass('tone-ok');
     expect(fact('Sources')).toHaveTextContent('3 followed'); expect(within(item).getByRole('list', { name: 'Sources for AI search pulse' })).toHaveTextContent('X 2Reddit 1');
     expect(fact('Budget per run')).toHaveTextContent('Up to $35.00'); expect(fact('Budget per run')).toHaveTextContent('$10.00 collection + $25.00 AI');
   });
@@ -48,7 +48,17 @@ describe('Home → Research programs', () => {
     renderPanel({ state: state([empty], { researchRuns: [] }) });
     const item = row('Empty program'); const fact = (label) => within(item).getByText(label).closest('.hp-fact');
     expect(fact('Schedule')).toHaveTextContent('On demand'); expect(fact('Schedule')).toHaveTextContent('Runs when you press Run now');
-    expect(fact('Last run')).toHaveTextContent('No runs yet'); expect(fact('Sources')).toHaveTextContent('None yet');
+    expect(fact('Latest research')).toHaveTextContent('No runs yet'); expect(fact('Sources')).toHaveTextContent('None yet');
+  });
+  it('opens the most recent unreviewed run directly while keeping history visible', () => {
+    const onOpenTarget = vi.fn();
+    const studio = state();
+    studio.contentStudio.researchRuns.push({ id: 'r2', programId: 'p1', workspaceId: 'w', status: 'awaiting-review', createdAt: '2026-10-14T09:00:00Z' });
+    renderPanel({ state: studio, onOpenTarget });
+    fireEvent.click(screen.getByRole('button', { name: /Oct 14.*Trends ready for review/ }));
+    expect(onOpenTarget).toHaveBeenLastCalledWith({ kind: 'run', id: 'r2', page: 'research', runReceipt: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Run history for AI search pulse' }));
+    expect(onOpenTarget).toHaveBeenLastCalledWith({ kind: 'program', id: 'p1' });
   });
 
   it('keeps money from someone without See costs', () => {
@@ -121,6 +131,6 @@ describe('Home → Research programs', () => {
     first.unmount();
     const waiting = state([pulse], { researchRuns: [{ id: 'live', programId: 'p1', workspaceId: 'w', status: 'awaiting-review', createdAt: '2026-10-17T09:00:00Z' }] });
     renderPanel({ state: waiting, api: { saveResearchProgram: vi.fn(), cancelStudioRun: vi.fn() } });
-    expect(row('Edit “AI search pulse”')).not.toHaveClass('is-running'); expect(screen.getByRole('button', { name: 'Run “AI search pulse” now' })).toBeEnabled();
+    expect(row('Edit “AI search pulse”')).not.toHaveClass('is-running'); expect(screen.getByRole('button', { name: 'Start fresh research for “AI search pulse”' })).toBeEnabled();
   });
 });

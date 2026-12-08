@@ -9,6 +9,11 @@ const { createApifyRunner } = runnerModule;
 const roots = [];
 afterEach(() => { vi.restoreAllMocks(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
 const program = (extra = {}) => ({ id: 'program-a', name: 'Research fixture', sourceGroups: [{ id: 'source-x', platform: 'x', targets: ['author1'] }], targetPerPlatform: 20, budgets: { collectionUsd: 0.1, aiUsd: 1 }, ...extra });
+const rollingProgram = (startAt, endAt) => program({
+  sourceGroups: [{ id: 'source-x', platform: 'x', targets: ['author1'] }, { id: 'source-reddit', platform: 'reddit', targets: ['seo'] }],
+  budgets: { collectionUsd: 0.27, aiUsd: 1 }, window: { startAt, endAt },
+});
+const coverageAfter = (receipt) => ({ sources: Object.fromEntries(receipt.sourceCoverage.map((source) => [source.key, source])) });
 function harness({ configure = {}, root } = {}) {
   root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'studio-host-test-')); if (!roots.includes(root)) roots.push(root);
   const calls = { starts: [], gets: [], datasets: [], aborts: [], constructors: [] }; const runs = new Map();
@@ -34,6 +39,56 @@ function harness({ configure = {}, root } = {}) {
 }
 
 describe('durable paid Actor collection', () => {
+  it('recovers only a known failed source under the same cap and reuses the recovery on retry', async () => {
+    let rejectReddit = false;
+    const h = harness({ configure: { onStart: (record) => {
+      if (rejectReddit && record.actorId.includes('reddit')) throw Object.assign(new Error('Temporary source rejection'), { statusCode: 429 });
+    } } });
+    const run = (runId, startAt, endAt, coverage) => h.request({ runId, program: rollingProgram(startAt, endAt), coverage });
+    const day1 = await h.host.collect(run('rolling-1', '2026-12-07T12:00:00Z', '2026-12-08T14:00:00Z', { sources: {} }));
+    expect(day1.receipt.coverageComplete).toBe(true);
+    rejectReddit = true;
+    const day2 = await h.host.collect(run('rolling-2', '2026-12-08T12:00:00Z', '2026-12-09T14:00:00Z', coverageAfter(day1.receipt)));
+    const day2BySource = Object.fromEntries(day2.receipt.sourceCoverage.map((source) => [source.sourceId, source]));
+    expect(day2BySource.x).toMatchObject({ status: 'complete', coveredThrough: '2026-12-09T14:00:00.000Z' });
+    expect(day2BySource.reddit).toMatchObject({ status: 'failed', coveredThrough: '2026-12-08T14:00:00.000Z', gapSince: '2026-12-08T14:00:00.000Z' });
+    expect(day2.receipt.coverageComplete).toBe(false);
+    rejectReddit = false;
+    const recovery = run('rolling-3', '2026-12-09T12:00:00Z', '2026-12-10T14:00:00Z', coverageAfter(day2.receipt));
+    const day3 = await h.host.collect(recovery);
+    const day3BySource = Object.fromEntries(day3.receipt.sourceCoverage.map((source) => [source.sourceId, source]));
+    expect(day3BySource.x).toMatchObject({ status: 'complete', window: { startAt: '2026-12-09T12:00:00.000Z' }, backfilledHours: 0 });
+    expect(day3BySource.reddit).toMatchObject({ status: 'complete', window: { startAt: '2026-12-08T14:00:00.000Z' }, backfilledHours: 22, gapSince: '' });
+    expect(day3.receipt.totalBudgetUsd).toBeLessThanOrEqual(0.27);
+    expect(h.calls.starts.findLast((entry) => entry.actorId.includes('reddit')).input.postDateLimit).toBe('2026-12-08T14:00:00.000Z');
+    expect(h.calls.starts).toHaveLength(6);
+    expect((await h.host.collect(recovery)).receipt.reusedJobs).toBe(2);
+    expect(h.calls.starts).toHaveLength(6);
+  });
+  it('keeps the last covered cutoff when a provider stops at its run cap', async () => {
+    const h = harness({ configure: { onStart: (record, provider) => {
+      if (record.actorId.includes('reddit')) provider.usageTotalUsd = record.options.maxTotalChargeUsd;
+    } } });
+    const prior = await h.host.collect(h.request({ runId: 'rolling-capped', program: rollingProgram('2026-12-07T12:00:00Z', '2026-12-08T14:00:00Z'), coverage: { sources: {} } }));
+    const reddit = prior.receipt.sourceCoverage.find((source) => source.sourceId === 'reddit');
+    expect(reddit).toMatchObject({ status: 'capped', coveredThrough: '', gapSince: '2026-12-07T12:00:00.000Z' });
+    const next = await h.host.collect(h.request({ runId: 'rolling-bounded', program: rollingProgram('2026-12-11T12:00:00Z', '2026-12-12T14:00:00Z'), coverage: coverageAfter(prior.receipt) }));
+    expect(next.receipt.sourceCoverage.find((source) => source.sourceId === 'reddit')).toMatchObject({
+      status: 'capped', backfilledHours: 24, uncoveredBefore: '2026-12-10T12:00:00.000Z', gapSince: '2026-12-07T12:00:00.000Z',
+    });
+  });
+  it('preserves a healthy receipt but does not retry a rolling run with an ambiguous start', async () => {
+    const h = harness({ configure: { onStart: (record) => {
+      if (record.actorId.includes('reddit')) throw new Error('The start response was lost');
+    } } });
+    const request = h.request({ runId: 'rolling-unknown', program: rollingProgram('2026-12-07T12:00:00Z', '2026-12-08T14:00:00Z'), coverage: { sources: {} } });
+    await expect(h.host.collect(request)).rejects.toMatchObject({ collectionReceipt: { coverageComplete: false, sourceCoverage: [
+      expect.objectContaining({ sourceId: 'x', status: 'complete' }),
+      expect.objectContaining({ sourceId: 'reddit', status: 'unknown', uncertainStart: true }),
+    ] } });
+    await expect(h.host.collect(request)).rejects.toThrow(/unknown start outcome.*Automatic retry/);
+    expect(h.calls.starts).toHaveLength(2);
+  });
   it('resumes an owned legacy collection from copied checkpoints without another provider start', async () => {
     const h = harness(); const first = await h.host.collect(h.request());
     fs.writeFileSync(path.join(h.root, 'state.json'), JSON.stringify({ workspaces: [{ id: 'semrush' }], researchRuns: [{ id: 'research-a', workspaceId: 'semrush' }] }));

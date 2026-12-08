@@ -48,6 +48,21 @@ function occurrenceAt(input, from, direction) {
 }
 function nextResearchScheduleAt(input, { from = new Date().toISOString() } = {}) { return occurrenceAt(input, from, 1); }
 function latestResearchScheduleAt(input, { at = new Date().toISOString() } = {}) { return occurrenceAt(input, at, -1); }
+function exactWindow(start, end) {
+  const startAt = new Date(start).toISOString();
+  return { startDate: startAt.slice(0, 10), endDate: new Date(end - 1).toISOString().slice(0, 10), startAt, endAt: new Date(end).toISOString() };
+}
+function researchAnalysisWindow(input, scheduledFor) {
+  const schedule = validateResearchSchedule(input);
+  const end = Date.parse(scheduledFor);
+  if (schedule.windowMode !== 'rolling' || !Number.isFinite(end)) return null;
+  const previous = Date.parse(latestResearchScheduleAt({ ...schedule, enabled: true }, { at: new Date(end - 1) }));
+  const requestedStart = end - schedule.lookbackDays * 24 * HOUR_MS;
+  // A one-day or one-week cadence follows civil time at the DST boundary.
+  const cadenceFits = (schedule.frequency === 'daily' && schedule.lookbackDays === 1) || (schedule.frequency === 'weekly' && schedule.lookbackDays === 7);
+  const start = Number.isFinite(previous) ? cadenceFits ? previous : Math.max(previous, requestedStart) : requestedStart;
+  return exactWindow(start, end);
+}
 function researchScheduleWindow(input, scheduledFor, startedAt = scheduledFor, previousWindow = null) {
   const schedule = validateResearchSchedule(input); const occurrence = new Date(schedule.windowMode === 'rolling' ? startedAt : scheduledFor);
   if (!Number.isFinite(occurrence.getTime())) throw new Error('A valid scheduled occurrence is required.');
@@ -58,9 +73,7 @@ function researchScheduleWindow(input, scheduledFor, startedAt = scheduledFor, p
     const legacyCutoff = previousWindow?.endDate && !previousWindow.endAt
       ? Date.parse(`${previousWindow.endDate}T00:00:00Z`) + 24 * HOUR_MS : NaN;
     const start = legacyCutoff >= regularStart - 24 * HOUR_MS && legacyCutoff < regularStart ? legacyCutoff : regularStart;
-    const startAt = new Date(start).toISOString();
-    const endAt = new Date(end).toISOString();
-    return { startDate: startAt.slice(0, 10), endDate: new Date(end - 1).toISOString().slice(0, 10), startAt, endAt };
+    return exactWindow(start, end);
   }
   const midnight = Date.UTC(occurrence.getUTCFullYear(), occurrence.getUTCMonth(), occurrence.getUTCDate());
   // Completed UTC days align exactly with the collector's inclusive date filters.
@@ -76,4 +89,4 @@ function researchScheduleForecast(input, from = new Date()) {
   for (let occurrence = first; Date.parse(occurrence) <= until; occurrence = nextResearchScheduleAt(enabled, { from: occurrence })) runs++;
   return { runs, nextRunAt: first, window: researchScheduleWindow(enabled, first) };
 }
-module.exports = { DEFAULT_RESEARCH_SCHEDULE, validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast };
+module.exports = { DEFAULT_RESEARCH_SCHEDULE, validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast, researchAnalysisWindow };

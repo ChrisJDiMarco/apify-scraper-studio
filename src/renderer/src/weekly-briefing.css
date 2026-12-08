@@ -120,8 +120,11 @@
 .ib-note:empty { display: none; }
 .ib-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; background: var(--s-card, #fff); border: 1px solid var(--s-line, #e3e8e4); border-radius: var(--s-radius, 20px); overflow: hidden; }
 .ib-list > li + li { border-top: 1px solid var(--s-line, #e3e8e4); }
-.ib-page button.ib-row { display: grid; justify-content: stretch; box-shadow: none; border-radius: 0; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 12px 16px; font: inherit; text-align: left; color: var(--s-ink, #181e15); background: var(--s-card, #fff); border: 0; cursor: pointer; }
-.ib-page button.ib-row:hover:not(:disabled) { color: var(--s-ink, #181e15); background: var(--s-bg, #f4f6f5); }
+.ib-page :is(button, a).ib-row { display: grid; justify-content: stretch; box-shadow: none; border-radius: 0; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 12px 16px; font: inherit; text-align: left; color: var(--s-ink, #181e15); background: var(--s-card, #fff); border: 0; cursor: pointer; }
+.ib-page :is(button, a).ib-row:hover:not(:disabled) { color: var(--s-ink, #181e15); background: var(--s-bg, #f4f6f5); }
+.ib-row[href] { text-decoration: none; }
+.ib-page .ib-related { margin: 0 16px 12px 62px; }
+.ib-row.kind-official-update .ib-icon { color: var(--s-mint-ink, #1f5a4c); background: var(--s-mint, #dceeeb); }
 .ib-row:focus-visible { outline: 2px solid var(--s-focus, #181e15); outline-offset: -2px; }
 .ib-icon { display: grid; place-items: center; width: 34px; height: 34px; color: var(--s-muted, #62685e); background: var(--s-bg, #f4f6f5); border-radius: 10px; }
 .ib-row.kind-needs-ok .ib-icon, .ib-row.kind-routed .ib-icon { color: var(--s-soft-ink, #5a2fa0); background: var(--s-soft, #f1eaff); }
@@ -134,7 +137,7 @@
 .ib-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--s-muted, #62685e); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ib-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--s-accent-strong, #a873f2); }
 .ib-go { color: var(--s-faint, #6a7068); }
-@media (max-width: 560px) { .ib-row { grid-template-columns: auto minmax(0, 1fr) auto; } .ib-go { display: none; } .ib-copy small { white-space: normal; } }
+@media (max-width: 560px) { .ib-page :is(button, a).ib-row { grid-template-columns: auto minmax(0, 1fr) auto; } .ib-go { display: none; } .ib-copy small { white-space: normal; } }
 
 /* Get the studio ready (admins, until setup is done): a checklist with one button per step. */
 .wb-setup-card { display: grid; gap: 12px; }
@@ -184,8 +187,8 @@
 .wb-recent { display: grid; gap: 10px; }
 .wb-recent .wb-card-head { margin-bottom: 0; }
 .wb-recent .ib-list.is-compact { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-.wb-page .wb-recent button.ib-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; justify-content: stretch; gap: 10px; width: 100%; min-height: 0; padding: 9px 6px; font: inherit; text-align: left; color: var(--s-ink, #181e15); background: none; border: 0; border-radius: 10px; box-shadow: none; cursor: pointer; }
-.wb-page .wb-recent button.ib-row:hover:not(:disabled) { color: var(--s-ink, #181e15); background: var(--s-bg, #f4f6f5); }
+.wb-page .wb-recent :is(button, a).ib-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; justify-content: stretch; gap: 10px; width: 100%; min-height: 0; padding: 9px 6px; font: inherit; text-align: left; color: var(--s-ink, #181e15); background: none; border: 0; border-radius: 10px; box-shadow: none; cursor: pointer; }
+.wb-page .wb-recent :is(button, a).ib-row:hover:not(:disabled) { color: var(--s-ink, #181e15); background: var(--s-bg, #f4f6f5); }
 .wb-recent .ib-copy { display: grid; gap: 2px; min-width: 0; }
 .wb-recent .ib-copy strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-recent .ib-row.is-unread .ib-copy strong { font-weight: 700; }

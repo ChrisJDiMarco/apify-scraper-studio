@@ -44,7 +44,7 @@ const trendHash = (route) => `#/trend/${encodeURIComponent(route.id)}${route.tab
 
 // Page addresses: every page has one, and App keeps it in the address bar as people move (useRoutes), so a link to any
 // page can be sent and Back and Forward move between pages. { kind: 'page', page, id?, section?, program? }:
-//   #/home · #/programs · #/programs/<programId> (its runs) · #/programs/<programId>/edit/<section> · #/trends
+//   #/home · #/programs · #/programs/<programId> (its runs) · #/programs/<programId>/runs/<runId> · #/programs/<programId>/edit/<section> · #/trends
 //   (#/trends?program=<programId>) · #/assets · #/calendar · #/inbox · #/ask · #/plan (a channel owner's)
 //   #/studio/<prompts|channels|analytics|people|knowledge> · #/mychannel (a channel owner's) · #/workbench/<pageId> (search, automation, create, sheets…)
 // The share links above are routes too (a report, a trend, an Assets folder, a prompt, a Settings section).
@@ -63,6 +63,7 @@ export function parseRoute(hash) {
     if (!parts.length) return { kind: 'page', page: 'programs' };
     if (!ID.test(parts[0])) return null;
     if (parts.length === 1) return { kind: 'page', page: 'program', id: parts[0], section: '' };
+    if (parts.length === 3 && parts[1] === 'runs' && ID.test(parts[2])) return { kind: 'page', page: 'program', id: parts[0], section: '', run: parts[2] };
     if (parts.length === 2 && parts[1] === 'share-of-voice') return { kind: 'page', page: 'program', id: parts[0], section: 'share-of-voice' };
     const section = parts[2] || 'basics';
     return parts[1] === 'edit' && parts.length <= 3 && PAGE_ID.test(section) ? { kind: 'page', page: 'program', id: parts[0], section } : null;
@@ -85,6 +86,7 @@ export function hashForRoute(route) {
   if (route.kind === 'trend') return ID.test(String(route.id || '')) ? trendHash(route) : '';
   if (route.kind !== 'page') return LINK_KINDS.includes(route.kind) && validId(route.kind, route.id) ? hashFor(route.kind, route.id ?? '') : '';
   const id = String(route.id || '');
+  if (route.page === 'program' && ID.test(id) && ID.test(String(route.run || ''))) return `#/programs/${encodeURIComponent(id)}/runs/${encodeURIComponent(route.run)}`;
   if (route.page === 'program' && route.section === 'share-of-voice' && ID.test(id)) return `#/programs/${encodeURIComponent(id)}/share-of-voice`;
   if (route.page === 'program') return ID.test(id) ? (route.section && PAGE_ID.test(route.section) ? `#/programs/${encodeURIComponent(id)}/edit/${route.section}` : `#/programs/${encodeURIComponent(id)}`) : '#/programs';
   if (STUDIO_ROUTES.has(route.page)) return `#/studio/${route.page}`;

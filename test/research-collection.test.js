@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import collection from '../src/shared/research-collection.js';
 import recipeTools from '../src/shared/recipe.js';
 const { buildCollectionPlan, ACTOR_PRICING } = collection;
@@ -7,6 +8,16 @@ const program = (extra = {}) => ({ id: 'program-a', name: 'Weekly research', tar
 const plan = (extra, options = { now }) => buildCollectionPlan(program(extra), options);
 
 describe('n8n Golden Thread collection plans', () => {
+  it('reproduces the persisted pre-recovery plan fingerprint for an existing run', () => {
+    const result = buildCollectionPlan({
+      id: 'research-scope-fixture', name: 'Scoped research', targetPerPlatform: 20,
+      window: { startAt: '2026-12-07T12:00:00Z', endAt: '2026-12-08T14:00:00Z' },
+      sourceGroups: [{ sourceId: 'x', id: 'x', targets: ['author1', 'author2'] }, { sourceId: 'reddit', id: 'reddit', targets: ['seo'] }],
+      budgets: { collectionUsd: 0.27, aiUsd: 1 },
+    }, { now });
+    // Calculated from the deployed collector before source-wise recovery.
+    expect(createHash('sha256').update(JSON.stringify(result)).digest('hex')).toBe('80c7c609f20e43d285742a5139d003d79613bebeec56a913dc83ce701cb6ea03');
+  });
   it('plans the full Semrush roster with n8n inputs, concurrent lanes and worst-case budgets', () => {
     const result = plan({ budgets: { collectionUsd: 60, aiUsd: 5 }, sourceGroups: [{ id: 'x', platform: 'x', targets: Array.from({ length: 382 }, (_, i) => `account${i}`) }, { id: 'li', platform: 'linkedin-profile', targets: Array.from({ length: 515 }, (_, i) => `https://linkedin.com/in/profile-${i}`) }, { id: 'rd', platform: 'reddit', targets: Array.from({ length: 18 }, (_, i) => `community${i}`) }] });
     expect(result.receipt.platforms.x).toMatchObject({ jobCount: 77, targetCount: 382 });

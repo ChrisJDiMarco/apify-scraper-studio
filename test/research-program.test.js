@@ -46,6 +46,19 @@ describe('saved enterprise research programs', () => {
 });
 
 describe('evidence preparation and known metrics', () => {
+  it('retains older evidence only for the source whose recovery window was extended', () => {
+    const at = '2026-09-20T12:00:00Z';
+    const sourceWindows = [
+      { jobId: 'recover', window: { startAt: '2026-09-20T00:00:00Z', endAt: '2026-09-22T00:00:00Z' } },
+      { jobId: 'ordinary', window: { startAt: '2026-09-21T00:00:00Z', endAt: '2026-09-22T00:00:00Z' } },
+    ];
+    const result = prepareResearchEvidence({ runId: 'run-recovered', program: program({ window: sourceWindows[1].window }), sourceWindows, items: [
+      row(1, { collectionJobId: 'recover', publishedAt: at }),
+      row(2, { collectionJobId: 'ordinary', publishedAt: at }),
+    ] });
+    expect(result.items).toMatchObject([{ sourceItemId: 'raw-1', collectionJobId: 'recover' }]);
+    expect(result.receipt.dropped.outsideWindow).toBe(1);
+  });
   it('reads raw quotes/bookmarks/ratios and distinguishes missing values from zero', () => {
     const values = researchMetrics({ metrics: { likes: 0, comments: 0, shares: 0, views: 0 }, raw: { likeCount: 0, bookmarkCount: 4, quoteCount: 2, comments: [] } });
     expect(values.metrics).toMatchObject({ likes: 0, comments: null, shares: null, bookmarks: 4, quotes: 2 });

@@ -1970,6 +1970,7 @@ const contentWorkspace = createContentWorkspace({
   suggestVoiceTracking,
   voiceProfiles: () => loadData().brandProfiles,
   studioOrigin: mondayOrigin,
+  readOfficialSearchUpdates: require('./official-search-updates').readOfficialSearchUpdates,
   collect: studioHost.collect,
   generateImage: request => mediaRouter.generateImage(request),
   generateVideo: request => mediaRouter.generateVideo(request),

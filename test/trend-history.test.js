@@ -110,6 +110,23 @@ describe('momentum from share of posts', () => {
       history: [snapshot('r1', 't-a', 0.02), { ...snapshot('r2', 't-a', 0.03), cohortCount: 4000 }], themeStats: { r1: { tagged: { 't-a': tagged(20) } }, r2: { tagged: { 't-a': tagged(120) } } } }, { now: NOW });
     expect(history.trends[0]).toMatchObject({ momentum: 'rising', latestPosts: 120, latestSharePct: 3, changePp: 1, spark: [20, 120] });
   });
+  it('uses the nominal period denominator and withholds direction when coverage is incomplete', () => {
+    const item = theme('t-a', 'AI Overviews eat branded clicks');
+    const prior = run('r1', '2026-09-28', [item], {
+      analysisCoverageComplete: true,
+      analysisWindow: { startAt: '2026-09-21T13:00:00.000Z', endAt: '2026-09-28T13:00:00.000Z', endDate: '2026-09-28' },
+    });
+    const next = run('r2', '2026-10-05', [item], {
+      analysisCoverageComplete: true,
+      analysisWindow: { startAt: '2026-09-28T13:00:00.000Z', endAt: '2026-10-05T13:00:00.000Z', endDate: '2026-10-05' },
+    });
+    const themeStats = { r1: { retained: 100, tagged: { 't-a': tagged(2) } }, r2: { retained: 200, tagged: { 't-a': tagged(6) } } };
+    const complete = buildTrendHistory({ runs: [prior, next], themeStats }, { now: NOW });
+    expect(complete.trends[0]).toMatchObject({ latestPosts: 6, latestSharePct: 3, changePp: 1, momentum: 'rising' });
+    const incomplete = buildTrendHistory({ runs: [prior, { ...next, analysisCoverageComplete: false }], themeStats }, { now: NOW });
+    expect(incomplete.trends[0]).toMatchObject({ latestPosts: 6, latestSharePct: 3, changePp: null, momentum: 'steady' });
+    expect(incomplete.categories[0]).toMatchObject({ changePp: null, changePct: null, momentum: 'steady' });
+  });
 });
 
 describe('Trend tracker workbook', () => {
