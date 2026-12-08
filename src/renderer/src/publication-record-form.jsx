@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { localPublicationDate, localPublicationTime, publicationFields, statusLabel, statusOf, updateAssetStatus } from './asset-editor.jsx';
+import { statusLabel, statusOf, updateAssetStatus } from './asset-editor.jsx';
+import { PublicationSetup, publicationFields } from './publication-setup.jsx';
 import { friendlyMessage } from './ui.jsx';
 import { canRun, writeProps } from './viewer.js';
 
@@ -24,10 +25,11 @@ export function ResultsSheet({ title, onClose, busy = false, children }) {
   </dialog>;
 }
 
-export function PublicationRecordForm({ api, viewer, assets, record, onClose, onSaved, onBrowse }) {
+export function PublicationRecordForm({ api, viewer, assets, record, linkedinRefreshAvailable, onClose, onSaved, onBrowse }) {
   const { preset, details, candidates } = record;
   const [assetId, setAssetId] = useState(preset || '');
   const [search, setSearch] = useState('');
+  const [link, setLink] = useState(details?.url || '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const live = useRef(false);
@@ -38,7 +40,6 @@ export function PublicationRecordForm({ api, viewer, assets, record, onClose, on
   const available = candidates ? assets.filter(asset => candidates.includes(asset.id)) : assets;
   const selected = available.find(asset => asset.id === assetId);
   const visible = available.filter(asset => asset.id === assetId || [asset.title, asset.channel, statusLabel(statusOf(asset))].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
-  const today = localPublicationDate(new Date().toISOString());
   const known = details || (preset ? selected?.review : null) || {};
   const title = details ? 'Edit publication details' : 'Record publication';
   async function save(event) {
@@ -74,13 +75,9 @@ export function PublicationRecordForm({ api, viewer, assets, record, onClose, on
             {visible.map(asset => <option key={asset.id} value={asset.id}>{[asset.title || 'Untitled asset', asset.channel, statusLabel(statusOf(asset))].filter(Boolean).join(' · ')}</option>)}
           </select></label>
         </>}
-        <label>Live link<input name="link" type="text" inputMode="url" autoComplete="off" placeholder="https://…" maxLength={2048} required defaultValue={details?.url || ''} readOnly={Boolean(details)} /></label>
-        <div className="results-form-grid">
-          <label>Publication date<input name="publicationDay" type="date" required max={today} defaultValue={localPublicationDate(known.publishedAt) || (details ? '' : today)} /></label>
-          <label><span>Local time <small>(optional)</small></span><input name="publicationTime" type="time" defaultValue={localPublicationTime(known.publishedAt)} /></label>
-        </div>
-        <label><span>Publishing account <small>(optional)</small></span><input name="account" type="text" maxLength={160} placeholder="e.g. Semrush on LinkedIn" defaultValue={known.account || ''} /></label>
-        <label className="results-checkbox"><input type="checkbox" name="distribution" value="paid" defaultChecked={known.distribution === 'paid'} /> Sponsored publication</label>
+        <label>Live link<input name="link" type="text" inputMode="url" autoComplete="off" placeholder="https://…" maxLength={2048}
+          required value={link} onChange={event => setLink(event.target.value)} readOnly={Boolean(details)} /></label>
+        <PublicationSetup link={link} details={known} required linkedinRefreshAvailable={linkedinRefreshAvailable} />
       </fieldset>
       {problem && <p className="results-error" role="alert">{problem}</p>}
       <div className="results-actions">

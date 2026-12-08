@@ -319,9 +319,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   }
   const linkedinMeasurements = new Set();
   function eligibleLinkedIn(publication) {
-    return publication.platform === 'linkedin' && (/^\d{15,22}$/).test(publication.providerId) && publication.distribution === 'organic'
-      && /^(?:semrush|https:\/\/www\.linkedin\.com\/company\/semrush\/?)$/i.test(publication.account)
-      && workspace(publication.workspaceId).editionId === 'semrush' && canMeasureLinkedIn();
+    return results.isSemrushLinkedInPost(publication) && workspace(publication.workspaceId).editionId === 'semrush' && canMeasureLinkedIn();
   }
   function visiblePublications(channelId = '', programId = '') {
     const workspaceId = currentWorkspaceId();
@@ -2958,9 +2956,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const mayConfigure = caps.has('*') || caps.has('managePrograms');
       const canReadPosts = caps.has('*') || caps.has('readResearch');
       const publicationMarkers = (range) => overview || !(caps.has('*') || caps.has('readAssets')) ? [] : visiblePublications('', program.id)
-        .filter(row => row.publishedAt && row.publishedAt.slice(0, 10) >= range.start && row.publishedAt.slice(0, 10) <= range.end && (!query.platform || query.platform === row.platform))
-        .sort((a, b) => a.publishedAt.localeCompare(b.publishedAt)).slice(0, 100)
-        .map(row => ({ id: row.id, day: row.publishedAt.slice(0, 10), title: row.attachments[0].title, platform: row.platform, at: row.publishedAt }));
+        .flatMap(row => {
+          const day = results.publicationReportingDay(row.publishedAt);
+          if (!day || day < range.start || day > range.end || (query.platform && query.platform !== row.platform)) return [];
+          return [{ id: row.id, day, title: row.attachments[0].title, platform: row.platform, at: row.publishedAt }];
+        })
+        .sort((a, b) => a.at.localeCompare(b.at)).slice(0, 100);
 
       const includePosts = !aggregateOnly && (canReadPosts || Boolean(candidate));
       const detailAccess = overview ? {} : { canReadPosts };
@@ -3537,15 +3538,16 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       }
       const dated = rows.filter(row => {
         if (publicationId) return row.id === publicationId;
-        const day = row.publishedAt?.slice(0, 10);
-        return (!start || day >= start) && (!end || day <= end);
+        if (!start && !end) return true;
+        const day = results.publicationReportingDay(row.publishedAt);
+        return Boolean(day) && (!start || day >= start) && (!end || day <= end);
       }).sort((a, b) => (b.publishedAt || b.recordedAt).localeCompare(a.publishedAt || a.recordedAt));
       const offset = Math.max(0, Math.min(dated.length, Number.isSafeInteger(cursor) ? cursor : 0));
       let market = null;
       const selected = publicationId && dated[0];
       const linkedProgram = selected && state.programs.find(row => row.workspaceId === selected.workspaceId && row.id === selected.attachments[0].programId);
-      if (linkedProgram?.shareOfVoice?.enabled && selected.publishedAt) {
-        const day = selected.publishedAt.slice(0, 10);
+      const day = results.publicationReportingDay(selected?.publishedAt);
+      if (linkedProgram?.shareOfVoice?.enabled && day) {
         const boundary = Date.parse(day);
         const before = new Date(boundary - 7 * 86400000).toISOString().slice(0, 10);
         const after = new Date(boundary + 7 * 86400000).toISOString().slice(0, 10);
@@ -3563,8 +3565,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         && (!programId || index.ofAsset(asset.id) === programId)
         && (!scope || !index.ofAsset(asset.id) || scope.has(index.ofAsset(asset.id))))
         .slice(0, 40).map(asset => ({ id: asset.id, title: asset.title, publishedAt: asset.review.publishedAt || '' }));
-      return { total: dated.length, market, missingLinks, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
-        entries: dated.slice(offset, offset + 40).map(row => ({ ...copy(row), canMeasure: !row.legacy && eligibleLinkedIn(row), benchmark: results.typicalResults(row, cohort), reminders: reminders.filter(item => item.publicationId === row.id) })),
+      return {
+        linkedinRefreshAvailable: workspace(currentWorkspaceId()).editionId === 'semrush' && canMeasureLinkedIn(),
+        total: dated.length, market, missingLinks, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
+        entries: dated.slice(offset, offset + 40).map(row => ({
+          ...copy(row), reportingDay: results.publicationReportingDay(row.publishedAt),
+          canMeasure: !row.legacy && eligibleLinkedIn(row), benchmark: results.typicalResults(row, cohort),
+          reminders: reminders.filter(item => item.publicationId === row.id),
+        })),
       };
     },
     async refreshLinkedInPublication({ publicationId } = {}) {

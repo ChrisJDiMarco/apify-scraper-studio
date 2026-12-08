@@ -311,6 +311,29 @@ describe('asset status', () => {
     expect(() => h.api.setAssetStatus({ assetId: 'asset-report', status: 'published', link: 'javascript:alert(1)' })).toThrow('That doesn’t look like a web link.');
   });
 
+  it('uses the same UTC reporting day for a saved publication, Results filters and the Share of Voice marker', async () => {
+    const h = kitHarness();
+    h.person.current = CHRIS;
+    const { publicationId } = h.api.setAssetStatus({
+      assetId: 'asset-kit-social', status: 'published',
+      link: 'https://www.linkedin.com/feed/update/urn:li:activity:7403807399798427648/',
+      publishedAt: '2026-11-12T20:30:00-05:00', account: 'Semrush on LinkedIn',
+    });
+    h.api.saveShareOfVoice({ programId: 'program-pulse', config: {
+      enabled: true, source: 'import', terms: ['ai search'], brands: [{ name: 'Semrush' }, { name: 'Ahrefs' }],
+    } });
+    const localDay = { start: '2026-11-12', end: '2026-11-12' };
+    const utcDay = { start: '2026-11-13', end: '2026-11-13' };
+    expect((await h.api.readPublicationResults(localDay)).entries).toEqual([]);
+    expect((await h.api.readPublicationResults(utcDay)).entries).toMatchObject([
+      { id: publicationId, reportingDay: utcDay.start, publishedAt: '2026-11-13T01:30:00.000Z', account: 'Semrush' },
+    ]);
+    expect((await h.api.readShareOfVoice({ programId: 'program-pulse', ...localDay })).publicationMarkers).toEqual([]);
+    expect((await h.api.readShareOfVoice({ programId: 'program-pulse', ...utcDay })).publicationMarkers).toMatchObject([
+      { id: publicationId, day: utcDay.start },
+    ]);
+  });
+
   it('suggests the channel’s Using answer when a channel asset made from a trend is published', () => {
     const h = kitHarness(); h.person.current = CHRIS;
     const published = h.api.setAssetStatus({ assetId: 'asset-kit-social', status: 'published', link: 'https://www.linkedin.com/posts/semrush-ai-citations' });

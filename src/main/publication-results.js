@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { PILOT_ACCOUNT, publicationLink, publicationReportingDay, publicationAccountKey, isSemrushLinkedInPost } = require('../shared/publication-placement.mjs');
 const { singleCompleteRoster } = require('../shared/voice-coverage');
 
 const DAY = 86400000;
@@ -8,30 +9,8 @@ const PUBLICATION_METRICS = Object.freeze({
 });
 const CHECKPOINTS = Object.freeze([{ id: 'day-1', days: 1, tolerance: 0.5 }, { id: 'day-7', days: 7, tolerance: 1 }]);
 const MIN_COMPARABLE = 10;
-const PILOT_ACCOUNT = 'https://www.linkedin.com/company/semrush';
-const TRACKING_PARAM = /^(utm_.*|trk|trackingId|li_fat_id|refId|fbclid|gclid)$/i;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const digest = (value) => createHash('sha256').update(value).digest('hex').slice(0, 32);
-
-function publicationLink(value) {
-  if (typeof value !== 'string' || !value.trim() || value.length > 2048) return null;
-  let url;
-  try { url = new URL(value.trim()); } catch { return null; }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !url.hostname.includes('.') || url.port || [...url.searchParams.keys()].some(key => /^(token|access_token|api_key|apikey|signature|password)$/i.test(key))) return null;
-  const host = url.hostname.replace(/^www\./, '');
-  const linkedin = host === 'linkedin.com' || host === 'm.linkedin.com';
-  const linkedinId = linkedin && /(?:urn:li:(?:activity|share|ugcPost):|activity-|ugcPost-)(\d+)(?:\b|_)/i.exec(url.pathname)?.[1];
-  const platform = linkedin ? 'linkedin' : ['x.com', 'twitter.com', 'mobile.twitter.com'].includes(host) ? 'x' : host === 'reddit.com' || host === 'old.reddit.com' || host === 'redd.it' ? 'reddit' : 'web';
-  const xId = platform === 'x' && /\/status\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1];
-  url.hash = '';
-  for (const key of [...url.searchParams.keys()]) if (TRACKING_PARAM.test(key)) url.searchParams.delete(key);
-  url.searchParams.sort();
-  url.pathname = url.pathname.replace(/\/+$/, '') || '/';
-  return {
-    url: url.href, platform, providerId: linkedinId || xId || '',
-    key: linkedinId ? 'linkedin:' + linkedinId : xId ? 'x:' + xId : url.href.replace(/^https?:\/\/(www\.)?/, ''),
-  };
-}
 
 function publicationDate(value) {
   if (typeof value !== 'string' || !value) return null;
@@ -62,10 +41,12 @@ function recordPublication(rows, { workspaceId, attachment, input, link, by, now
   }
   const askedDate = publicationDate(input.publishedAt);
   if (askedDate && Date.parse(askedDate.publishedAt) > Date.parse(now)) throw new Error('Enter a publication date that has already passed.');
-  const account = typeof input.account === 'string' ? input.account.trim().replace(/^@/, '').slice(0, 160) : '';
+  const inputAccount = typeof input.account === 'string' ? input.account.trim().replace(/^@/, '').slice(0, 160) : '';
+  const accountKey = publicationAccountKey(inputAccount, link.platform);
+  const account = accountKey === 'semrush' && link.platform === 'linkedin' ? 'Semrush' : inputAccount;
   const alreadyAttached = previous?.attachments.some(item => item.assetId === attachment.assetId);
   const changesMetadata = previous && (askedDate && previous.publishedAt && (askedDate.publishedAt !== previous.publishedAt || askedDate.precision !== previous.precision)
-    || account && previous.account && account !== previous.account || input.distribution && input.distribution !== previous.distribution);
+    || account && previous.account && accountKey !== publicationAccountKey(previous.account, link.platform) || input.distribution && input.distribution !== previous.distribution);
   if (changesMetadata && (!alreadyAttached || input.publicationRevision !== (previous.metadataRevision || previous.revision))) {
     throw Object.assign(new Error('This link already has publication details. Open its recorded asset to correct them.'), { status: 409 });
   }
@@ -134,7 +115,8 @@ function typicalResults(publication, rows) {
   const checkpoint = CHECKPOINTS[1];
   if (!publication.account || publication.distribution !== 'organic' || publication.platform !== 'linkedin') return [];
   const format = publication.attachments[0]?.format;
-  const older = rows.filter((row) => row.id !== publication.id && row.platform === publication.platform && row.account.toLowerCase() === publication.account.toLowerCase()
+  const account = publicationAccountKey(publication.account, publication.platform);
+  const older = rows.filter((row) => row.id !== publication.id && row.platform === publication.platform && publicationAccountKey(row.account, row.platform) === account
     && row.distribution === 'organic' && row.attachments[0]?.format === format && Date.parse(row.publishedAt) < Date.parse(publication.publishedAt)
     && Date.parse(row.publishedAt) >= Date.parse(publication.publishedAt) - 120 * DAY)
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 30);
@@ -185,4 +167,4 @@ function marketMovement(report, day) {
   };
 }
 
-module.exports = { marketMovement, PUBLICATION_METRICS, PILOT_ACCOUNT, linkedinCheckpoint, linkedinMeasurement, publicationLink, publicationDate, attachmentFor, recordPublication, observationFor, withObservation, typicalResults, dueCheckpoints };
+module.exports = { publicationReportingDay, isSemrushLinkedInPost, marketMovement, PUBLICATION_METRICS, PILOT_ACCOUNT, linkedinCheckpoint, linkedinMeasurement, publicationLink, publicationDate, attachmentFor, recordPublication, observationFor, withObservation, typicalResults, dueCheckpoints };

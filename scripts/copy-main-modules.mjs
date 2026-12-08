@@ -47,6 +47,7 @@ const copies = [
   ['src/shared/setup-bundle.js', 'out/shared/setup-bundle.js'],
   ['src/shared/anthropic-runner.js', 'out/shared/anthropic-runner.js'],
   ['src/shared/xlsx-writer.js', 'out/shared/xlsx-writer.js'],
+  ['src/shared/publication-placement.mjs', 'out/shared/publication-placement.mjs'],
   ['src/main/publication-results.js', 'out/main/publication-results.js'],
   ['src/main/content-workspace.js', 'out/main/content-workspace.js'],
   ['src/main/official-search-updates.js', 'out/main/official-search-updates.js'],

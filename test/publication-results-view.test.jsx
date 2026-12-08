@@ -77,6 +77,25 @@ it('records a real asset, preserves trend adoption, opens the new result and sav
   expect(api.savePublicationObservation).toHaveBeenCalledWith({ publicationId: publication.id, revision: 'observation-1', metrics: { reactions: 0 }, sourceUrl: '' });
 });
 
+it('offers the Semrush company account for a LinkedIn permalink and explains the measurement setup', async () => {
+  const api = open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Record publication' }));
+  const form = within(screen.getByRole('dialog'));
+  fireEvent.change(form.getByLabelText('Asset'), { target: { value: asset.id } });
+  const link = 'https://www.linkedin.com/feed/update/urn:li:activity:7403807399798427648/';
+  fireEvent.change(form.getByLabelText('Live link'), { target: { value: link } });
+  fireEvent.click(form.getByRole('button', { name: 'Use Semrush company account' }));
+  expect(form.getByText(/Add the publication time to use day-7 benchmarks/)).toBeInTheDocument();
+  fireEvent.click(form.getByRole('button', { name: 'Save publication' }));
+  await waitFor(() => expect(api.setAssetStatus).toHaveBeenCalledWith(expect.objectContaining({ account: 'Semrush', link })));
+});
+
+it('shows the UTC reporting date for an evening publication with an offset', async () => {
+  open({ initial: { ...publication, publishedAt: '2026-12-07T20:30:00-05:00' }, request: { id: publication.id } });
+  const result = within(await screen.findByRole('dialog', { name: 'Publication result' }));
+  expect(await result.findByText(/Dec 8, 2026 UTC/)).toBeInTheDocument();
+});
+
 it('distinguishes no filter matches from first use and keeps follow-ups visible', async () => {
   open({ initial: publication });
   const filter = await screen.findByLabelText('Channel');

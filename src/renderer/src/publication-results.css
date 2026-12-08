@@ -160,3 +160,7 @@
 
 .trend-opportunity-note { display: grid; gap: 4px; }
 .trend-opportunity-note strong { font-size: .9rem; }
+
+.results-account-choice { justify-self: start; }
+.publication-measurement-hint { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.publication-measurement-hint p { margin: 0; }
