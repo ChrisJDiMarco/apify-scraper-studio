@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Bell, CheckCheck, CircleAlert, FileText, FolderOpen, Megaphone, MessageSquareText, PenLine, Radar, ScrollText, Send, TrendingUp, Workflow, Wallet } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Bell, CheckCheck, CircleAlert, ExternalLink, FileText, FolderOpen, Megaphone, MessageSquareText, PenLine, Radar, ScrollText, Send, TrendingUp, Workflow, Wallet } from 'lucide-react';
+import { officialIncidentUrl } from '../../shared/news-identity.js';
 import { INBOX_KIND_LABEL, buildInbox } from './inbox-model.js';
 import { formatDay, useViewer, writeProps } from './viewer.js';
 import { readChoice, saveChoice } from './choices.js';
@@ -10,7 +11,7 @@ import './weekly-briefing.css';
 // (inbox-model.js); "Mark all read" saves the time in the person's prefs (setViewPrefs({ inboxSeenAt })), with this
 // browser's copy as a fallback when the studio can't save it.
 const LOCAL_SEEN = 'studio.inbox.seenAt';
-const ICONS = { 'breaking-news': CircleAlert, 'needs-ok': TrendingUp, adoption: Megaphone, edit: PenLine, 'run-finished': Radar, 'run-stopped': CircleAlert, 'prompt-change': ScrollText, routed: Send, 'workflow-review': TrendingUp, 'workflow-budget': Wallet, 'workflow-draft': Wallet, 'workflow-finished': Workflow, 'workflow-stopped': CircleAlert, note: MessageSquareText };
+const ICONS = { 'official-update': BadgeCheck, 'breaking-news': CircleAlert, 'needs-ok': TrendingUp, adoption: Megaphone, edit: PenLine, 'run-finished': Radar, 'run-stopped': CircleAlert, 'prompt-change': ScrollText, routed: Send, 'workflow-review': TrendingUp, 'workflow-budget': Wallet, 'workflow-draft': Wallet, 'workflow-finished': Workflow, 'workflow-stopped': CircleAlert, note: MessageSquareText };
 const TARGET_ICONS = { report: FileText, folder: FolderOpen };
 const readLocal = () => { try { return window.localStorage.getItem(LOCAL_SEEN) || ''; } catch { return ''; } };
 const writeLocal = (value) => { try { window.localStorage.setItem(LOCAL_SEEN, value); } catch { /* a convenience only */ } };
@@ -39,6 +40,24 @@ export async function markInboxRead(api, now = new Date().toISOString()) {
 // The unread count for the sidebar's Inbox badge, from the same rows.
 export function inboxUnread(state, viewer) {
   return buildInbox({ state, viewer, seenAt: later(viewer?.prefs?.inboxSeenAt, readLocal()) }).unread;
+}
+
+function InboxRow({ item, onOpenTarget, compact = false }) {
+  const Icon = ICONS[item.kind] || TARGET_ICONS[item.target?.kind] || Bell;
+  const href = item.target?.kind === 'official-update' ? officialIncidentUrl(item.target.id) : '';
+  const Item = href ? 'a' : 'button';
+  const Go = href ? ExternalLink : ArrowRight;
+  const action = href ? { href, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button', onClick: () => onOpenTarget?.(item.target) };
+  return <li>
+    <Item className={`ib-row${item.unread ? ' is-unread' : ''} kind-${item.kind}`} {...action}>
+      <span className="ib-icon" aria-hidden="true"><Icon size={compact ? 16 : 17} /></span>
+      <span className="ib-copy"><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</span>
+      <span className="ib-meta"><time dateTime={item.at}>{whenLabel(item.at)}</time>{item.unread && <span className="ib-dot"><span className="sr-only">Unread</span></span>}</span>
+      {!compact && <Go size={15} aria-hidden="true" className="ib-go" />}
+      {!compact && <span className="sr-only">, {INBOX_KIND_LABEL[item.kind]}</span>}
+    </Item>
+    {!compact && item.relatedTarget && <button type="button" className="studio-quiet ib-related" onClick={() => onOpenTarget?.(item.relatedTarget)}>View related coverage<ArrowRight size={14} aria-hidden="true" /></button>}
+  </li>;
 }
 
 export function InboxView({ state = {}, viewer: viewerIn, api = {}, onOpenTarget, onMarkRead }) {
@@ -72,15 +91,7 @@ export function InboxView({ state = {}, viewer: viewerIn, api = {}, onOpenTarget
     </div>}
     {!items.length ? <div className="studio-empty big ib-empty"><Bell size={28} aria-hidden="true" /><p>Nothing here yet. Trends that need your OK, finished and stopped runs, channel answers, edits to reports and notes that mention you show up here as they happen.</p></div>
       : !shown.length ? <div className="studio-empty"><p>Nothing {active === 'unread' ? 'unread' : 'like that'} right now.</p><button type="button" className="studio-quiet small" onClick={() => setFilter('all')}>Show everything</button></div>
-      : <ul className="ib-list" aria-label="Inbox">{shown.map((item) => { const Icon = ICONS[item.kind] || TARGET_ICONS[item.target?.kind] || Bell; return <li key={item.id}>
-        <button type="button" className={`ib-row${item.unread ? ' is-unread' : ''} kind-${item.kind}`} onClick={() => onOpenTarget?.(item.target)}>
-          <span className="ib-icon" aria-hidden="true"><Icon size={17} /></span>
-          <span className="ib-copy"><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</span>
-          <span className="ib-meta"><time dateTime={item.at}>{whenLabel(item.at)}</time>{item.unread && <span className="ib-dot"><span className="sr-only">Unread</span></span>}</span>
-          <ArrowRight size={15} aria-hidden="true" className="ib-go" />
-          <span className="sr-only">, {INBOX_KIND_LABEL[item.kind]}</span>
-        </button>
-      </li>; })}</ul>}
+      : <ul className="ib-list" aria-label="Inbox">{shown.map((item) => <InboxRow key={item.id} item={item} onOpenTarget={onOpenTarget} />)}</ul>}
   </div>;
 }
 
@@ -104,13 +115,7 @@ export function InboxRecent({ state = {}, viewer: viewerIn, api = {}, limit = 5,
     <header className="wb-card-head"><span className="wb-icon tone-ink" aria-hidden="true"><Bell size={17} /></span><h2 id="wb-recent-title"><span className="wb-title-text">Recent</span>{unread > 0 && <> <span className="wb-count">{unread} new</span></>}</h2>
       {unread > 0 && <button type="button" className="wb-link" {...writeProps(viewer, saving)} onClick={markAllRead}>Mark all read</button>}</header>
     {!items.length && <p className="wb-empty">No recent activity yet.</p>}
-    <ul className="ib-list is-compact" aria-label="Recent">{items.slice(0, limit).map((item) => { const Icon = ICONS[item.kind] || TARGET_ICONS[item.target?.kind] || Bell; return <li key={item.id}>
-      <button type="button" className={`ib-row${item.unread ? ' is-unread' : ''} kind-${item.kind}`} onClick={() => onOpenTarget?.(item.target)}>
-        <span className="ib-icon" aria-hidden="true"><Icon size={16} /></span>
-        <span className="ib-copy"><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</span>
-        <span className="ib-meta"><time dateTime={item.at}>{whenLabel(item.at)}</time>{item.unread && <span className="ib-dot"><span className="sr-only">Unread</span></span>}</span>
-      </button>
-    </li>; })}</ul>
+    <ul className="ib-list is-compact" aria-label="Recent">{items.slice(0, limit).map((item) => <InboxRow key={item.id} item={item} onOpenTarget={onOpenTarget} compact />)}</ul>
     {onOpenInbox && <button type="button" className="wb-link" data-spot="home.inbox" onClick={onOpenInbox}>{items.length > limit ? `See all ${items.length} in Inbox` : 'Open Inbox'}<ArrowRight size={13} aria-hidden="true" /></button>}
   </section>;
 }

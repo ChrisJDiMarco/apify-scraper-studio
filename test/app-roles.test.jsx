@@ -485,7 +485,7 @@ describe('Simple reader', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(await screen.findByRole('button', { name: /Find new trends/ }));
     await waitFor(() => expect(confirm).toHaveBeenCalled());
-    expect(confirm.mock.calls[0][0]).toMatch(/started a search with this program at .+\. Its trends are waiting for review\. Start another\?/);
+    expect(confirm.mock.calls[0][0]).toMatch(/Trends from the .+ run are ready for review\. This starts a new paid collection\./);
     await waitFor(() => expect(api.startResearchRun).toHaveBeenCalledWith({ programId: 'program-pulse', datasetIds: [], again: true }));
   });
 });

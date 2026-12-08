@@ -245,8 +245,9 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   async function confirmStartResearch(program) {
     const earlier = researchRuns.filter((row) => row.programId === program.id && row.origin !== 'quick-scan' && SEARCHING.has(row.status)).sort(newestFirst)[0];
     const cost = await researchCostLines(program);
-    const ok = await confirm(earlier
-      ? { title: `“${program.name}” is already searching`, lines: [`${earlier.createdBy?.name || 'Someone'} started a search with this program at ${startedAt(earlier.createdAt)}. ${earlier.status === 'awaiting-review' ? 'Its trends are waiting for review.' : 'It’s still running.'} Start another?`, ...cost], confirmLabel: 'Start another' }
+    const ok = await confirm(earlier?.status === 'awaiting-review'
+      ? { title: `Start fresh research for “${program.name}”?`, lines: [`Trends from the ${startedAt(earlier.createdAt)} run are ready for review. This starts a new paid collection.`, ...cost], confirmLabel: 'Start fresh run' }
+      : earlier ? { title: `“${program.name}” is already searching`, lines: [`${earlier.createdBy?.name || 'Someone'} started a search with this program at ${startedAt(earlier.createdAt)}. It’s still running. Start another?`, ...cost], confirmLabel: 'Start another' }
       : { title: `Look for new trends with “${program.name}”?`, lines: [...cost, 'New trends will show up under Trends for your OK.'], confirmLabel: 'Start research' });
     return { ok, again: Boolean(earlier) };
   }

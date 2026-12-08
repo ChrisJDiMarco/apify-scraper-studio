@@ -33,4 +33,6 @@ it('raises breaking news only for a recent development corroborated by independe
   expect(recurring.breakingAlert({ candidate: { ...candidate, eventAt: '2026-11-24T00:00:00Z' }, theme, posts: newsPosts, now })).toBeNull();
   expect(recurring.breakingAlert({ candidate, theme, posts: newsPosts.map((post) => ({ ...post, author: 'one' })), now })).toBeNull();
   expect(recurring.breakingAlert({ candidate, theme, posts: newsPosts.map((post) => ({ ...post, type: 'repost' })), now })).toBeNull();
+  expect(recurring.breakingAlert({ candidate: { ...candidate, headline: 'Rumored reporting rollout' }, theme, posts: newsPosts, now })).toBeNull();
+  expect(recurring.breakingAlert({ candidate, theme, posts: newsPosts.map((post, index) => ({ ...post, text: `${post.text} https://search.example/update?utm_source=${index}` })), now })).toBeNull();
 });

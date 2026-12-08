@@ -4,6 +4,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PROGRAM_TABS, ProgramPage, programTab, runRows } from '../src/renderer/src/program-page.jsx';
+import { ProgramRunReceipt } from '../src/renderer/src/program-run-receipt.jsx';
 import { ConfirmProvider } from '../src/renderer/src/confirm-dialog.jsx';
 
 afterEach(cleanup);
@@ -23,7 +24,7 @@ const page = (props = {}) => {
 describe('runRows', () => {
   it('says what each run found, approved, wrote and cost', () => {
     expect(runRows(runs).map(({ id, label, found, approved, reports, costUsd }) => ({ id, label, found, approved, reports, costUsd }))).toEqual([
-      { id: 'r2', label: 'Waiting for your OK', found: 3, approved: 1, reports: 0, costUsd: null },
+      { id: 'r2', label: 'Trends ready for review', found: 3, approved: 1, reports: 0, costUsd: null },
       { id: 'r1', label: 'Finished', found: 2, approved: 1, reports: 1, costUsd: 4.2 },
     ]);
   });
@@ -52,11 +53,14 @@ describe('ProgramPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'AI search pulse' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /^Runs/, selected: true })).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(3);
-    expect(screen.getByText('Waiting for your OK')).toBeInTheDocument();
+    expect(screen.getByText('Trends ready for review')).toBeInTheDocument();
     expect(screen.getByText('AI $4.20 recorded')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: /^Open the run from / })[1]);
     expect(onOpenRun).toHaveBeenCalledWith('r1');
-    fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View existing trends' }));
+    expect(onOpenRun).toHaveBeenLastCalledWith('r2');
+    expect(onStartResearch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start fresh run' }));
     expect(onStartResearch).toHaveBeenCalledWith(program);
   });
   it('asks for the tab pressed', () => {
@@ -65,6 +69,15 @@ describe('ProgramPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Budget' }));
     expect(onTab).toHaveBeenCalledWith('budgets');
   });
+  it('pairs the next scheduled start with the estimated search and catch-up windows', async () => {
+    const due = '2026-10-14T10:00:00.000Z';
+    const saved = { ...program, schedule: { ...program.schedule, frequency: 'daily', enabled: true, windowMode: 'rolling', nextRunAt: due },
+      sourceGroups: [{ id: 'x', sourceId: 'x', platform: 'x', name: 'X accounts', enabled: true, targets: ['apify'] }] };
+    page({ program: saved, tab: 'when', api: { estimateResearchProgram: vi.fn(async () => ({ forecast: { nextRunAt: due, window: { startAt: '2026-10-13T08:00:00Z', endAt: due }, catchUp: { sourceJobs: 1, startAt: '2026-10-12T08:00:00Z' } } })) } });
+    expect(await screen.findByText('Next scheduled start')).toBeInTheDocument();
+    expect(screen.getByText('Expected search window')).toBeInTheDocument();
+    expect(screen.getByText(/One source job may search back/)).toHaveTextContent(/Oct 12/);
+  });
   it('keeps one draft across tabs and saves the whole program from one bar', async () => {
     const onSaved = vi.fn();
     const onStartResearch = vi.fn();
@@ -72,7 +85,7 @@ describe('ProgramPage', () => {
     expect(screen.queryByRole('button', { name: /Save program/ })).toBeNull(); // nothing to save yet
     fireEvent.change(screen.getByLabelText('Program name'), { target: { value: 'AI search pulse, weekly' } });
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled(); // save first
+    expect(screen.getByRole('button', { name: 'Start fresh run' })).toBeDisabled(); // save first
     // Another tab: the edit is still there, and so is the bar.
     rerender(<ConfirmProvider><ProgramPage program={program} workspace={workspace} state={state} viewer={{}} runs={runs} tab="budgets" api={api} onSaved={onSaved} /></ConfirmProvider>);
     expect(screen.getByRole('heading', { level: 1, name: 'AI search pulse, weekly' })).toBeInTheDocument();
@@ -97,4 +110,22 @@ describe('ProgramPage', () => {
     expect(screen.getByText(/Only people who manage research programs/)).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Cost' })).toBeNull();
   });
+});
+
+it('checks a story from the selected run and only opens safe source URLs', async () => {
+  const readStudioRun = vi.fn(async () => ({ storyCheck: { status: 'below-threshold', summary: 'Both posts were collected.', matches: [
+    { id: 'm1', url: 'https://www.reddit.com/r/SEO/comments/1', text: 'A real source', reason: 'Below the discovery threshold' },
+    { id: 'm2', url: 'javascript:alert(1)', text: 'An unsafe URL', reason: 'Below the discovery threshold' },
+  ] } }));
+  const run = { ...runs[0], window: { startAt: '2026-10-13T08:00:00Z', endAt: '2026-10-14T10:00:00Z' }, coverage: { retainedCount: 8, discoveryEligibleCount: 6 },
+    collectionReceipt: { coverageComplete: false, sourceCoverage: [{ jobId: 'job-1', platform: 'reddit', status: 'capped', targetCount: 4 }] } };
+  render(<ProgramRunReceipt program={program} run={run} api={{ readStudioRun }} canCheckStory={true} />);
+  expect(screen.getByText('Searched window')).toBeInTheDocument();
+  expect(screen.getByText('Reached collection limit')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Open source/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Headline or source URL'), { target: { value: 'Spam update' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Check this run' }));
+  expect(await screen.findByText('Both posts were collected.')).toBeInTheDocument();
+  expect(readStudioRun).toHaveBeenCalledWith({ runId: 'r2', storyQuery: 'Spam update' });
+  expect(screen.getByRole('link', { name: /Open source/ })).toHaveAttribute('href', 'https://www.reddit.com/r/SEO/comments/1');
 });

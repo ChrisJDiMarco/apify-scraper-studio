@@ -19,7 +19,7 @@ import { can as canCall, formatTime, hasCapability, writeProps } from './viewer.
 import { formatDate, friendlyMessage, number } from './ui.jsx';
 import { researchCostLinesFrom } from './studio-actions.js';
 import { PROGRAM_GROUPS, ProgramEditorFields, checkDraft, draftKey, programDraft, programPayload } from './program-editor.jsx';
-import { scheduleSummary, scheduledDate } from './program-summary.js';
+import { coverageWindowLabel, researchRunFacts, scheduleSummary, scheduledDate } from './program-summary.js';
 import { ShareOfVoice } from './share-of-voice.jsx';
 import { ProgramInfluencers } from './program-influencers.jsx';
 import './program-drawer.css';
@@ -32,17 +32,14 @@ const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', cur
 const TAB_LABELS = { basics: 'Name & focus', sources: 'Sources', when: 'Schedule', budgets: 'Budget', ai: 'AI models', automation: 'Automation', advanced: 'Advanced' };
 export const PROGRAM_TABS = Object.freeze([['runs', 'Runs'], ['influencers', 'Influencers'], ['share-of-voice', 'Share of voice'], ...PROGRAM_GROUPS.map(([id, label]) => [id, TAB_LABELS[id] || label])]);
 export const programTab = (value) => (PROGRAM_TABS.some(([id]) => id === value) ? value : 'runs');
-const RUN_STATUS = { queued: 'Queued', running: 'Running', 'awaiting-review': 'Waiting for your OK', succeeded: 'Finished', partial: 'Finished in part', failed: 'Stopped', cancelled: 'Cancelled' };
 const RUN_TONE = { queued: 'working', running: 'working', 'awaiting-review': 'action', succeeded: 'done', partial: 'attention', failed: 'attention', cancelled: 'muted' };
 
 // One row per research run: when, how it ended, what it found and (for roles that see money) what it cost.
-export function runRows(runs) {
+export function runRows(runs, timeZone) {
   return list(runs).map((run) => {
-    const found = list(run.discoveredThemes).length || list(run.themes).length;
-    const waiting = run.status === 'awaiting-review';
-    return { id: run.id, at: run.createdAt || '', status: run.status || '', label: RUN_STATUS[run.status] || String(run.status || ''), tone: RUN_TONE[run.status] || 'muted', found,
-      approved: waiting ? Object.values(run.decisions || {}).filter((value) => value === 'approved').length : list(run.themes).length, reports: run.completedReportCount ?? list(run.reportRunIds).length,
-      costLines: researchRunCost(run), costUsd: Number.isFinite(Number(run.costUsd)) && run.costUsd !== null && run.costUsd !== '' ? Number(run.costUsd) : null, by: run.startedByName || run.byName || (run.scheduled ? 'Schedule' : ''), message: typeof run.error === 'string' ? run.error : run.error?.message || '' };
+    return { id: run.id, at: run.createdAt || '', status: run.status || '', tone: RUN_TONE[run.status] || 'muted', ...researchRunFacts(run),
+      window: coverageWindowLabel(run.window, timeZone),
+      costLines: researchRunCost(run), costUsd: Number.isFinite(Number(run.costUsd)) && run.costUsd !== null && run.costUsd !== '' ? Number(run.costUsd) : null, by: run.startedByName || run.byName || (run.scheduledFor || run.scheduled ? 'Schedule' : ''), message: typeof run.error === 'string' ? run.error : run.error?.message || '' };
   });
 }
 
@@ -135,9 +132,11 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
   const meta = [scheduleSummary(draft.schedule), recurring ? (program?.schedule?.enabled && program.schedule.nextRunAt ? `Next run ${scheduledDate(program.schedule.nextRunAt, program.schedule.timeZone)}` : draft.schedule.enabled ? 'Starts at its next run time' : 'Paused') : 'On demand',
     seeCosts ? `Up to ${money(draft.budgets?.collectionUsd)} collection + ${money(draft.budgets?.aiUsd)} AI per run` : ''].filter(Boolean).join(' · ');
   const canRunNow = Boolean(program?.id) && typeof onStartResearch === 'function' && can('startResearchRun');
-  const rows = runRows(runs);
+  const timeZone = program?.schedule?.timeZone;
+  const rows = runRows(runs, timeZone);
   // A run that is going (not one waiting for someone's OK): the header says so and offers Cancel in place of Run now.
   const live = (Array.isArray(runs) ? runs : []).find((run) => ['queued', 'running'].includes(run.status)) || null;
+  const reviewing = rows.find((row) => row.status === 'awaiting-review');
   const canCancel = can('cancelStudioRun') && typeof api.cancelStudioRun === 'function';
   async function cancelRun() {
     if (!(await confirm({ title: `Cancel the run of “${program?.name || 'this program'}”?`, lines: ['What it has collected so far is kept. Nothing more is spent after it stops.'], confirmLabel: 'Cancel run', cancelLabel: 'Keep it running', tone: 'danger' }))) return;
@@ -153,8 +152,9 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
         <div><h1>{draft.name || program?.name || 'Research program'}</h1><p className="trend-page-detail">{meta}</p></div>
         <div className="simple-head-actions trend-page-actions">
           {live && <span className="stage-chip" data-tone="working" role="status"><LoaderCircle className="spin" size={12} aria-hidden="true" />Running</span>}
+          {(live || reviewing) && onOpenRun && <button type="button" className="simple-quiet" onClick={() => onOpenRun((live || reviewing).id)}>{live ? 'View current run' : 'View existing trends'}</button>}
           {live && canCancel ? <button type="button" className="simple-quiet" data-spot="program.run" {...writeProps(viewer, false)} onClick={cancelRun}><CircleStop size={15} aria-hidden="true" />Cancel run</button>
-            : canRunNow && <button type="button" className="simple-primary" data-spot="program.run" title={dirty ? 'Save your changes first' : undefined} {...writeProps(viewer, busy || dirty || saving || Boolean(live))} onClick={() => onStartResearch(program)}><Radar size={15} aria-hidden="true" />Run now</button>}
+            : canRunNow && <button type="button" className="simple-primary" data-spot="program.run" title={dirty ? 'Save your changes first' : undefined} {...writeProps(viewer, busy || dirty || saving || Boolean(live))} onClick={() => onStartResearch(program)}><Radar size={15} aria-hidden="true" />{reviewing ? 'Start fresh run' : 'Run now'}</button>}
         </div>
       </div>
       <label className="program-sections"><span className="sr-only">Program section</span><select value={shown} aria-controls="program-panel" onChange={(event) => onTab?.(event.target.value)}>{tabs.map(([id, label]) => <option key={id} value={id}>{label}{id === 'runs' && rows.length > 0 ? ` (${number(rows.length)})` : ''}{error?.group === id ? ' – needs attention' : ''}</option>)}</select></label>
@@ -165,11 +165,11 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
 
     <div id="program-panel" role="tabpanel" aria-labelledby={`program-tab-${shown}`} className="trend-page-panel">
       {shown === 'runs' && (rows.length ? <div className="simple-file-table-wrap"><table className="simple-file-table program-runs">
-        <thead><tr><th scope="col">Started</th><th scope="col">Status</th><th scope="col">Trends found</th><th scope="col">Approved</th><th scope="col">Reports</th>{seeCosts && <th scope="col">Cost</th>}<th scope="col"><span className="sr-only">Open</span></th></tr></thead>
+        <thead><tr><th scope="col">Started</th><th scope="col">Status</th><th scope="col">Searched window</th><th scope="col">Trends found</th><th scope="col">Approved</th><th scope="col">Reports ready</th>{seeCosts && <th scope="col">Cost</th>}<th scope="col"><span className="sr-only">Open</span></th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}>
-          <th scope="row">{row.at ? formatDate(row.at) : 'Undated'}{row.by && <small className="program-run-by"> · {row.by}</small>}</th>
+          <th scope="row">{scheduledDate(row.at, timeZone) || 'Undated'}{row.by && <small className="program-run-by"> · {row.by}</small>}</th>
           <td><span className="stage-chip" data-tone={row.tone}>{row.label}</span>{row.message && <small className="program-run-note">{row.message}</small>}</td>
-          <td>{number(row.found)}</td><td>{number(row.approved)}</td><td>{number(row.reports)}</td>
+          <td>{row.window || 'Window unavailable'}</td><td>{number(row.found)}</td><td>{number(row.approved)}</td><td>{number(row.reports)}</td>
           {seeCosts && <td>{row.costLines.map(([label, value]) => <small className="program-run-note" key={label}>{label} {value}</small>)}</td>}
           <td className="program-run-open">{onOpenRun && <button type="button" className="simple-link" aria-label={`Open the run from ${row.at ? formatDate(row.at) : 'an unknown date'}`} onClick={() => onOpenRun(row.id)}>Open<ArrowRight size={14} aria-hidden="true" /></button>}</td>
         </tr>)}</tbody>

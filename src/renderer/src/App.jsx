@@ -923,6 +923,7 @@ function StudioApp({ api }) {
       // A trends report being written belongs to its trend (Being written on Trends, or the board), not Create content.
       if (made?.themeId) { openTarget(reportRunTrend(made)); return; }
       const view = research || page === 'research' ? 'research' : 'create';
+      if (target.runReceipt && research?.programId && research.origin !== 'quick-scan' && can('readStudioRun') && openProgramPage(research.programId, 'runs', research.id)) return;
       if (mode !== 'simple') openStudioRun(view, id);
       else if (research?.status === 'awaiting-review' && simpleAllowed('trends')) goSimple('trends');
       else if (pageAllowed(view)) openClassicPage(view, id ? { runId: id } : {});
@@ -1058,10 +1059,10 @@ function StudioApp({ api }) {
   // with that program selected, whether the page is opening or already showing. Anyone who can see the page can open one.
   // A program's one page (program-page.jsx), on Research programs, for anyone who has that page: its runs, or the
   // settings tab named. False when this person doesn't have the page, so the caller falls back.
-  function openProgramPage(programId, tab = 'runs') {
+  function openProgramPage(programId, tab = 'runs', runId = '') {
     if (!programId || !simpleAllowed('programs')) return false;
     if (!guard.confirmLeave()) return true;
-    setShellRequest({ key: requestKey(), kind: 'program', programId: String(programId), tab });
+    setShellRequest({ key: requestKey(), kind: 'program', programId: String(programId), tab, ...(runId ? { runId } : {}) });
     withViewTransition(() => { setPeek(false); setSimpleTab('programs'); });
     return true;
   }
@@ -1075,7 +1076,7 @@ function StudioApp({ api }) {
     if (mode === 'channel') return channelTab === 'programs' && channelProgramFocus ? { kind: 'page', page: 'program', id: channelProgramFocus, section: channelProgramTab } : { kind: 'page', page: ['home', 'share-of-voice', 'programs', 'assets', 'plan', 'inbox', 'ask', 'mychannel'].includes(channelTab) ? channelTab : 'trends' };
     if (mode === 'simple') {
       if (simpleTab === 'ask' && askDatasetScope) return { kind: 'page', page: 'ask', section: 'datasets' };
-      if (simpleTab === 'programs' && simpleDetail.programPage) return { kind: 'page', page: 'program', id: simpleDetail.programPage, section: simpleDetail.programTab && simpleDetail.programTab !== 'runs' ? simpleDetail.programTab : '' };
+      if (simpleTab === 'programs' && simpleDetail.programPage) return { kind: 'page', page: 'program', id: simpleDetail.programPage, section: simpleDetail.programTab && simpleDetail.programTab !== 'runs' ? simpleDetail.programTab : '', ...(simpleDetail.programRun ? { run: simpleDetail.programRun } : {}) };
       if (simpleTab === 'trends' && simpleDetail.trend) return { kind: 'trend', id: simpleDetail.trend, tab: simpleDetail.trendTab || 'overview', run: simpleDetail.trendRun || '' };
       if (simpleDetail.report) return { kind: 'report', id: simpleDetail.report };
       if (simpleTab === 'assets' && simpleDetail.folder) return { kind: 'assets', id: simpleDetail.folder };
@@ -1101,6 +1102,7 @@ function StudioApp({ api }) {
     if (route.kind !== 'page') { const target = deepLinkTarget(route); if (target) openTarget(target); return; }
     const { page } = route;
     if (mode === 'channel') { if (page === 'program' && channelIds.includes('programs')) { goChannel('programs'); showChannelProgram(String(route.id || ''), route.section); } else goChannel(channelAllowed(page) ? page : channelIds.includes('home') ? 'home' : 'trends'); return; }
+    if (page === 'program' && route.run) { if (!can('readStudioRun') || !openProgramPage(route.id, 'runs', route.run)) setNotice('This research run is unavailable.'); return; }
     if (page === 'program' && route.section === 'share-of-voice') { if (!openProgramPage(route.id, route.section)) setNotice('This research program is unavailable.'); return; }
     if (page === 'program') { if (route.section) openProgramSection(route.section, route.id); else openProgram(route.id); return; }
     if (page === 'workbench') {

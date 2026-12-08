@@ -13,16 +13,17 @@ describe('program summaries', () => {
     expect(sourceCounts({}).total).toBe(0);
   });
 
-  it('finds the last finished run and the one in progress, leaving quick scans out', () => {
+  it('finds the newest attempt even during review and keeps report completion separate', () => {
     const programs = [{ id: 'p1', name: 'Pulse', sourceGroups: [group('x', ['@a'])], budgets: { collectionUsd: 10, aiUsd: 25 }, schedule: weekly({ skippedReason: 'The previous run is still active.' }) }];
     const researchRuns = [
       { id: 'scan', programId: 'p1', origin: 'quick-scan', status: 'succeeded', createdAt: '2026-10-16T00:00:00Z' },
-      { id: 'old', programId: 'p1', status: 'succeeded', createdAt: '2026-10-06T00:00:00Z', costUsd: 2 },
+      { id: 'old', programId: 'p1', status: 'succeeded', createdAt: '2026-10-06T00:00:00Z', completedReportCount: 2, costUsd: 2 },
       { id: 'last', programId: 'p1', status: 'partial', createdAt: '2026-10-13T00:00:00Z', costUsd: 3.2, ai: { route: 'codex' } },
       { id: 'live', programId: 'p1', status: 'awaiting-review', createdAt: '2026-10-15T00:00:00Z' },
     ];
     const [row] = programSummaries({ programs, researchRuns });
-    expect(row.lastRun).toEqual({ id: 'last', status: 'partial', at: '2026-10-13T00:00:00Z', costUsd: 3.2, route: 'codex', costLines: [['Collection', 'Cost unavailable'], ['AI', '$3.20 recorded · partial']] });
+    expect(row.lastRun).toMatchObject({ id: 'live', status: 'awaiting-review', label: 'Trends ready for review', at: '2026-10-15T00:00:00Z' });
+    expect(row.reportRun).toEqual({ id: 'old', at: '2026-10-06T00:00:00Z', count: 2 });
     expect(row.activeRun).toEqual({ id: 'live', status: 'awaiting-review' });
     expect(row.schedule).toMatchObject({ recurring: true, enabled: true, nextRunAt: '2026-10-19T09:00:00.000Z', summary: scheduleSummary(weekly()), skipped: 'The previous run is still active.', problem: '' });
     expect(row.schedule.next).toMatch(/Oct/);

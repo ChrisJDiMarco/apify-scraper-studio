@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import scheduling from '../src/shared/research-schedule.js';
 import research from '../src/shared/research-program.js';
-const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast } = scheduling;
+const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast, researchAnalysisWindow } = scheduling;
 const schedule = extra => ({ frequency: 'daily', enabled: true, time: '09:00', timeZone: 'America/New_York', weekday: 1, dayOfMonth: 1, lookbackDays: 7, ...extra });
 describe('research calendar recurrence', () => {
   it('defaults to manual, requires explicit activation, and strips client execution metadata', () => {
@@ -19,6 +19,13 @@ describe('research calendar recurrence', () => {
   it('keeps 09:00 local time when US daylight-saving starts and ends', () => {
     expect(nextResearchScheduleAt(schedule(), { from: '2026-03-07T14:00:00Z' })).toBe('2026-03-08T13:00:00.000Z');
     expect(nextResearchScheduleAt(schedule(), { from: '2026-10-31T13:00:00Z' })).toBe('2026-11-01T14:00:00.000Z');
+  });
+  it('keeps the analytic period between daily schedule times even when collection overlaps or starts late', () => {
+    const daily = schedule({ lookbackDays: 1, windowMode: 'rolling' });
+    const scheduledFor = '2026-03-08T13:00:00Z';
+    expect(researchAnalysisWindow(daily, scheduledFor)).toEqual({ startDate: '2026-03-07', endDate: '2026-03-08', startAt: '2026-03-07T14:00:00.000Z', endAt: '2026-03-08T13:00:00.000Z' });
+    expect(researchScheduleWindow(daily, scheduledFor, '2026-03-08T13:04:00Z')).toMatchObject({ startAt: '2026-03-07T11:04:00.000Z', endAt: '2026-03-08T13:04:00.000Z' });
+    expect(researchAnalysisWindow(daily, '2026-03-09T13:00:00Z')?.startAt).toBe('2026-03-08T13:00:00.000Z');
   });
   it('moves a nonexistent spring time forward by the gap and runs a repeated fall time once', () => {
     expect(nextResearchScheduleAt(schedule({ time: '02:30' }), { from: '2026-03-07T08:00:00Z' })).toBe('2026-03-08T07:30:00.000Z');

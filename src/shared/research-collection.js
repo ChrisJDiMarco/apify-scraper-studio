@@ -8,6 +8,7 @@ const { buildSearchRecipes, SOURCE_CATALOG, OPTION_KEYS } = require('./source-ca
 const MAX_JOB_PROVIDER_ROWS = 10000;
 const MAX_PLANNED_PROVIDER_ROWS = 100000;
 const OVERFETCH_FACTOR = 1.5;
+const MAX_EXTRA_RECOVERY_MS = 24 * 3600000;
 // Apify list prices on the FREE tier (checked 2026-10-07); used for worst-case planning only.
 const ACTOR_PRICING = {
   'apidojo/twitter-scraper-lite': { perQuery: 0.016, itemTiers: [[5, 0.0004], [10, 0.0008], [30, 0.0012], [100, 0.0016], [Infinity, 0.002]], minimumCharge: 0.02 },
@@ -115,13 +116,36 @@ function linkedinSearchJobs(group, program, window) {
 const BUILDERS = { x: xJobs, 'linkedin-profile': linkedinProfileJobs, reddit: redditJobs, 'linkedin-search': linkedinSearchJobs };
 const ACTOR_FOR = { x: 'apidojo/twitter-scraper-lite', 'linkedin-profile': 'harvestapi/linkedin-profile-posts', reddit: 'trudax/reddit-scraper-lite', 'linkedin-search': 'supreme_coder/linkedin-post' };
 
-function buildCollectionPlan(input, { now = new Date() } = {}) {
+function sourceBatchDrafts(group, program, window, coverage) {
+  const build = BUILDERS[group.sourceId];
+  const ordinary = build(group, program, window);
+  if (!coverage) return ordinary.map((draft, index) => ({ ...draft, group, groupJobIndex: index + 1, window }));
+  const expandedDrafts = new Map();
+  const ordinaryStart = Date.parse(window.startAt);
+  return ordinary.map((draft, index) => {
+    const key = hash(JSON.stringify([group.id, group.sourceId, [...draft.targets].sort(), draft.query, Object.entries(group.options).sort()]));
+    const previous = coverage.sources?.[key];
+    const gap = Date.parse(previous?.gapSince || previous?.coveredThrough || '');
+    const recoveredStart = Number.isFinite(gap) ? Math.min(ordinaryStart, Math.max(gap, ordinaryStart - MAX_EXTRA_RECOVERY_MS)) : ordinaryStart;
+    const startAt = new Date(recoveredStart).toISOString();
+    const sourceWindow = recoveredStart < ordinaryStart ? { ...window, startDate: startAt.slice(0, 10), startAt } : window;
+    if (sourceWindow !== window && !expandedDrafts.has(startAt)) expandedDrafts.set(startAt, build(group, program, sourceWindow));
+    const actualDraft = expandedDrafts.get(startAt)?.[index] || draft;
+    return { ...actualDraft, group, groupJobIndex: index + 1, window: sourceWindow, coverage: {
+      key, coveredThrough: previous?.coveredThrough || '', gapSince: previous?.gapSince || '',
+      backfilledHours: (ordinaryStart - recoveredStart) / 3600000,
+      ...(gap < recoveredStart ? { uncoveredBefore: startAt } : {}),
+    } };
+  });
+}
+
+function buildCollectionPlan(input, { now = new Date(), coverage } = {}) {
   const program = validateResearchProgram(input);
   const window = resolveResearchWindow(program, now);
+  const rollingCoverage = coverage && window.startAt && window.endAt ? coverage : null;
   const groups = program.sourceGroups.filter((group) => group.enabled);
   if (!groups.length) fail('sourceGroups', 'Enable at least one source group before collecting.');
-  const drafts = [];
-  for (const group of groups) for (const [index, job] of BUILDERS[group.sourceId](group, program, window).entries()) drafts.push({ ...job, group, groupJobIndex: index + 1 });
+  const drafts = groups.flatMap((group) => sourceBatchDrafts(group, program, window, rollingCoverage));
   if (!drafts.length) fail('sourceGroups', 'No collection jobs could be planned.');
   if (drafts.reduce((sum, job) => sum + job.plannedProviderRows, 0) > MAX_PLANNED_PROVIDER_ROWS) fail('sourceGroups.options', 'This plan exceeds 100,000 provider rows. Reduce target, comment, or reaction limits.');
   const warnings = [];
@@ -131,17 +155,22 @@ function buildCollectionPlan(input, { now = new Date() } = {}) {
   const minimums = drafts.map((job) => Math.max(0.01, ACTOR_PRICING[ACTOR_FOR[job.group.sourceId]].minimumCharge));
   const minimumTotal = minimums.reduce((sum, value) => sum + value, 0);
   if (program.budgets.collectionUsd + 1e-9 < minimumTotal) fail('budgets.collectionUsd', `This source roster needs ${drafts.length} Actor jobs and at least $${cents(minimumTotal).toFixed(2)} so every Actor can start. Raise the collection budget.`);
-  const budgets = drafts.map((job, index) => Math.min(100, Math.max(minimums[index], Math.floor((program.budgets.collectionUsd * job.worstCaseUsd / Math.max(worstCaseUsd, 1e-9)) * 100) / 100)));
+  const availableCents = Math.floor((program.budgets.collectionUsd - minimumTotal + 1e-9) * 100);
+  const budgets = drafts.map((job, index) => {
+    const share = job.worstCaseUsd / Math.max(worstCaseUsd, 1e-9);
+    if (rollingCoverage) return Math.min(100, minimums[index] + Math.floor(availableCents * share) / 100);
+    return Math.min(100, Math.max(minimums[index], Math.floor((program.budgets.collectionUsd * job.worstCaseUsd / Math.max(worstCaseUsd, 1e-9)) * 100) / 100));
+  });
   if (program.budgets.collectionUsd < worstCaseUsd) warnings.push(`The $${program.budgets.collectionUsd.toFixed(2)} collection budget is below the worst-case Apify cost of about $${cents(worstCaseUsd).toFixed(2)}. Each source stops when its share runs out; typical weeks cost less than the worst case.`);
   const jobs = drafts.map((draft, index) => {
-    const { group } = draft; const source = catalog(group.sourceId); const budgetUsd = cents(budgets[index]);
+    const { group, window } = draft; const source = catalog(group.sourceId); const budgetUsd = cents(budgets[index]);
     const timeoutSecs = LANE_TIMEOUTS[group.sourceId];
     const id = `collection-${hash(`${program.id}:${group.id}:${index}:${JSON.stringify(draft.input)}:${budgetUsd}`)}`;
     const postFilter = { ...window, perAuthorCap: program.perAuthorCap, targetPerPlatform: program.targetPerPlatform, maxEvidenceItems: program.maxEvidenceItems, includeUndated: program.includeUndated };
     const dateSemantics = group.sourceId === 'x' ? (window.startAt ? 'X search uses since_time: at the exact start time (and until: for an end date); the window is enforced again after collection.' : 'X search uses since: (and until: for an end date) on whole UTC days.') : group.sourceId === 'linkedin-search' && window.startAt ? 'LinkedIn keyword search filters by whole days; posts before the start time are dropped after collection.' : group.sourceId === 'reddit' ? 'Reddit /new/ listings stop at the window start; the program window is enforced again after collection.' : 'LinkedIn posts newer than the window start; the program window is enforced again after collection.';
     const researchContext = { programId: program.id, sourceGroupId: group.id, sourceId: group.sourceId, query: draft.query, targets: draft.targets, plannedPosts: draft.plannedPosts, plannedProviderRows: draft.plannedProviderRows, worstCaseUsd: cents(draft.worstCaseUsd), postFilter, sourceOptions: group.options || {}, dateSemantics, warnings: [] };
     const recipe = { name: `${program.name} · ${group.name} · ${draft.groupJobIndex}`, platform: source.platform, actorId: source.actorId, taskId: '', input: draft.input, mapper: { ...source.mapper }, proxyNote: source.scopeNote, runOptions: { maxTotalChargeUsd: budgetUsd, timeoutSecs }, researchContext };
-    return { id, sourceGroupId: group.id, sourceId: group.sourceId, platform: group.platform, lane: group.platform, targets: draft.targets, query: draft.query, recipe, maxItems: draft.plannedProviderRows, plannedPosts: draft.plannedPosts, plannedProviderRows: draft.plannedProviderRows, budgetUsd, worstCaseUsd: cents(draft.worstCaseUsd), abortAfterSecs: timeoutSecs + 300, postFilter };
+    return { id, sourceGroupId: group.id, sourceId: group.sourceId, platform: group.platform, lane: group.platform, targets: draft.targets, query: draft.query, recipe, maxItems: draft.plannedProviderRows, plannedPosts: draft.plannedPosts, plannedProviderRows: draft.plannedProviderRows, budgetUsd, worstCaseUsd: cents(draft.worstCaseUsd), abortAfterSecs: timeoutSecs + 300, postFilter, ...(draft.coverage ? { coverage: draft.coverage } : {}) };
   });
   const platforms = {};
   for (const job of jobs) {
@@ -153,6 +182,8 @@ function buildCollectionPlan(input, { now = new Date() } = {}) {
   if (program.query && !program.topicFiltersTargets && groups.some((g) => g.sourceId !== 'linkedin-search')) warnings.push('The research focus guides the AI analysis only. Account and community collection is not filtered by it; turn on topic filtering to narrow collection.');
   if (window.startAt && groups.some((g) => g.sourceId === 'linkedin-search')) warnings.push('LinkedIn keyword search only filters by day, so posts from earlier that day are collected and then dropped; they can use some of the collection allowance.');
   if (window.resolvedFrom === 'lookback') warnings.push(window.lookbackHours ? `No start time is saved, so this run searches the last ${window.lookbackHours} hours (from ${window.startAt}).` : `No start date is saved, so this run searches the last ${window.lookbackDays} days (from ${window.startDate}).`);
+  if (drafts.some((draft) => draft.coverage?.backfilledHours > 0)) warnings.push('Some sources are searching up to 24 extra hours to recover earlier coverage gaps within this run’s collection budget.');
+  if (drafts.some((draft) => draft.coverage?.uncoveredBefore)) warnings.push('Some earlier source coverage is outside the automatic recovery window. Review the source details for the dates.');
   warnings.push('Planned counts are maximum requests, not guaranteed results. Spend caps, source activity, unavailable accounts, duplicate posts, and author limits can reduce retained evidence.');
   const totalBudgetUsd = cents(jobs.reduce((sum, job) => sum + job.budgetUsd, 0));
   return { programId: program.id, window, jobs, receipt: { jobCount: jobs.length, requestedBudgetUsd: program.budgets.collectionUsd, totalBudgetUsd, worstCaseUsd: cents(worstCaseUsd), totalPlannedPosts: jobs.reduce((sum, job) => sum + job.plannedPosts, 0), totalPlannedProviderRows: jobs.reduce((sum, job) => sum + job.plannedProviderRows, 0), retainedEvidenceCap: program.maxEvidenceItems, window, platforms, laneConcurrency: program.collection.laneConcurrency, warnings } };

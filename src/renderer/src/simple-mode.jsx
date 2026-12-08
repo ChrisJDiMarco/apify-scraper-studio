@@ -12,6 +12,7 @@ import { WeeklyBriefing } from './weekly-briefing.jsx';
 import { ChannelPrograms, ProgramsPage } from './programs-page.jsx';
 import { TrendPage, editorialStatus, tabOfDoc } from './trend-page.jsx';
 import { ProgramPage, programTab } from './program-page.jsx';
+import { ProgramRunReceipt } from './program-run-receipt.jsx';
 import { rememberThumb, thumbSnapshot } from './thumb-cache.js';
 import { cardForTheme, stageOf } from './trend-stage.js';
 import { MondayChip, MondayStatusLine } from './monday-ui.jsx';
@@ -239,6 +240,9 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
   const readingId = reportId && tab === reportTab ? reportId : '';
   // The program page open on Research programs (program-page.jsx).
   const openProgramRow = programOpen && tab === 'programs' ? programs.find((row) => row.id === programOpen.id) || null : null;
+  const openProgramRuns = openProgramRow ? list(studio.researchRuns).filter(mine).filter((run) => run.programId === openProgramRow.id && run.origin !== 'quick-scan').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))) : [];
+  const programRunId = openProgramRow && can('readStudioRun') ? programOpen.runId || '' : '';
+  const selectedProgramRun = programRunId ? openProgramRuns.find((run) => run.id === programRunId) : null;
   // The trend page open. A trend that leaves the board while its page is open (the workspace was switched) stays on
   // screen as it was, as an open report always has, so an edit in progress is never thrown away; Back closes it.
   const lastTrendCard = useRef(null);
@@ -247,7 +251,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
   const trendCard = liveTrendCard || (trendOpen && tab === 'trends' && lastTrendCard.current?.themeId === trendOpen.themeId ? lastTrendCard.current : null);
   const trendRuns = trendCard ? board.cards.filter((card) => card.themeId === trendCard.themeId) : [];
   const trendTab = trendCard ? trendOpen.tab || 'overview' : '';
-  useEffect(() => { onRouteDetail?.({ report: readingId, folder: tab === 'assets' && !readingId ? assetFolderKey : '', program: shownProgram, trend: trendCard?.themeId || '', trendTab, trendRun: trendCard && trendRuns.length > 1 ? trendCard.runId : '', programPage: openProgramRow?.id || '', programTab: openProgramRow ? programTab(programOpen.tab) : '' }); }, [readingId, tab, assetFolderKey, shownProgram, trendCard?.themeId, trendCard?.runId, trendTab, trendRuns.length, openProgramRow?.id, programOpen?.tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onRouteDetail?.({ report: readingId, folder: tab === 'assets' && !readingId ? assetFolderKey : '', program: shownProgram, trend: trendCard?.themeId || '', trendTab, trendRun: trendCard && trendRuns.length > 1 ? trendCard.runId : '', programPage: openProgramRow?.id || '', programTab: openProgramRow ? programTab(programOpen.tab) : '', programRun: programRunId }); }, [readingId, tab, assetFolderKey, shownProgram, trendCard?.themeId, trendCard?.runId, trendTab, trendRuns.length, openProgramRow?.id, programOpen?.tab, programRunId]); // eslint-disable-line react-hooks/exhaustive-deps
   const programBoard = useMemo(() => (shownProgram ? { ...board, cards: board.cards.filter(inProgram), scouting: board.scouting.filter(inProgram), columns: Object.fromEntries(Object.entries(board.columns).map(([stage, cards]) => [stage, list(cards).filter(inProgram)])) } : board), [board, shownProgram]); // eslint-disable-line react-hooks/exhaustive-deps
   const retryRun = can('retryStudioRun') ? (runId) => Promise.resolve().then(() => runAiAction({ kind: 'retry-run', runId })).then((result) => { if (typeof result === 'string') onNotice?.(result); }, (failure) => onNotice?.(failure?.message || 'That run couldn’t be tried again.')) : undefined;
   // "Yes, with a note…": the sheet waits for the save and shows a refusal itself.
@@ -317,7 +321,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
     else if (shellRequest.kind === 'ask' && shellRequest.text) ask(shellRequest.text, shellRequest.context || '', { attachments: shellRequest.attachments });
     else if (shellRequest.kind === 'ask' && shellRequest.draft) draftAsk(shellRequest.draft);
     else if (shellRequest.kind === 'trends') setTrendProgram(shellRequest.program || '');
-    else if (shellRequest.kind === 'program' && shellRequest.programId) { setProgramOpen({ id: shellRequest.programId, tab: programTab(shellRequest.tab) }); go('programs'); }
+    else if (shellRequest.kind === 'program' && shellRequest.programId) { setProgramOpen({ id: shellRequest.programId, tab: programTab(shellRequest.tab), ...(shellRequest.runId ? { runId: shellRequest.runId } : {}) }); go('programs'); }
     else if (shellRequest.kind === 'trend') { const card = cardForTheme(board.cards, shellRequest.themeId, shellRequest.runId || ''); if (card) openTrend(card, shellRequest.tab || 'overview'); else go('trends'); }
     else if (shellRequest.kind === 'assets') { if (shellRequest.source || shellRequest.creator) makeAssetsInAssets(shellRequest.source); else if (shellRequest.folderKey) openFolderKey(shellRequest.folderKey, shellRequest.runId || ''); else go('assets'); }
   }, [shellRequest?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -391,10 +395,13 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
       {loading ? <div className="simple-loading" role="status"><LoaderCircle className="spin" size={26} aria-hidden="true" /><p>Opening your studio…</p></div>
         : tab === 'share-of-voice' ? voiceDashboard
         : tab === 'home' || tab === 'briefing' ? <WeeklyBriefing voiceSummary={tab === 'home' ? voiceHome : null} onOpenBriefing={() => go('briefing')} onBackToHome={tab === 'briefing' ? () => go('home') : undefined} onOpenResearchData={shellNav.openResearchData} onOpenActivity={shellNav.openActivity} onInboxRead={shellNav.inboxRead} state={state} viewer={viewer} api={api} layout="simple" busy={busy} board={board} onNotice={onNotice} onOpenProgramPage={onOpenClassic ? (programId) => onOpenClassic('research', { programId }) : undefined} onOpenTarget={openTarget} onDecide={decideUndoable} onDecideWithNote={decideWithNote} onAsk={onAsk || undefined} onOpenTracker={can('readWorkbook') ? () => nav.openSheets('trend-tracker') : undefined} onStartResearch={startAndRemember} linkOrigin={linkOrigin} postsApi={postsApi} onWriteReports={canWriteReports(can) ? writeReports : undefined} onRetryRun={retryRun} onMakeAssets={can('planAssetKit') && can('createAssetKit') ? makeAssets : undefined} onCreate={shellNav.create} web={web} />
-        : tab === 'programs' ? (!can('saveResearchProgram') ? <ChannelPrograms api={api} programs={programs} viewer={viewer} workspaceName={workspace?.name} initialProgramId={programOpen?.id || ''} initialTab={programOpen?.tab || ''} onProgramChange={(id, next) => setProgramOpen(id ? { id, tab: next || 'runs' } : null)} /> : openProgramRow
+        : tab === 'programs' ? (programRunId
+          ? <ProgramRunReceipt key={programRunId} program={openProgramRow} run={selectedProgramRun} api={api} canCheckStory={typeof api.readStudioRun === 'function'} trends={board.cards.filter((card) => card.runId === programRunId)} onOpenTrend={tabs.includes('trends') ? openTrend : undefined}
+            onOpenSheets={can('readWorkbook') && onOpenSheets ? onOpenSheets : undefined} onBack={() => withViewTransition(() => setProgramOpen({ id: openProgramRow.id, tab: 'runs' }))} />
+          : !can('saveResearchProgram') ? <ChannelPrograms api={api} programs={programs} viewer={viewer} workspaceName={workspace?.name} initialProgramId={programOpen?.id || ''} initialTab={programOpen?.tab || ''} onProgramChange={(id, next) => setProgramOpen(id ? { id, tab: next || 'runs' } : null)} /> : openProgramRow
           ? <ProgramPage key={openProgramRow.id} program={openProgramRow} workspace={workspace} state={state} api={api} viewer={viewer} busy={busy} tab={programOpen.tab} onTab={(next) => withViewTransition(() => setProgramOpen((current) => (current ? { ...current, tab: next } : current)))}
-            runs={list(studio.researchRuns).filter(mine).filter((run) => run.programId === openProgramRow.id && run.origin !== 'quick-scan').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))}
-            onOpenRun={(runId) => openTarget({ kind: 'run', id: runId, page: 'research' })} onStartResearch={startAndRemember} onBack={() => withViewTransition(() => setProgramOpen(null))} onNotice={onNotice} />
+            runs={openProgramRuns}
+            onOpenRun={can('readStudioRun') ? (runId) => openTarget({ kind: 'run', id: runId, page: 'research', runReceipt: true }) : undefined} onStartResearch={startAndRemember} onBack={() => withViewTransition(() => setProgramOpen(null))} onNotice={onNotice} />
           : <ProgramsPage state={state} api={api} busy={busy} needsSetup={needsSetup} onStartResearch={startAndRemember} onOpenTarget={openTarget} onNotice={onNotice} onEditProgram={shellNav.editProgram} onAddProgram={shellNav.newProgram} />)
         : trendPage ? trendPage
         : reportId && tab === reportTab ? reader(tab === 'trends' ? 'Trends' : 'Assets')

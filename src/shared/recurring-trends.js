@@ -6,6 +6,23 @@ const list = (value) => Array.isArray(value) ? value : [];
 const text = (value) => String(value || '').trim();
 const kinds = new Set(['watch', 'resurfacing', 'development']);
 const words = (value) => text(value).toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+const UNCONFIRMED = /\b(?:alleged|unconfirmed|unsubstantiated|rumou?r(?:ed|s)?|speculat(?:ion|ive))\b/i;
+
+// Paraphrases that both cite just the same one source are one line of evidence.
+function soleLink(value) {
+  const links = new Set();
+  for (const match of text(value).matchAll(/https?:\/\/[^\s<>"]+/g)) {
+    try {
+      const url = new URL(match[0].replace(/[.),;\]]+$/, ''));
+      if (url.username || url.password || /^(?:t\.co|lnkd\.in)$/i.test(url.hostname)) continue;
+      url.hash = '';
+      for (const key of [...url.searchParams.keys()]) if (/^(?:utm_|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
+      url.searchParams.sort();
+      links.add(url.href.replace(/\/$/, ''));
+    } catch (_) { /* unusable link */ }
+  }
+  return links.size === 1 ? [...links][0] : '';
+}
 
 function fingerprint(post) {
   const identity = text(post?.externalId) || text(post?.url).split('?')[0] || [text(post?.author).toLowerCase(), words(post?.text)].join(':');
@@ -47,7 +64,7 @@ function breakingAlert({ candidate, theme, posts = [], now, previous = new Set()
   if (!Number.isFinite(event) || event > end || end - event > 48 * 3600000) return null;
   const headline = text(candidate.headline).slice(0, 120);
   const development = text(candidate.development).slice(0, 320);
-  if (!headline || !development) return null;
+  if (!headline || !development || UNCONFIRMED.test(headline)) return null;
   const ids = new Set(list(candidate.evidenceIds));
   const distinct = new Set();
   const accepted = [];
@@ -56,9 +73,11 @@ function breakingAlert({ candidate, theme, posts = [], now, previous = new Set()
     const author = words(post.author);
     const body = words(post.text);
     const identity = fingerprint(post);
+    const source = soleLink(post.text);
     if (!ids.has(post.id) || !author || !body || !/^https:\/\//i.test(post.url || '') || !['post', 'tweet', 'submission', 'article'].includes(post.type || 'post')
-      || !Number.isFinite(published) || published < event || published > end || distinct.has('author:' + author) || distinct.has('text:' + body)) continue;
+      || !Number.isFinite(published) || published < event || published > end || distinct.has('author:' + author) || distinct.has('text:' + body) || (source && distinct.has('source:' + source))) continue;
     distinct.add('author:' + author); distinct.add('text:' + body);
+    if (source) distinct.add('source:' + source);
     accepted.push({ id: post.id, url: post.url, platform: post.platform, hash: createHash('sha256').update(identity).digest('hex').slice(0, 20) });
   }
   if (accepted.length < 2) return null;

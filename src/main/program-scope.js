@@ -128,6 +128,10 @@ function scopeStudio(studio, scope) {
     ...studio,
     programs: list(studio.programs).filter((program) => scope.has(program?.id)),
     researchRuns, contentRuns, assets, themes,
+    ...(Array.isArray(studio.officialSearchUpdates) ? { officialSearchUpdates: studio.officialSearchUpdates.flatMap((row) => {
+      const programIds = list(row.programIds).filter((id) => scope.has(id));
+      return programIds.length ? [{ ...row, programIds }] : [];
+    }) } : {}),
     ...(Array.isArray(studio.availableDatasets) ? { availableDatasets: studio.availableDatasets.filter((row) => allowed(scope, row.programId)) } : {}),
     ...(Array.isArray(studio.workflows) ? { workflows: workflows.map(({ lastRun, liveRunId, monthSpentUsd: _spend, consecutiveFailures: _failures, ...flow }) => {
       const hadLastRun = workflowRuns.some((run) => run.id === lastRun?.id);

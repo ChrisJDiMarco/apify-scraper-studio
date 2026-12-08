@@ -80,7 +80,7 @@ function runThemes(run = {}) {
 // A run observed trends once discovery finished, even when it found none (that absence counts toward fading).
 const observedRun = (run) => Array.isArray(run?.discoveredThemes) || runThemes(run).length > 0;
 const originOf = (run) => (run?.origin === 'quick-scan' ? 'quick-scan' : 'research');
-const runDate = (run) => dayOf(run?.window?.endDate) || dayOf(run?.createdAt) || dayOf(run?.updatedAt);
+const runDate = (run) => dayOf(run?.analysisWindow?.endDate) || dayOf(run?.window?.endDate) || dayOf(run?.createdAt) || dayOf(run?.updatedAt);
 
 // ISO week ("2026-W42") and its Monday.
 function isoWeek(day) {
@@ -176,7 +176,7 @@ function linkAppearances(nodes, repository = []) {
 function appearanceOf(node, stats, snapshots) {
   const { run, date, origin, theme } = node; const runStats = stats[run.id] || {};
   const tagged = runStats.tagged?.[theme.id]; const snapshot = snapshots.get(`${run.id}|${theme.id}`);
-  const retained = count(run.counts?.retained) || count(runStats.retained);
+  const retained = run.analysisWindow ? count(runStats.retained) : count(run.counts?.retained) || count(runStats.retained);
   const verdict = run.decisions?.[theme.id];
   const decision = verdict === 'passed' ? 'passed' : verdict === 'approved' || (run.approvedAt && (run.themes || []).some((row) => row?.id === theme.id)) ? 'approved' : 'pending';
   let posts; let ratio; let cohortCount; let prevalence = null; let basis;
@@ -188,18 +188,26 @@ function appearanceOf(node, stats, snapshots) {
     prevalence = share(tagged?.prevalence?.total);
   } else {
     basis = 'discovery'; const split = runStats.discovery?.[theme.id];
-    posts = split ? { x: count(split.x), linkedin: count(split.linkedin), reddit: count(split.reddit), total: count(split.total) } : { x: null, linkedin: null, reddit: null, total: count(theme.evidenceCount ?? theme.evidenceIds?.length) };
-    cohortCount = count(run.counts?.discoveryEligible) || count(runStats.discoveryEligible) || retained;
+    posts = split ? { x: count(split.x), linkedin: count(split.linkedin), reddit: count(split.reddit), total: count(split.total) } : { x: null, linkedin: null, reddit: null, total: run.analysisWindow ? 0 : count(theme.evidenceCount ?? theme.evidenceIds?.length) };
+    cohortCount = run.analysisWindow ? count(runStats.discoveryEligible) : count(run.counts?.discoveryEligible) || count(runStats.discoveryEligible) || retained;
     ratio = cohortCount ? posts.total / cohortCount : null;
   }
   const week = isoWeek(date);
   return { runId: run.id, runTitle: run.title || '', runDate: date, weekKey: week.key, weekStart: week.start, origin, runStatus: run.status || '', programId: run.programId || '', themeId: theme.id, name: theme.name, decision, basis, posts, cohortCount, share: ratio === null ? null : round(ratio, 6), prevalence,
+    ...(run.analysisWindow ? { analysisWindow: run.analysisWindow, analysisCoverageComplete: run.analysisCoverageComplete === true } : {}),
     platforms: (theme.platforms || []).filter((platform) => PLATFORMS.includes(platform)), ...(theme.editorial ? { editorialKind: theme.editorial.kind } : {}), priorityTier: theme.scoring?.priorityTier || '', priorityScore: share(theme.scoring?.priorityScore), gapSignal: theme.scoring?.gapSignal || '', novelty: theme.novelty || '' };
+}
+
+function comparablePeriods(latest, previous) {
+  const now = latest.analysisWindow; const before = previous.analysisWindow;
+  if (!now && !before) return true;
+  if (!now || !before || !latest.analysisCoverageComplete || !previous.analysisCoverageComplete || latest.programId !== previous.programId) return false;
+  return before.endAt === now.startAt && Date.parse(now.endAt) - Date.parse(now.startAt) === Date.parse(before.endAt) - Date.parse(before.startAt);
 }
 
 // Share-based direction between two appearances of the same basis; null when they can't be compared.
 function shareDirection(latest, previous) {
-  if (!latest || !previous || latest.basis !== previous.basis || share(latest.share) === null || share(previous.share) === null) return null;
+  if (!latest || !previous || latest.basis !== previous.basis || !comparablePeriods(latest, previous) || share(latest.share) === null || share(previous.share) === null) return null;
   const changePp = (latest.share - previous.share) * 100;
   if (latest.share >= MOMENTUM.risingRatio * previous.share && changePp >= MOMENTUM.risingMinPp) return 'rising';
   if (latest.share < MOMENTUM.fadingRatio * previous.share) return 'fading';
@@ -213,7 +221,7 @@ function momentumFor(appearances = [], { eligibleRuns = [] } = {}) {
   if (!latest) return { momentum: 'steady', momentumBasis: empty };
   const position = eligibleRuns.indexOf(latest.runId);
   const missedRuns = position >= 0 ? eligibleRuns.length - 1 - position : 0;
-  const previous = list.slice(0, -1).reverse().find((entry) => entry.basis === latest.basis && share(entry.share) !== null) || null;
+  const previous = list.slice(0, -1).reverse().find((entry) => entry.basis === latest.basis && share(entry.share) !== null && comparablePeriods(latest, entry)) || null;
   const latestShare = share(latest.share); const previousShare = previous ? previous.share : null;
   const comparable = latestShare !== null && previousShare !== null;
   const changePp = comparable ? round((latestShare - previousShare) * 100, 2) : null;
@@ -221,7 +229,7 @@ function momentumFor(appearances = [], { eligibleRuns = [] } = {}) {
   const byRun = new Map(list.map((entry) => [entry.runId, entry]));
   const recent = eligibleRuns.length >= MOMENTUM.streakRuns ? eligibleRuns.slice(-MOMENTUM.streakRuns).map((runId) => byRun.get(runId)) : [];
   // A streak: found in each of the last three runs, its share never dropping and ending above where it started.
-  const streak = recent.length === MOMENTUM.streakRuns && recent.every((entry) => entry && entry.basis === latest.basis && share(entry.share) !== null) && recent.every((entry, index) => !index || entry.share >= recent[index - 1].share) && recent.at(-1).share > recent[0].share;
+  const streak = recent.length === MOMENTUM.streakRuns && recent.every((entry) => entry && entry.basis === latest.basis && share(entry.share) !== null) && recent.every((entry, index) => !index || (comparablePeriods(entry, recent[index - 1]) && entry.share >= recent[index - 1].share)) && recent.at(-1).share > recent[0].share;
   let momentum = 'steady';
   if (byRun.size === 1 && missedRuns === 0) momentum = 'new';
   else if (missedRuns >= MOMENTUM.fadingMissedRuns || (comparable && latestShare < MOMENTUM.fadingRatio * previousShare)) momentum = 'fading';
@@ -262,19 +270,23 @@ function trendRecord(group, nodes, context) {
 
 const latestInWeek = (trend, weekKey) => trend.appearances.filter((entry) => entry.origin === 'research' && entry.weekKey === weekKey).at(-1) || null;
 
-function categoryRows(trends, weeks, taxonomy) {
+function categoryRows(trends, weeks, taxonomy, incompleteWeeks = new Set()) {
   const groups = new Map(); for (const trend of trends) if (trend.origin === 'research') push(groups, trend.category, trend);
   const actions = new Map((taxonomy?.categories || []).filter((entry) => entry?.category).map((entry) => [String(entry.category).toLowerCase(), entry]));
   return [...groups].map(([category, list]) => {
     const weekly = weeks.map((weekKey) => {
       let posts = 0; let total = 0; let seen = false;
-      for (const trend of list) { const entry = latestInWeek(trend, weekKey); if (!entry) continue; seen = true; posts += count(entry.posts.total); total += share(entry.share) || 0; }
-      return { weekKey, posts, share: seen ? round(total, 6) : null };
+      const periodKinds = new Set();
+      for (const trend of list) { const entry = latestInWeek(trend, weekKey); if (!entry) continue; seen = true; posts += count(entry.posts.total); total += share(entry.share) || 0; periodKinds.add(entry.analysisWindow ? 'scheduled' : 'legacy'); }
+      return { weekKey, posts, share: seen ? round(total, 6) : null, period: periodKinds.size === 1 ? [...periodKinds][0] : periodKinds.size ? 'mixed' : '' };
     });
     const latest = weekly.at(-1) || null; const previous = weekly.length > 1 ? weekly.at(-2) : null;
     const latestShare = latest?.share || 0; const previousShare = previous?.share || 0;
     let momentum = 'steady';
-    if (weekly.length > 1) {
+    const comparable = Boolean(previous && !incompleteWeeks.has(latest.weekKey) && !incompleteWeeks.has(previous.weekKey) &&
+      (!(latest.period === 'scheduled' || previous.period === 'scheduled') || latest.period === previous.period) &&
+      latest.period !== 'mixed' && previous.period !== 'mixed');
+    if (comparable) {
       if (latestShare > 0 && previousShare > 0) momentum = latestShare >= MOMENTUM.risingRatio * previousShare && (latestShare - previousShare) * 100 >= MOMENTUM.risingMinPp ? 'rising' : latestShare < MOMENTUM.fadingRatio * previousShare ? 'fading' : 'steady';
       else if (latestShare > 0) momentum = 'rising';
       else if (weekly.slice(0, -1).some((entry) => entry.share !== null)) momentum = 'fading';
@@ -282,8 +294,8 @@ function categoryRows(trends, weeks, taxonomy) {
     const tally = (value) => list.filter((trend) => trend.momentum === value).length;
     const known = actions.get(category.toLowerCase());
     return { category, momentum, zone: known?.zone || list.map((trend) => trend.zone).find(Boolean) || '', trends: list.length, new: tally('new'), rising: tally('rising'), steady: tally('steady'), fading: tally('fading'),
-      latestWeekPosts: latest?.posts || 0, previousWeekPosts: previous?.posts || 0, latestSharePct: pct(latestShare), changePp: previous ? round((latestShare - previousShare) * 100, 2) : null, changePct: previousShare > 0 ? round((latestShare / previousShare - 1) * 100, 1) : null,
-      topTrends: [...list].sort((a, b) => (b.latestSharePct || 0) - (a.latestSharePct || 0)).slice(0, 3).map((trend) => trend.name), editorialAction: known?.editorialAction || list.map((trend) => trend.editorialAction).find(Boolean) || '', weekly };
+      latestWeekPosts: latest?.posts || 0, previousWeekPosts: previous?.posts || 0, latestSharePct: pct(latestShare), changePp: comparable ? round((latestShare - previousShare) * 100, 2) : null, changePct: comparable && previousShare > 0 ? round((latestShare / previousShare - 1) * 100, 1) : null,
+      topTrends: [...list].sort((a, b) => (b.latestSharePct || 0) - (a.latestSharePct || 0)).slice(0, 3).map((trend) => trend.name), editorialAction: known?.editorialAction || list.map((trend) => trend.editorialAction).find(Boolean) || '', weekly: weekly.map(({ period, ...row }) => row) };
   }).sort((a, b) => (b.latestSharePct || 0) - (a.latestSharePct || 0) || b.trends - a.trends || a.category.localeCompare(b.category));
 }
 
@@ -299,7 +311,11 @@ function buildTrendHistory(source = {}, { now = new Date() } = {}) {
   }
   const snapshots = new Map((Array.isArray(source.history) ? source.history : []).filter((row) => row?.runId && row.themeId).map((row) => [`${row.runId}|${row.themeId}`, row]));
   const reports = (Array.isArray(source.reports) ? source.reports : []).filter((report) => report?.assetId && REPORT_DELIVERABLES.includes(report.deliverableId));
-  const eligibleRuns = (origin, programIds) => { const list = observed.filter((entry) => entry.origin === origin); const mine = list.filter((entry) => programIds.includes(entry.run.programId || '')); return (mine.length ? mine : list).map((entry) => entry.run.id); };
+  const eligibleRuns = (origin, programIds) => {
+    const list = observed.filter((entry) => entry.origin === origin);
+    const mine = list.filter((entry) => programIds.includes(entry.run.programId || ''));
+    return (mine.length ? mine : list).filter(({ run }) => !run.analysisWindow || run.analysisCoverageComplete).map(({ run }) => run.id);
+  };
   const context = { stats: isObject(source.themeStats) ? source.themeStats : {}, snapshots, reports, eligibleRuns };
   const trends = linkAppearances(nodes, Array.isArray(source.repository) ? source.repository : []).map((group) => trendRecord(group, nodes, context))
     .sort((a, b) => (a.origin === b.origin ? 0 : a.origin === 'research' ? -1 : 1) || MOMENTUM_ORDER[a.momentum] - MOMENTUM_ORDER[b.momentum] || (b.latestSharePct ?? -1) - (a.latestSharePct ?? -1) || a.name.localeCompare(b.name));
@@ -308,8 +324,9 @@ function buildTrendHistory(source = {}, { now = new Date() } = {}) {
   const research = runs.filter((run) => run.origin === 'research');
   const weeks = [...new Set(research.map((run) => isoWeek(run.date).key).filter(Boolean))].sort();
   const dates = research.map((run) => run.date).filter(Boolean);
+  const incompleteWeeks = new Set(observed.filter(({ run }) => run.analysisWindow && !run.analysisCoverageComplete).map(({ date }) => isoWeek(date).key));
   return { asOf: toIso(now), version: String(source.version || ''), runCount: research.length, runsWithThemes: research.filter((run) => run.themeCount > 0).length, quickScanCount: runs.length - research.length,
-    span: { from: dates[0] || '', to: dates.at(-1) || '' }, weeks, runs, trends, categories: categoryRows(trends, weeks, source.taxonomy) };
+    span: { from: dates[0] || '', to: dates.at(-1) || '' }, weeks, runs, trends, categories: categoryRows(trends, weeks, source.taxonomy, incompleteWeeks) };
 }
 
 // Momentum at review time ("momentum when found"), for workflow approval rules: the run waiting for review has only

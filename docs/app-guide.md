@@ -449,6 +449,10 @@ Each ticked source has **Collection options**:
 - On demand: **Last few days (n8n default)** with **Search the last (days)** (default 7, up to now), or **Custom dates** with **Start date** and optional **End date** (inclusive, UTC).
 - Scheduled runs and **Run now** use the program's **Collection window**. **Complete UTC days** searches the selected number of finished days. **Rolling up to run start** searches 24 hours per selected day, with two extra hours for posts that arrive late.
 
+The **Schedule** tab previews when the next run should start and what it expects to search. For scheduled rolling runs, a source job with a known coverage gap can reach up to 24 additional hours back within the existing collection budget. Other source jobs use their regular windows. A run with an unconfirmed provider start pauses so the next scheduled job cannot repeat the unknown charge.
+
+Open **Run history** from the program card and select a run to see its actual window, retained evidence and coverage by source. **Check a story** searches the run's saved posts by headline or source URL. It can show whether a post was outside the evidence window, passed discovery, or supported a trend or alert. The check reads saved data and does not start collection or AI work.
+
 **Spending limits per run**: **Collection budget (USD)** (default $10) caps Apify; **AI budget (USD)** (default $25) caps Claude. Both apply to every run.
 
 **Estimated cost per run** updates as you edit: **Apify collection: up to $X** (the worst case, with the number of Actor jobs) and **AI (all stages): about $Y** (with planned posts, batches and a per-stage line), plus warnings when a budget is below the estimate or too low to start. It says **Estimating…** while the first estimate loads; after an edit, the last estimate stays on screen, dimmed, with **Updating…**, until the new one arrives. **Add sources to see an estimate.** shows only when no source is ticked with targets. See [Costs and budgets](#costs-and-budgets).
@@ -578,6 +582,7 @@ Research compares fresh posts with earlier observations and saved report summari
 - **Renewed discussion** needs at least four fresh, distinct posts from three authors. **New development** needs a specific change supported by at least one fresh cited post.
 - **Needs editorial review** flags uncertain comparisons. It depends on the evidence of a change. The confidence thresholds under Tagging apply to post classification.
 - **Possible breaking news** can alert admins and editors in Inbox when a significant event happened within 48 hours and at least two posts from different authors corroborate it with distinct wording.
+- In a program's **Automation** tab, enable official Google Search updates to see announcements from the Google Search Status Dashboard in Inbox. Its notices distinguish advance announcements, rollouts, and completion. Changes to an incident update the existing item, and related social evidence can appear with the official notice.
 
 ### Theme scoring
 
@@ -640,7 +645,7 @@ With a Monday.com board linked, the top of the page shows when trends were last 
 
 The studio links the same trend across research runs, even when its name changes a little: by its theme id, then by the matches and aliases research recorded, then by similar names and keywords. Two trends from the same run are never merged. This history drives the momentum badges, the **What changed** card on Home, the **Trend tracker** workbook in Sheets, and what Ask AI knows about what's rising and fading.
 
-**Momentum** compares a trend's share of the posts a run kept with its share in its previous run, so runs of different sizes compare fairly. It is directional, not a forecast: runs differ in sources and windows.
+**Momentum** compares a trend's share of retained posts across runs. Scheduled rolling runs use a separate reporting window so catch-up and overlapping collection do not count the same post in adjacent comparison periods. Gaps in either period limit what can be compared.
 
 - **New**: first found in the latest research run.
 - **Rising**: found in the latest run, with a share at least 25% higher than in its previous run (and at least a quarter of a point higher), or growing across the last three runs.

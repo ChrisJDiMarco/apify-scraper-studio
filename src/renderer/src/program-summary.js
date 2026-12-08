@@ -12,6 +12,18 @@ export const scheduleWindowLabel = (schedule) => schedule.windowMode === 'rollin
 export const programWindowLabel = (program) => program.schedule?.frequency && program.schedule.frequency !== 'manual' ? scheduleWindowLabel(program.schedule) : program.window?.startDate ? `${program.window.startDate} → ${program.window.endDate || 'Present'}` : `Last ${program.lookbackDays || 7} days`;
 export const scheduleSummary = (schedule) => schedule.frequency === 'manual' ? 'Only when you start it' : `${schedule.frequency === 'weekly' ? `Every ${WEEKDAYS[schedule.weekday]}` : schedule.frequency === 'monthly' ? `Monthly on day ${schedule.dayOfMonth}` : 'Every day'} at ${schedule.time} · ${schedule.timeZone}`;
 export function scheduledDate(value, timeZone) { if (!value) return ''; try { return new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(value)); } catch { return ''; } }
+export function coverageWindowLabel(window, timeZone) {
+  if (!window) return '';
+  const utcDate = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return '';
+    try { return new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${value}T00:00:00Z`)); } catch { return ''; }
+  };
+  const start = scheduledDate(window.startAt, timeZone) || utcDate(window.startDate);
+  const end = scheduledDate(window.endAt, timeZone) || utcDate(window.endDate);
+  if (!start) return '';
+  if (!window.startAt && !window.endAt) return end ? `${start === end ? start : `${start} to ${end}`} (UTC)` : `From ${start} (UTC)`;
+  return end ? `${start} to ${end}` : `From ${start}`;
+}
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const targetsOf = (group) => (Array.isArray(group?.targets) ? group.targets : String(group?.targets || '').split(/[\n,]+/).map((entry) => entry.trim()).filter(Boolean));
@@ -31,9 +43,20 @@ export function sourceCounts(program = {}) {
   return { total, byPlatform, keywordSearch };
 }
 
-const ACTIVE = ['queued', 'running', 'awaiting-review'];
 const quick = (run) => run?.origin === 'quick-scan';
 const newest = (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+const RUN_LABEL = { queued: 'Queued', running: 'Running', 'awaiting-review': 'Trends ready for review', succeeded: 'Finished', partial: 'Finished in part', failed: 'Stopped', cancelled: 'Cancelled' };
+
+export function researchRunFacts(run = {}) {
+  const themes = list(run.discoveredThemes).length ? run.discoveredThemes : list(run.themes);
+  const waiting = run.status === 'awaiting-review';
+  const decisions = run.decisions || {};
+  const approved = waiting ? themes.filter((theme) => decisions[theme.id] === 'approved').length : list(run.themes).length;
+  const pending = waiting ? themes.filter((theme) => !['approved', 'passed'].includes(decisions[theme.id])).length : 0;
+  const reports = run.completedReportCount ?? (run.status === 'succeeded' ? list(run.reportRunIds).length : 0);
+  const label = waiting && themes.length && !pending ? approved ? 'Ready to write reports' : 'Review complete' : RUN_LABEL[run.status] || 'Status unavailable';
+  return { found: themes.length, approved, pending, reports, label };
+}
 
 // One row per program for Home's panel, sorted so what needs attention comes first: a schedule problem or a stopped
 // last run, then a run in progress, then the next scheduled runs (soonest first), then the rest (newest edit first).
@@ -41,15 +64,17 @@ export function programSummaries({ programs = [], researchRuns = [] } = {}) {
   const rows = list(programs).map((program) => {
     const schedule = { ...emptySchedule(), ...(program.schedule || {}) };
     const runs = list(researchRuns).filter((run) => run.programId === program.id && !quick(run)).sort(newest);
-    const last = runs.find((run) => !ACTIVE.includes(run.status) && run.status !== 'queued');
-    const active = runs.find((run) => ACTIVE.includes(run.status));
+    const last = runs[0];
+    const active = runs.find((run) => ['queued', 'running'].includes(run.status)) || runs.find((run) => run.status === 'awaiting-review');
+    const withReports = runs.find((run) => researchRunFacts(run).reports > 0);
     const recurring = schedule.frequency !== 'manual';
     const problem = String(schedule.lastError || '');
     return {
       id: program.id, name: program.name || 'Untitled program', query: program.query || '', program,
       sources: sourceCounts(program),
       schedule: { recurring, enabled: recurring && Boolean(schedule.enabled), summary: scheduleSummary(schedule), nextRunAt: recurring && schedule.enabled ? schedule.nextRunAt || '' : '', next: recurring && schedule.enabled ? scheduledDate(schedule.nextRunAt, schedule.timeZone) : '', problem, skipped: String(schedule.skippedReason || '') },
-      lastRun: last ? { id: last.id, status: last.status, at: last.createdAt || '', costUsd: Number.isFinite(Number(last.costUsd)) ? Number(last.costUsd) : null, route: last.ai?.route || '', costLines: researchRunCost(last) } : null,
+      lastRun: last ? { id: last.id, status: last.status, at: last.createdAt || '', ...researchRunFacts(last), costUsd: Number.isFinite(Number(last.costUsd)) ? Number(last.costUsd) : null, route: last.ai?.route || '', costLines: researchRunCost(last) } : null,
+      reportRun: withReports ? { id: withReports.id, at: withReports.createdAt || '', count: researchRunFacts(withReports).reports } : null,
       activeRun: active ? { id: active.id, status: active.status, ...(active.message ? { message: String(active.message) } : {}) } : null,
       budgets: { collectionUsd: Number(program.budgets?.collectionUsd) || 0, aiUsd: Number(program.budgets?.aiUsd) || 0 },
       attention: Boolean(problem || last?.status === 'failed'),

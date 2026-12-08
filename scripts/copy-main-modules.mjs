@@ -48,6 +48,7 @@ const copies = [
   ['src/shared/anthropic-runner.js', 'out/shared/anthropic-runner.js'],
   ['src/shared/xlsx-writer.js', 'out/shared/xlsx-writer.js'],
   ['src/main/content-workspace.js', 'out/main/content-workspace.js'],
+  ['src/main/official-search-updates.js', 'out/main/official-search-updates.js'],
   ['src/main/creator-pages.js', 'out/main/creator-pages.js'],
   ['src/main/program-influencers.js', 'out/main/program-influencers.js'],
   ['src/shared/share-of-voice.js', 'out/shared/share-of-voice.js'],
@@ -120,6 +121,8 @@ const copies = [
   ['src/shared/trend-history.js', 'out/shared/trend-history.js'], // trends linked across runs (Trend tracker)
   ['src/shared/research-schedule.js', 'out/shared/research-schedule.js'],
   ['src/shared/recurring-trends.js', 'out/shared/recurring-trends.js'],
+  ['src/shared/news-identity.js', 'out/shared/news-identity.js'],
+  ['src/shared/research-story-check.js', 'out/shared/research-story-check.js'],
   ['src/shared/research-collection.js', 'out/shared/research-collection.js'],
   ['src/shared/research-intel.js', 'out/shared/research-intel.js'],
   ['src/shared/research-prompts.js', 'out/shared/research-prompts.js'],

@@ -180,6 +180,7 @@ function validateResearchProgram(input = {}) {
   const legacyTaggingSize = number(input.taggingBatchSize, 'taggingBatchSize', 10, 200, DEFAULT_RESEARCH_PROGRAM.taggingBatchSize, true);
   const sizes = input.taggingBatchSizes === undefined ? {} : object(input.taggingBatchSizes, 'taggingBatchSizes');
   const delivery = input.delivery === undefined ? {} : object(input.delivery, 'delivery');
+  const officialSearchUpdates = bool(input.officialSearchUpdates, 'officialSearchUpdates');
   const notes = programNotes(input.notes);
   const brand = programBrand(input.brand);
   return {
@@ -198,6 +199,7 @@ function validateResearchProgram(input = {}) {
     budgets: { collectionUsd: number(budgets.collectionUsd, 'budgets.collectionUsd', 0.01, 1000, DEFAULT_RESEARCH_PROGRAM.budgets.collectionUsd), aiUsd: number(budgets.aiUsd, 'budgets.aiUsd', 0.01, 1000, DEFAULT_RESEARCH_PROGRAM.budgets.aiUsd) }, thresholds,
     ai: validateResearchAi(input.ai), collection: validateCollectionSettings(input.collection),
     delivery: { publishToDrive: bool(delivery.publishToDrive, 'delivery.publishToDrive', false) },
+    ...(officialSearchUpdates ? { officialSearchUpdates } : {}),
     // Absent unless the program has notes, so programs without them keep their exact validated shape.
     ...(notes ? { notes } : {}),
     // Absent unless the program has its own brand (a program for another brand than the workspace's).
@@ -322,7 +324,7 @@ function authorHandle(row, p) {
   const handle = p === 'x' ? text(raw.author?.userName) : p === 'linkedin' ? text(raw.author?.publicIdentifier) || text(raw.authorPublicIdentifier) : text(raw.username);
   return handle || text(row.author);
 }
-function prepareResearchEvidence({ runId, program, items = [], rawItems } = {}) {
+function prepareResearchEvidence({ runId, program, items = [], rawItems, sourceWindows } = {}) {
   runId = string(runId, 'runId', 160, true); program = validateResearchProgram(program);
   array(items, 'items', 100000);
   if (rawItems !== undefined && (!Array.isArray(rawItems) || rawItems.length !== items.length)) fail('rawItems', 'Raw rows must align one-to-one with normalized rows.');
@@ -331,6 +333,10 @@ function prepareResearchEvidence({ runId, program, items = [], rawItems } = {}) 
   // An hour-level window keeps posts from its exact start; a day window from midnight UTC of its start date.
   const start = program.window.startAt ? Date.parse(program.window.startAt) : program.window.startDate ? Date.parse(`${program.window.startDate}T00:00:00Z`) : -Infinity;
   const end = program.window.endAt ? Date.parse(program.window.endAt) : program.window.endDate ? Date.parse(`${program.window.endDate}T00:00:00Z`) + 86400000 : Infinity;
+  const exactBounds = new Map((sourceWindows || []).flatMap(({ jobId, window }) => {
+    const sourceStart = Date.parse(window?.startAt); const sourceEnd = Date.parse(window?.endAt);
+    return jobId && Number.isFinite(sourceStart) && Number.isFinite(sourceEnd) ? [[jobId, [sourceStart, sourceEnd]]] : [];
+  }));
   for (let index = 0; index < items.length; index++) {
     const original = object(items[index], `items.${index}`); const row = rawItems ? { ...original, raw: rawItems[index] } : original;
     const p = platform(row.platform); if (!PLATFORMS.includes(p)) { dropped.unsupportedPlatform++; continue; }
@@ -343,7 +349,8 @@ function prepareResearchEvidence({ runId, program, items = [], rawItems } = {}) 
     const publishedAt = text(row.publishedAt || raw.createdAt || raw.postedAt?.date || raw.Date || raw['Date Created']);
     const timestamp = publishedAt ? Date.parse(publishedAt) : NaN;
     if (!Number.isFinite(timestamp) && !program.includeUndated && (start !== -Infinity || end !== Infinity)) { dropped.undated++; continue; }
-    if (Number.isFinite(timestamp) && (timestamp < start || timestamp >= end)) { dropped.outsideWindow++; continue; }
+    const sourceBounds = exactBounds.get(row.collectionJobId);
+    if (Number.isFinite(timestamp) && (timestamp < (sourceBounds?.[0] ?? start) || timestamp >= (sourceBounds?.[1] ?? end))) { dropped.outsideWindow++; continue; }
     const url = safeUrl(row.url || raw.post_url || raw.linkedinUrl || raw.url);
     const identity = evidenceIdentity(row, p, url, content);
     const author = authorHandle(row, p);
@@ -354,7 +361,7 @@ function prepareResearchEvidence({ runId, program, items = [], rawItems } = {}) 
     seen.add(identity); if (url && !['comment', 'reply'].includes(text(row.type).toLowerCase())) seen.add(`url:${url}`); fingerprints.add(fp);
     const values = researchMetrics(row); const score = engagementScore(p, values.metrics);
     const authorName = p === 'linkedin' ? text(raw.author?.name) : p === 'x' ? text(raw.author?.name) : '';
-    candidates.push({ id: `evidence-${digest(`${runId}:${identity}`)}`, runId, sourceItemId: text(row.id), sourceRunId: text(row.runId), sourceGroupId: text(row.sourceGroupId), platform: p, type: text(row.type) || 'post', externalId: text(row.externalId), author, authorName: authorName && authorName !== author ? authorName : '', text: content, title: p === 'reddit' ? title : '', community: p === 'reddit' ? text(raw.communityName || raw.parsedCommunityName || raw.subreddit).replace(/^r\//i, '') : '', url, publishedAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '', dateKnown: Number.isFinite(timestamp), parentId: text(row.parentId), threadId: text(row.threadId), ...values, engagement: score, eligible: { discovery: score.value !== null && score.value > program.thresholds.discovery[p], tagging: score.value !== null && score.value > program.thresholds.tagging[p] } });
+    candidates.push({ id: `evidence-${digest(`${runId}:${identity}`)}`, runId, sourceItemId: text(row.id), sourceRunId: text(row.runId), sourceGroupId: text(row.sourceGroupId), ...(sourceBounds ? { collectionJobId: row.collectionJobId } : {}), platform: p, type: text(row.type) || 'post', externalId: text(row.externalId), author, authorName: authorName && authorName !== author ? authorName : '', text: content, title: p === 'reddit' ? title : '', community: p === 'reddit' ? text(raw.communityName || raw.parsedCommunityName || raw.subreddit).replace(/^r\//i, '') : '', url, publishedAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '', dateKnown: Number.isFinite(timestamp), parentId: text(row.parentId), threadId: text(row.threadId), ...values, engagement: score, eligible: { discovery: score.value !== null && score.value > program.thresholds.discovery[p], tagging: score.value !== null && score.value > program.thresholds.tagging[p] } });
   }
   candidates.sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0) || a.id.localeCompare(b.id));
   const authors = new Map(); const platformCounts = {}; const kept = [];
