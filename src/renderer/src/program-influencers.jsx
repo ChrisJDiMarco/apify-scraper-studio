@@ -16,7 +16,8 @@ export function ProgramInfluencers({ api, programId, runId }) {
   async function decide(candidateKey, decision) {
     setBusy(true); setMessage('');
     try {
-      await api.decideProgramInfluencer({ programId, candidateKey, decision, baseUpdatedAt: result.programUpdatedAt });
+      const outcome = await api.decideProgramInfluencer({ programId, candidateKey, decision, baseUpdatedAt: result.programUpdatedAt });
+      if (decision === 'estimate') { setPending({ candidateKey, ...outcome }); return; }
       setPending(null);
       setVersion(value => value + 1);
     } catch (error) { setMessage(error?.message || 'Could not save this decision.'); }
@@ -62,8 +63,8 @@ export function ProgramInfluencers({ api, programId, runId }) {
                 {canDecide && candidate.decision !== 'following' && <div className="influencer-actions">
                   {candidate.decision !== 'shortlist' && <button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => decide(candidate.key, 'shortlist')}>Shortlist</button>}
                   <button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => decide(candidate.key, 'dismiss')}>Dismiss</button>
-                  {candidate.canFollow && pending !== candidate.key && <button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => setPending(candidate.key)}>Review follow</button>}
-                  {pending === candidate.key && <div className="influencer-follow-review"><p>Follow this profile in future runs. It adds one collection target under the program’s current budget cap.</p>
+                  {candidate.canFollow && pending?.candidateKey !== candidate.key && <button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => decide(candidate.key, 'estimate')}>Review follow</button>}
+                  {pending?.candidateKey === candidate.key && <div className="influencer-follow-review"><p>Follow this profile in future runs. It adds one collection target. Estimated increase ${pending.increaseUsd.toFixed(2)} per run, with the existing ${pending.capUsd.toFixed(2)} collection cap.</p>
                     <button type="button" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => decide(candidate.key, 'follow')}>Approve follow</button>
                     <button type="button" className="simple-quiet" disabled={busy} onClick={() => setPending(null)}>Cancel</button>
                   </div>}

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { MarkdownContent, MarkdownLink, safeMarkdownUrl } from './markdown-content.jsx';
+import { claimStarts } from './report-editor/claim-text.js';
 import './report-claims.css';
 
 export function reportClaims(output) {
@@ -37,8 +38,8 @@ export function CitedMarkdown({ claims, onClaim, children }) {
     if (Array.isArray(nodes)) return nodes.map(withClaims);
     if (typeof nodes !== 'string') return nodes;
     const matches = [...remaining.values()].flatMap(claim => {
-      const index = nodes.indexOf(claim.text);
-      return index >= 0 ? [{ claim, index }] : [];
+      const matches = claimStarts(nodes, claim.text);
+      return matches.length === 1 ? [{ claim, index: matches[0] }] : [];
     }).sort((a, b) => a.index - b.index || b.claim.text.length - a.claim.text.length);
     if (!matches.length) return nodes;
     const segments = [];

@@ -50,8 +50,10 @@ function summarizeInfluencers(evidenceBatches, { since = '', until = '' } = {}) 
         };
         candidates.set(key, candidate);
       }
-      candidate.seen.add(`${type}:${identity}`);
-      if (publishedAt && !isReply && !['repost', 'share'].includes(type)) candidate.days.add(publishedAt.slice(0, 10));
+      const item = `${type}:${identity}`;
+      if (candidate.seen.has(item)) continue;
+      candidate.seen.add(item);
+      if (publishedAt && !isReply && !row.isRepost && !['repost', 'share'].includes(type) && !/^\s*(?:RT @|repost:)/i.test(row.text || '')) candidate.days.add(publishedAt.slice(0, 10));
       if (publishedAt && (!candidate.firstSeenAt || publishedAt < candidate.firstSeenAt)) candidate.firstSeenAt = publishedAt;
       if (publishedAt > candidate.lastSeenAt) candidate.lastSeenAt = publishedAt;
     }

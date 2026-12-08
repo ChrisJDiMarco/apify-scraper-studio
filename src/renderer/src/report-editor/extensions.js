@@ -96,7 +96,7 @@ export const ClaimHighlights = Extension.create({
       const marks = [];
       const ranges = [];
       for (const claim of getClaims()) {
-        const span = findQuote(doc, claim.text);
+        const span = findQuote(doc, claim.text, { whole: true });
         if (!span || ranges.some(range => span.from < range.to && span.to > range.from)) continue;
         ranges.push(span);
         marks.push(Decoration.inline(span.from, span.to, { class: 'rd-claim-mark', 'data-claim-id': claim.id }));

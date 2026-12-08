@@ -1,4 +1,4 @@
-import { AssetPreviewCard } from './asset-preview-card.jsx';
+import { AssetPreviewCard, AssetThumbnail } from './asset-preview-card.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CircleStop, Clapperboard, ClipboardCopy, CloudUpload, Download, ExternalLink, FileText, Folder, FolderOpen, Image as ImageIcon, LayoutTemplate, LoaderCircle, Megaphone, PenLine, Radar, RefreshCw, Search, Sparkles, TriangleAlert, Wand2, X, Zap } from 'lucide-react';
 import { MarkdownContent } from './markdown-content.jsx';
@@ -12,10 +12,9 @@ import { useConfirm } from './confirm-dialog.jsx';
 import { useHelpImages } from './help-images.js';
 import { KitCreator, kitSourcesFrom } from './kit-creator.jsx';
 import { formatDay, useCan, useViewer, writeProps } from './viewer.js';
-import { thumbnailOf } from './thumb-cache.js';
 import { readJsonChoice, saveJsonChoice } from './choices.js';
 import { formatDate, number, withViewTransition } from './ui.jsx';
-import { VideoPlayer, VideoTile } from './video-preview.jsx';
+import { VideoPlayer } from './video-preview.jsx';
 import { SOURCE_LABEL, TYPE_LABEL, buildLibraryTree, channelName, channelOf, cleanTitle, dayLabel, filterLibrary, folderSummary, libraryChannels, pathTo, periodLabel, rangeWindow, runSummary, scanFolders, trendFolders } from '../../shared/library-tree.js';
 import './library.css';
 
@@ -64,7 +63,7 @@ function jobLine(job, asset, live = true) {
 // runs every set files under Other sources. `workspace` (optional) gives the editor's brand check its Claims to avoid.
 // The person's own channels (prefs.focusChannels, from My channels) open first in a set and are pre-ticked in Make
 // channel assets.
-export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, researchRuns = [], contentRuns, themes = [], programs = [], editionId = '', adoptionsByTheme = {}, kitRuns, assets, studioImages, sources, request, onRequestDone, cache, onCache, action, busy, imagesReady, googleReady, askAdmin = 'an admin', onDraft, onAsk, onSettings, onOpenReport, onOpenTrends, onViewChange, workspace = null, promptChanges = [], embedded = null, onOpenTrendPage }) {
+export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, researchRuns = [], contentRuns, themes = [], programs = [], editionId = '', adoptionsByTheme = {}, kitRuns, assets, studioImages, sources, request, onRequestDone, cache, action, busy, imagesReady, googleReady, askAdmin = 'an admin', onDraft, onAsk, onSettings, onOpenReport, onOpenTrends, onViewChange, workspace = null, promptChanges = [], embedded = null, onOpenTrendPage }) {
   // `onOpenTrendPage(assetId, runId)`: a trend's folder is the Channel assets tab of that trend's page. When the page
   // can open it (it returns true), Assets hands the trend over and stays on its own list.
   // `embedded` ({ reportAssetId }): a trend's channel assets inside its page (trend-page.jsx): this opens on that trend's
@@ -144,22 +143,7 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
   ].sort(newest);
   const hasVideo = items.some((item) => item.kind === 'video');
   const shown = items.filter((item) => filter === 'all' || (filter === 'video' ? item.kind === 'video' : filter === item.source));
-  // Thumbnails load a few at a time, newest first, and are kept for the session; folders reuse them.
-  useEffect(() => {
-    let cancelled = false;
-    const queue = items.filter((item) => item.kind === 'image' && !cache[item.key]);
-    async function worker() {
-      while (!cancelled && queue.length) {
-        const item = queue.shift();
-        try {
-          const url = item.source === 'help' ? (await api.readHelpImage({ id: item.id }))?.dataUrl : (await api.readStudioAsset({ assetId: item.id }))?.imageDataUrl;
-          if (!cancelled && typeof url === 'string' && url.startsWith('data:image/')) { const small = await thumbnailOf(url); if (!cancelled) onCache(item.key, small); }
-        } catch { /* the card keeps its placeholder and still opens the file */ }
-      }
-    }
-    Promise.all([worker(), worker(), worker()]);
-    return () => { cancelled = true; };
-  }, [items.map((item) => item.key).join('|')]);
+
   async function download(item) {
     setSaved('');
     if (item.source === 'help') { const result = await action(() => api.saveHelpImage({ id: item.id })); if (result && !result.cancelled) setSaved(item.key); }
@@ -211,7 +195,7 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
     {open && <PictureLightbox api={api} picture={open} cache={cache} busy={busy} web={web} saved={saved === open.key} viewer={viewer} onClose={() => setOpen(null)} onDownload={() => download(open)} onVariation={open.kind === 'image' && imagesReady && can('askHelp') && onAsk ? () => { setOpen(null); onAsk(`Make a variation of the picture “${open.title}”.`, open.prompt ? `EARLIER PICTURE PROMPT (data): ${open.prompt}` : ''); } : undefined} />}
   </>;
   const gallery = (rows) => <div className="simple-asset-grid">{rows.map((item) => <button type="button" className="simple-asset" key={item.key} onClick={() => setOpen(item)} aria-label={`Open ${item.title}`}>
-    <span className="simple-asset-frame">{item.kind === 'video' ? (item.asset ? <VideoTile asset={item.asset} api={api} title={item.title} /> : <span className="simple-asset-placeholder"><Clapperboard size={26} aria-hidden="true" /></span>) : cache[item.key] ? <img src={cache[item.key]} alt="" loading="lazy" /> : <span className="simple-asset-placeholder shimmer" />}</span>
+    <span className="simple-asset-frame"><AssetThumbnail api={api} assetId={item.id} source={item.source} kind={item.kind} saved={cache[item.key]} /></span>
     <span className="simple-asset-copy"><strong>{item.title}</strong><small>{[item.label, formatDate(item.createdAt)].filter(Boolean).join(' · ')}</small></span>
   </button>)}</div>;
   // A folder card: research runs, trends and sources look alike, with a kicker that says which one it is.
@@ -225,7 +209,7 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
     // A trend's folder (or a run's) can be dragged into Ask AI to ask about it (ask-slash.js).
     const dragRef = node.type === 'trend' ? { kind: 'asset-folder', ref: node.title, id } : node.type === 'research-run' ? { kind: 'run', ref: node.title, id } : null;
     return <button type="button" className={`simple-folder${node.live ? ' is-live' : ''}`} key={id} {...(spot ? { 'data-spot': 'assets.folder', 'data-spot-item': node.title } : {})} {...(dragRef ? studioRefDragProps(dragRef) : {})} onClick={() => go({ node: id })} aria-label={`Open the ${node.title} folder`}>
-      <span className="simple-folder-cover" aria-hidden="true">{node.cover.length ? node.cover.map((assetId) => cache[`studio:${assetId}`] ? <img key={assetId} src={cache[`studio:${assetId}`]} alt="" /> : <span key={assetId} className="shimmer" />) : <span className="simple-folder-glyph">{node.type === 'research-run' ? (quick ? <Zap size={30} /> : <Radar size={30} />) : <Folder size={34} />}</span>}</span>
+      <span className="simple-folder-cover" aria-hidden="true">{node.cover.length ? node.cover.map((assetId) => <AssetThumbnail api={api} key={assetId} assetId={assetId} saved={cache[`studio:${assetId}`]} />) : <span className="simple-folder-glyph">{node.type === 'research-run' ? (quick ? <Zap size={30} /> : <Radar size={30} />) : <Folder size={34} />}</span>}</span>
       <span className="simple-folder-copy">
         <span className="simple-folder-kind">{kind}</span>
         <strong>{node.title}</strong>
@@ -562,7 +546,7 @@ function KitFile({ job, run, live, assets, cache, api, onNotice, onOpenFile, onO
       <span className="simple-kit-file-icon"><Clapperboard size={17} aria-hidden="true" /></span>
       <span className="simple-kit-file-copy"><strong>{job.label}</strong><small>{clip ? `Short video · ${clip.durationSeconds || ''} s` : jobLine(job, null, live)}</small></span>
       <JobState job={job} />
-      <span className="simple-kit-thumbs">{clip ? <button type="button" aria-label={`Play ${clip.title}`} onClick={() => onOpenPicture(clip, run)}><VideoTile asset={clip} api={api} title={clip.title} /></button> : <span className={`simple-kit-thumb-empty${job.status === 'running' ? ' shimmer' : ''}`} />}</span>
+      <span className="simple-kit-thumbs">{clip ? <button type="button" aria-label={`Play ${clip.title}`} onClick={() => onOpenPicture(clip, run)}><AssetThumbnail api={api} assetId={clip.id} kind="video" /></button> : <span className={`simple-kit-thumb-empty${job.status === 'running' ? ' shimmer' : ''}`} />}</span>
     </li>;
   }
   if (job.kind === 'image') {
@@ -571,7 +555,7 @@ function KitFile({ job, run, live, assets, cache, api, onNotice, onOpenFile, onO
       <span className="simple-kit-file-icon"><ImageIcon size={17} aria-hidden="true" /></span>
       <span className="simple-kit-file-copy"><strong>{job.label}</strong><small>{pictures.length ? plural(pictures.length, 'picture') : jobLine(job, null, live)}</small></span>
       <JobState job={job} />
-      <span className="simple-kit-thumbs">{[0, 1, 2].map((index) => { const asset = pictures.find((row) => (row.variantIndex ?? 0) === index); const url = asset && cache[`studio:${asset.id}`]; return asset ? <button type="button" key={index} aria-label={`Open ${asset.title}`} onClick={() => onOpenPicture(asset, run)}>{url ? <img src={url} alt="" /> : <span className="shimmer" />}</button> : <span key={index} className={`simple-kit-thumb-empty${job.status === 'running' ? ' shimmer' : ''}`} />; })}</span>
+      <span className="simple-kit-thumbs">{[0, 1, 2].map((index) => { const asset = pictures.find((row) => (row.variantIndex ?? 0) === index); const url = asset && cache[`studio:${asset.id}`]; return asset ? <button type="button" key={index} aria-label={`Open ${asset.title}`} onClick={() => onOpenPicture(asset, run)}><AssetThumbnail api={api} assetId={asset.id} saved={url} /></button> : <span key={index} className={`simple-kit-thumb-empty${job.status === 'running' ? ' shimmer' : ''}`} />; })}</span>
     </li>;
   }
   const asset = assets[0];
