@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, ExternalLink, Search } from 'lucide-react';
+import { SOURCE_TYPES } from './program-editor.jsx';
 import { coverageWindowLabel, researchRunFacts, scheduledDate } from './program-summary.js';
 import { friendlyMessage, number } from './ui.jsx';
 
@@ -30,13 +31,15 @@ function SourceCoverage({ receipt, timeZone }) {
       <summary>Source jobs ({number(coverage.length)})</summary>
       <ul>{coverage.map((source, index) => {
         const window = coverageWindowLabel(source.window, timeZone);
+        const name = SOURCE_TYPES.find((type) => type.sourceId === source.sourceId)?.name || platforms[source.platform] || 'Source';
+        const uncoveredBefore = scheduledDate(source.uncoveredBefore, timeZone);
         return <li key={source.jobId || source.key || index}>
-          <span><strong>{platforms[source.platform] || source.sourceId || 'Source'}</strong>{source.targetCount ? ` · ${number(source.targetCount)} ${source.targetCount === 1 ? 'target' : 'targets'}` : ''}</span>
+          <span><strong>{name}</strong>{source.targetCount ? ` · ${number(source.targetCount)} ${source.targetCount === 1 ? 'target' : 'targets'}` : ''}</span>
           <span>{jobLabels[source.status] || jobLabels.unknown}</span>
           {window && <small>{window}</small>}
           {source.backfilledHours > 0 && <small>Extended to recover missed coverage.</small>}
-          {source.uncoveredBefore && <small>Earlier coverage remains incomplete.</small>}
-          {source.uncertainStart && <small>The start of the earlier gap is uncertain.</small>}
+          {source.uncoveredBefore && <small>{uncoveredBefore ? `Coverage before ${uncoveredBefore} remains incomplete.` : 'Earlier coverage remains incomplete.'}</small>}
+          {source.uncertainStart && <small>Provider start could not be confirmed.</small>}
         </li>;
       })}</ul>
     </details>}

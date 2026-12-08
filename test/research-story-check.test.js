@@ -48,6 +48,20 @@ describe('read-only story check for a research run', () => {
     expect(readDataset).toHaveBeenCalledExactlyOnceWith(datasets[0].id);
   });
 
+  it('matches destination links saved in source metadata and returns the post permalink', async () => {
+    const article = 'https://example.com/search-update';
+    const xPost = { id: 'x-row', platform: 'x', url: 'https://x.com/search/status/123', text: 'Update: https://t.co/example' };
+    const linkedIn = { id: 'li-row', platform: 'linkedin', url: 'https://www.linkedin.com/feed/update/urn:li:activity:123/' };
+    const rawItems = [
+      { entities: { urls: [{ url: 'https://t.co/example', expanded_url: article + '?utm_source=x' }] } },
+      { url_overridden_by_dest: article },
+      { article: { url: article } },
+    ];
+    const result = await check({ query: article, readDataset: async () => ({ items: [xPost, story, linkedIn], rawItems }) });
+    expect(result.matches.map(({ url }) => url)).toEqual([xPost.url, story.url, linkedIn.url]);
+    expect(result.matches[0]).not.toHaveProperty('raw');
+  });
+
   it('reports untracked sources and incomplete receipts without claiming a platform did not publish the post', async () => {
     expect(await check({ query: 'https://www.reddit.com/r/AskMarketing/comments/wxyz/announcement' })).toMatchObject({ status: 'source-not-tracked' });
     expect(await check({ query: 'not in evidence', run: { window: rolling, status: 'partial' } })).toMatchObject({ status: 'not-found', summary: expect.stringContaining('coverage was incomplete') });
