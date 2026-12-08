@@ -60,12 +60,13 @@ function date(v, field) {
   if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value)) fail(field, `Use a valid YYYY-MM-DD date for ${field}.`);
   return value;
 }
-// An hour-level window start (quick scans): a full ISO timestamp, stored in UTC to the second.
-function datetime(v, field) {
+// Time bounds are UTC. Quick scan start times use second precision.
+function datetime(v, field, precise = false) {
   const value = string(v, field, 40);
   if (!value) return '';
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) fail(field, `Use a valid ISO date and time for ${field}.`);
-  return new Date(Math.floor(Date.parse(value) / 1000) * 1000).toISOString();
+  const instant = Date.parse(value);
+  return new Date(precise ? instant : Math.floor(instant / 1000) * 1000).toISOString();
 }
 function platform(v) { const p = text(v).toLowerCase(); return p === 'twitter' ? 'x' : p.startsWith('linkedin') ? 'linkedin' : p; }
 function boundedOptions(v = {}, field) {
@@ -154,10 +155,15 @@ function validateResearchProgram(input = {}) {
   if (sourceGroups.reduce((sum, group) => sum + group.targets.length, 0) > 2000) fail('targets', 'Use no more than 2,000 targets in a research program.');
   const window = object(input.window || {}, 'window');
   // An hour-level start (window.startAt) is optional; when set, startDate is its UTC day so day-based readers still work.
-  const startAt = datetime(window.startAt, 'window.startAt'); const savedStartDate = date(window.startDate, 'window.startDate');
+  const endAt = datetime(window.endAt, 'window.endAt', true);
+  const startAt = datetime(window.startAt, 'window.startAt', Boolean(endAt)); const savedStartDate = date(window.startDate, 'window.startDate');
   if (startAt && savedStartDate && savedStartDate !== startAt.slice(0, 10)) fail('window.startDate', 'The start date must be the day of the start time.');
-  const startDate = startAt ? startAt.slice(0, 10) : savedStartDate; const endDate = date(window.endDate, 'window.endDate');
+  const startDate = startAt ? startAt.slice(0, 10) : savedStartDate;
+  const savedEndDate = date(window.endDate, 'window.endDate');
+  const endDate = endAt ? new Date(Date.parse(endAt) - 1).toISOString().slice(0, 10) : savedEndDate;
+  if (savedEndDate && endAt && savedEndDate !== endDate) fail('window.endDate', 'The end date must be the last UTC day included in the window.');
   if (startDate && endDate && startDate > endDate) fail('window.endDate', 'The end date must be on or after the start date.');
+  if (startAt && endAt && startAt >= endAt) fail('window.endAt', 'The end time must be after the start time.');
   // Absent on programs saved before hour-level windows, so their validated shape (and collection plans) stay identical.
   const lookbackHours = input.lookbackHours == null ? undefined : number(input.lookbackHours, 'lookbackHours', 1, 720, undefined, true);
   const schedule = validateResearchSchedule(input.schedule);
@@ -177,7 +183,7 @@ function validateResearchProgram(input = {}) {
   const notes = programNotes(input.notes);
   const brand = programBrand(input.brand);
   return {
-    id: string(input.id, 'id', 160) || `program-${digest(name + JSON.stringify(sourceGroups))}`, name, query, sourceGroups, window: { startDate, endDate, ...(startAt ? { startAt } : {}) }, schedule,
+    id: string(input.id, 'id', 160) || `program-${digest(name + JSON.stringify(sourceGroups))}`, name, query, sourceGroups, window: { startDate, endDate, ...(startAt ? { startAt } : {}), ...(endAt ? { endAt } : {}) }, schedule,
     targetPerPlatform: number(input.targetPerPlatform, 'targetPerPlatform', 1, MAX_EVIDENCE_ITEMS, 3000, true),
     maxEvidenceItems: number(input.maxEvidenceItems, 'maxEvidenceItems', 1, MAX_EVIDENCE_ITEMS, MAX_EVIDENCE_ITEMS, true),
     perAuthorCap: number(input.perAuthorCap, 'perAuthorCap', 1, 1000, 10, true),
@@ -245,8 +251,7 @@ function programNotes(input) {
 // exact start, with startDate its UTC day. Programs without those fields resolve exactly as before (no startAt key).
 function resolveResearchWindow(program, at = new Date()) {
   const now = new Date(at); if (!Number.isFinite(now.getTime())) fail('at', 'A valid run time is required.');
-  if (program.window?.startAt) return { startDate: program.window.startAt.slice(0, 10), endDate: program.window.endDate || '', startAt: program.window.startAt, resolvedFrom: 'program' };
-  if (program.window?.startDate) return { startDate: program.window.startDate, endDate: program.window.endDate || '', resolvedFrom: 'program' };
+  if (program.window?.startAt || program.window?.startDate || program.window?.endAt) return { ...program.window, startDate: program.window.startAt?.slice(0, 10) || program.window.startDate || '', endDate: program.window.endDate || '', resolvedFrom: 'program' };
   if (program.lookbackHours) {
     const startAt = new Date(Math.floor((now.getTime() - program.lookbackHours * 3600000) / 1000) * 1000).toISOString();
     return { startDate: startAt.slice(0, 10), endDate: '', startAt, resolvedFrom: 'lookback', lookbackHours: program.lookbackHours };
@@ -325,7 +330,7 @@ function prepareResearchEvidence({ runId, program, items = [], rawItems } = {}) 
   const seen = new Set(); const fingerprints = new Set(); const candidates = [];
   // An hour-level window keeps posts from its exact start; a day window from midnight UTC of its start date.
   const start = program.window.startAt ? Date.parse(program.window.startAt) : program.window.startDate ? Date.parse(`${program.window.startDate}T00:00:00Z`) : -Infinity;
-  const end = program.window.endDate ? Date.parse(`${program.window.endDate}T00:00:00Z`) + 86400000 : Infinity;
+  const end = program.window.endAt ? Date.parse(program.window.endAt) : program.window.endDate ? Date.parse(`${program.window.endDate}T00:00:00Z`) + 86400000 : Infinity;
   for (let index = 0; index < items.length; index++) {
     const original = object(items[index], `items.${index}`); const row = rawItems ? { ...original, raw: rawItems[index] } : original;
     const p = platform(row.platform); if (!PLATFORMS.includes(p)) { dropped.unsupportedPlatform++; continue; }
@@ -335,6 +340,10 @@ function prepareResearchEvidence({ runId, program, items = [], rawItems } = {}) 
     const content = p === 'reddit' && title && !body.startsWith(title) ? `${title}${body ? `\n${body}` : ''}` : body;
     if (!content) { dropped.emptyText++; continue; }
     if (content.length > 60000) fail('items.text', 'An evidence item exceeds 60,000 characters; split it before analysis.');
+    const publishedAt = text(row.publishedAt || raw.createdAt || raw.postedAt?.date || raw.Date || raw['Date Created']);
+    const timestamp = publishedAt ? Date.parse(publishedAt) : NaN;
+    if (!Number.isFinite(timestamp) && !program.includeUndated && (start !== -Infinity || end !== Infinity)) { dropped.undated++; continue; }
+    if (Number.isFinite(timestamp) && (timestamp < start || timestamp >= end)) { dropped.outsideWindow++; continue; }
     const url = safeUrl(row.url || raw.post_url || raw.linkedinUrl || raw.url);
     const identity = evidenceIdentity(row, p, url, content);
     const author = authorHandle(row, p);
@@ -343,10 +352,6 @@ function prepareResearchEvidence({ runId, program, items = [], rawItems } = {}) 
     const fp = `${p}:${content.slice(0, 100).toLowerCase().replace(/\s+/g, '')}|${author.toLowerCase()}`;
     if (seen.has(identity) || (url && seen.has(`url:${url}`) && !['comment', 'reply'].includes(text(row.type).toLowerCase())) || fingerprints.has(fp)) { dropped.duplicate++; continue; }
     seen.add(identity); if (url && !['comment', 'reply'].includes(text(row.type).toLowerCase())) seen.add(`url:${url}`); fingerprints.add(fp);
-    const publishedAt = text(row.publishedAt || raw.createdAt || raw.postedAt?.date || raw.Date || raw['Date Created']);
-    const timestamp = publishedAt ? Date.parse(publishedAt) : NaN;
-    if (!Number.isFinite(timestamp) && !program.includeUndated && (start !== -Infinity || end !== Infinity)) { dropped.undated++; continue; }
-    if (Number.isFinite(timestamp) && (timestamp < start || timestamp >= end)) { dropped.outsideWindow++; continue; }
     const values = researchMetrics(row); const score = engagementScore(p, values.metrics);
     const authorName = p === 'linkedin' ? text(raw.author?.name) : p === 'x' ? text(raw.author?.name) : '';
     candidates.push({ id: `evidence-${digest(`${runId}:${identity}`)}`, runId, sourceItemId: text(row.id), sourceRunId: text(row.runId), sourceGroupId: text(row.sourceGroupId), platform: p, type: text(row.type) || 'post', externalId: text(row.externalId), author, authorName: authorName && authorName !== author ? authorName : '', text: content, title: p === 'reddit' ? title : '', community: p === 'reddit' ? text(raw.communityName || raw.parsedCommunityName || raw.subreddit).replace(/^r\//i, '') : '', url, publishedAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '', dateKnown: Number.isFinite(timestamp), parentId: text(row.parentId), threadId: text(row.threadId), ...values, engagement: score, eligible: { discovery: score.value !== null && score.value > program.thresholds.discovery[p], tagging: score.value !== null && score.value > program.thresholds.tagging[p] } });
@@ -634,8 +639,11 @@ function applyAssignments(existing = [], incoming = []) {
 function periodValue(period) {
   object(period, 'period'); const startDate = date(period.startDate, 'period.startDate'); const endDate = date(period.endDate, 'period.endDate');
   if (!startDate || !endDate || startDate > endDate) fail('period', 'Comparable periods need complete valid start and end dates.');
-  const startMs = Date.parse(`${startDate}T00:00:00Z`); const endMs = Date.parse(`${endDate}T00:00:00Z`) + 86400000;
-  return { startDate, endDate, startMs, endMs, days: (endMs - startMs) / 86400000 };
+  const endAt = datetime(period.endAt, 'period.endAt', true);
+  const startAt = datetime(period.startAt, 'period.startAt', Boolean(endAt));
+  const startMs = Date.parse(startAt || `${startDate}T00:00:00Z`); const endMs = endAt ? Date.parse(endAt) : Date.parse(`${endDate}T00:00:00Z`) + 86400000;
+  if (endMs <= startMs) fail('period', 'The end of a period must follow its start.');
+  return { startDate, endDate, ...(startAt ? { startAt } : {}), ...(endAt ? { endAt } : {}), startMs, endMs, days: (endMs - startMs) / 86400000 };
 }
 function calculateThemeHistory({ theme, runId, period, items = [], assignments = [], previousSnapshots = [], cohortKey = '', complete = true } = {}) {
   const currentPeriod = periodValue(period); runId = string(runId, 'runId', 160, true); const themeId = string(theme?.id, 'theme.id', 160, true);
@@ -645,7 +653,8 @@ function calculateThemeHistory({ theme, runId, period, items = [], assignments =
   const occurrences = new Set(history.filter((s) => s.matchedCount > 0).map((s) => s.runId)); if (matched.size) occurrences.add(runId);
   const classifiedIds = new Set(assignments.filter((a) => a.runId === runId && itemIds.has(a.itemId)).map((a) => a.itemId));
   const coverage = complete === true && currentItems.every((i) => (i.eligible?.tagging === false || classifiedIds.has(i.id)) && i.dateKnown !== false && i.publishedAt && Date.parse(i.publishedAt) >= currentPeriod.startMs && Date.parse(i.publishedAt) < currentPeriod.endMs);
-  const snapshot = { runId, themeId, cohortKey: string(cohortKey, 'cohortKey', 500), period: { startDate: currentPeriod.startDate, endDate: currentPeriod.endDate }, complete: coverage, cohortCount: itemIds.size, matchedCount: matched.size, share: itemIds.size ? matched.size / itemIds.size : null };
+  const { startDate, endDate, startAt, endAt } = currentPeriod;
+  const snapshot = { runId, themeId, cohortKey: string(cohortKey, 'cohortKey', 500), period: { startDate, endDate, ...(startAt ? { startAt } : {}), ...(endAt ? { endAt } : {}) }, complete: coverage, cohortCount: itemIds.size, matchedCount: matched.size, share: itemIds.size ? matched.size / itemIds.size : null };
   const comparable = history.filter((s) => {
     if (!snapshot.cohortKey || s.cohortKey !== snapshot.cohortKey || s.complete !== true || !Number.isInteger(s.cohortCount) || s.cohortCount <= 0 || !Number.isInteger(s.matchedCount) || s.matchedCount < 0 || s.matchedCount > s.cohortCount || !coverage || !itemIds.size) return false;
     try { const p = periodValue(s.period); return p.days === currentPeriod.days && p.endMs === currentPeriod.startMs; } catch { return false; }

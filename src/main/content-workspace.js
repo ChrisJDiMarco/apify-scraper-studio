@@ -1670,7 +1670,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const w = workspace(run.workspaceId, false); run.reportRunIds ||= [];
     const reportSettings = stageAi(run, 'reports'); const toolkitTask = runTask(run, 'reports.editorial-toolkit');
     const unmetered = reportSettings.task?.metered === false && toolkitTask?.metered === false;
-    const period = run.window?.startDate ? { startDate: run.window.startDate, endDate: run.window.endDate || run.createdAt.slice(0, 10) } : program.window?.startDate && program.window?.endDate ? program.window : { startDate: run.createdAt.slice(0, 10), endDate: run.createdAt.slice(0, 10) };
+    const period = run.window?.startDate ? { ...run.window, endDate: run.window.endDate || run.createdAt.slice(0, 10) } : program.window?.startDate && program.window?.endDate ? program.window : { startDate: run.createdAt.slice(0, 10), endDate: run.createdAt.slice(0, 10) };
     const cohortKey = createHash('sha256').update(JSON.stringify({ sources: program.sourceGroups, thresholds: program.thresholds, cap: program.perAuthorCap, target: program.targetPerPlatform, max: program.maxEvidenceItems, confidence: program.confidenceThreshold, includeUndated: program.includeUndated })).digest('hex');
     const reportPlans = run.themes.map(theme => {
       const link = findReportLink(run, theme.id); const child = reportChild(run, link);
@@ -2003,10 +2003,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const reportUsd = scan && quickScan?.report === true ? Math.max(0, Number(quickScan.reportUsd) || 0) : 0;
     const snapshot = copy(program);
     const recurring = program.schedule && program.schedule.frequency !== 'manual';
-    // A saved window wins; schedules search their rolling window; otherwise the n8n default:
-    // the last `lookbackDays` (7) up to now. An hour-level window keeps its exact start (startAt).
-    const window = recurring ? { ...researchScheduleWindow(program.schedule, scheduledFor || stamp()), resolvedFrom: 'schedule' } : research.resolveResearchWindow(research.validateResearchProgram(program), clock());
-    snapshot.window = { startDate: window.startDate, endDate: window.endDate || '', ...(window.startAt ? { startAt: window.startAt } : {}) };
+    const startedAt = stamp();
+    const previousScheduledRun = scheduledFor && program.schedule?.windowMode === 'rolling' && state.researchRuns.find((run) =>
+      run.id === program.schedule.lastRunId && run.programId === program.id && run.workspaceId === program.workspaceId && ['succeeded', 'awaiting-review'].includes(run.status));
+    const window = recurring ? { ...researchScheduleWindow(program.schedule, scheduledFor || startedAt, startedAt, previousScheduledRun?.window), resolvedFrom: 'schedule' } : research.resolveResearchWindow(research.validateResearchProgram(program), startedAt);
+    const { startDate, endDate, startAt, endAt } = window;
+    snapshot.window = { startDate, endDate, ...(startAt ? { startAt } : {}), ...(endAt ? { endAt } : {}) };
     const validated = research.validateResearchProgram(snapshot);
     // What each stage runs on, resolved now and kept with the run (run.ai.routing): a retry never changes provider or price.
     const taskIds = scan ? ['quickScans.discovery', 'quickScans.synthesis', 'quickScans.report'] : ['research.discovery', 'research.synthesis', 'research.matching', 'research.tagging', 'reports.trends-report', 'reports.editorial-toolkit'];
@@ -2026,7 +2028,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       try { require('../shared/research-collection').buildCollectionPlan(validated, { now: clock() }); }
       catch (error) { throw Object.assign(new Error(`${safeError(error)} Nothing was started.`), { field: error.field, status: 400 }); }
     }
-    const run = { id: id('research'), workspaceId: program.workspaceId, type: 'research', collectionSource: datasetIds.length ? 'saved-datasets' : 'apify', title: scan && quickScan?.topic ? `Quick scan · ${quickScan.topic}` : program.name, programId: program.id, createdBy: { id: by.id, name: by.name }, status: 'queued', stage: 'collecting', createdAt: stamp(), maxBudgetUsd: program.budgets.aiUsd, reservedUsd: 0, costUsd: 0, receipts: [], themes: [], window, ai: { ...copy(validated.ai), ...(Object.values(routed).some((task) => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed }, estimate, warnings, ...(scheduledFor ? { scheduledFor } : {}), ...(origin ? { origin } : {}), ...(quickScan ? { quickScan: copy(quickScan) } : {}), ...(ask && !scan ? { ask: copy(ask) } : {}) };
+    const run = { id: id('research'), workspaceId: program.workspaceId, type: 'research', collectionSource: datasetIds.length ? 'saved-datasets' : 'apify', title: scan && quickScan?.topic ? `Quick scan · ${quickScan.topic}` : program.name, programId: program.id, createdBy: { id: by.id, name: by.name }, status: 'queued', stage: 'collecting', createdAt: startedAt, maxBudgetUsd: program.budgets.aiUsd, reservedUsd: 0, costUsd: 0, receipts: [], themes: [], window, ai: { ...copy(validated.ai), ...(Object.values(routed).some((task) => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed }, estimate, warnings, ...(scheduledFor ? { scheduledFor } : {}), ...(origin ? { origin } : {}), ...(quickScan ? { quickScan: copy(quickScan) } : {}), ...(ask && !scan ? { ask: copy(ask) } : {}) };
     // The prompts this run writes with, copied now so an edit made while it runs never changes it (a retry may opt in). A
     // quick scan stops after synthesis (and its trends report), so it keeps only those.
     const promptCopy = promptSnapshot(workspace(program.workspaceId, false), scan ? ['research.discovery', 'research.synthesis', ...(quickScan?.report === true ? ['reports.quick-scan'] : []), 'system.repair'] : RESEARCH_PROMPTS); run.prompts = promptRecord(promptCopy);
