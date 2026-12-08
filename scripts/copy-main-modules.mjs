@@ -47,10 +47,13 @@ const copies = [
   ['src/shared/setup-bundle.js', 'out/shared/setup-bundle.js'],
   ['src/shared/anthropic-runner.js', 'out/shared/anthropic-runner.js'],
   ['src/shared/xlsx-writer.js', 'out/shared/xlsx-writer.js'],
+  ['src/main/publication-results.js', 'out/main/publication-results.js'],
   ['src/main/content-workspace.js', 'out/main/content-workspace.js'],
   ['src/main/official-search-updates.js', 'out/main/official-search-updates.js'],
   ['src/main/creator-pages.js', 'out/main/creator-pages.js'],
   ['src/main/program-influencers.js', 'out/main/program-influencers.js'],
+  ['src/shared/trend-opportunity.js', 'out/shared/trend-opportunity.js'],
+  ['src/shared/voice-coverage.js', 'out/shared/voice-coverage.js'],
   ['src/shared/share-of-voice.js', 'out/shared/share-of-voice.js'],
   // One workspace or several (package.json studioWorkspace, STUDIO_WORKSPACE_MODE).
   ['src/main/workspace-policy.js', 'out/main/workspace-policy.js'],

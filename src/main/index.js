@@ -1970,7 +1970,28 @@ const contentWorkspace = createContentWorkspace({
   suggestVoiceTracking,
   voiceProfiles: () => loadData().brandProfiles,
   studioOrigin: mondayOrigin,
-  readOfficialSearchUpdates: require('./official-search-updates').readOfficialSearchUpdates,
+  canMeasureLinkedIn: () => process.env.GT_LINKEDIN_PILOT === '1' && Boolean(getKey('APIFY_API_TOKEN')),
+  measureLinkedInPublication: async (postId, { runId, onRun }) => {
+    const token = getKey('APIFY_API_TOKEN');
+    if (!token) throw new Error('Connect Apify in Settings first.');
+    const client = new ApifyClient({ token, maxRetries: 0 });
+    try {
+      if (!runId) {
+        const started = await client.actor('boncross/linkedin-post-details-scraper').start({
+          postUrls: [postId], includeComments: false, maxItems: 1, maxConcurrency: 1,
+        }, { maxTotalChargeUsd: 0.01, timeout: 60, memory: 256 });
+        runId = started.id;
+        onRun(runId);
+      }
+      const run = await client.run(runId).waitForFinish({ waitSecs: 75 });
+      if (run?.status !== 'SUCCEEDED' || !run.defaultDatasetId) {
+        const terminal = ['FAILED', 'TIMED-OUT', 'ABORTED', 'SUCCEEDED'].includes(run?.status);
+        throw Object.assign(new Error(terminal ? 'Apify could not collect details for this public post.' : 'The LinkedIn collection is still running. Try again shortly.'), { providerTerminal: terminal });
+      }
+      const { items } = await client.dataset(run.defaultDatasetId).listItems({ limit: 1, fields: ['url', 'reactions', 'comments', 'scrapedAt', 'authorUrl'] });
+      return items[0];
+    } catch (error) { throw Object.assign(new Error(safeServiceError(error)), { providerTerminal: error.providerTerminal || !runId && [400, 401, 403, 404, 422].includes(error.statusCode) }); }
+  },
   collect: studioHost.collect,
   generateImage: request => mediaRouter.generateImage(request),
   generateVideo: request => mediaRouter.generateVideo(request),
@@ -1990,6 +2011,7 @@ const contentWorkspace = createContentWorkspace({
   // Prompt Library: saves are credited with the caller's role, and only admins change or lock a locked prompt (read at
   // each prompt method's entry, like actor). Test runs show in the job tray as cancellable 'prompt-test' jobs.
   getCallerRole: () => access.currentViewer()?.role || '',
+  getCallerChannel: () => { const viewer = access.currentViewer(); return viewer?.base === 'channel' ? viewer.channelId || '' : ''; },
   // Research programs the caller was invited to (null: every program), so trend history, the Trend tracker and Ask AI's
   // trend and post lookups are built from those programs' runs only.
   getCallerPrograms: () => { const viewer = access.currentViewer(); return viewer?.base === 'admin' ? null : programScope.scopeOf(viewer); },
@@ -2223,7 +2245,7 @@ handle('studio:creatorPage', async (_, input = {}) => {
   return creatorPages.edit(input, context);
 });
 
-const studioMethods = ['saveChannelReference', 'readChannelReference', 'removeChannelReference', 'readChannelSettings', 'saveChannelKnowledge', 'saveCustomChannel', 'saveChannelAssetType', 'saveChannelFormatExamples', 'removeCustomChannel', 'saveChannelInstructions', 'revertChannelInstructions', 'contentCatalog', 'selectContentWorkspace', 'saveContentWorkspace', 'saveResearchProgram', 'startResearchRun', 'approveResearchThemes', 'decideResearchTheme', 'setTrendArchived', 'continueResearchRun', 'createContentRun', 'cancelStudioRun', 'retryStudioRun', 'readStudioRun', 'readProgramInfluencers', 'exportStudioRun', 'readStudioAsset', 'openStudioAsset', 'importStudioSource', 'publishStudioRun', 'saveWorkspaceTaxonomy', 'saveReferenceDoc', 'readReferenceDoc', 'deleteReferenceDoc', 'importProductRegistry', 'estimateResearchProgram', 'setThemeStatus', 'planAssetKit', 'createAssetKit', 'readBrandImage', 'setBrandImageRole', 'removeBrandImage', 'editStudioAsset', 'restoreStudioAsset', 'estimateQuickScan', 'startQuickScan', 'readTrendHistory', 'readTrendPosts', 'readShareOfVoice', 'readShareOfVoiceOverview', 'configureShareOfVoice', 'saveShareOfVoice', 'importShareOfVoice', 'listPrompts', 'readPrompt', 'previewPrompt', 'diffPromptVersions', 'estimatePromptTest', 'savePromptVersion', 'revertPrompt', 'testPrompt', 'setPromptLock', 'setAssetStatus'];
+const studioMethods = ['saveChannelReference', 'readChannelReference', 'removeChannelReference', 'readChannelSettings', 'saveChannelKnowledge', 'saveCustomChannel', 'saveChannelAssetType', 'saveChannelFormatExamples', 'removeCustomChannel', 'saveChannelInstructions', 'revertChannelInstructions', 'contentCatalog', 'selectContentWorkspace', 'saveContentWorkspace', 'saveResearchProgram', 'startResearchRun', 'approveResearchThemes', 'decideResearchTheme', 'setTrendArchived', 'continueResearchRun', 'createContentRun', 'cancelStudioRun', 'retryStudioRun', 'readStudioRun', 'readProgramInfluencers', 'decideProgramInfluencer', 'exportStudioRun', 'readStudioAsset', 'openStudioAsset', 'importStudioSource', 'publishStudioRun', 'saveWorkspaceTaxonomy', 'saveReferenceDoc', 'readReferenceDoc', 'deleteReferenceDoc', 'importProductRegistry', 'estimateResearchProgram', 'setThemeStatus', 'planAssetKit', 'createAssetKit', 'readBrandImage', 'setBrandImageRole', 'removeBrandImage', 'editStudioAsset', 'restoreStudioAsset', 'estimateQuickScan', 'startQuickScan', 'readTrendHistory', 'readTrendPosts', 'readShareOfVoice', 'readShareOfVoiceOverview', 'configureShareOfVoice', 'saveShareOfVoice', 'importShareOfVoice', 'listPrompts', 'readPrompt', 'previewPrompt', 'diffPromptVersions', 'estimatePromptTest', 'savePromptVersion', 'revertPrompt', 'testPrompt', 'setPromptLock', 'setAssetStatus', 'readPublicationResults', 'refreshLinkedInPublication', 'readTrendOpportunities', 'savePublicationObservation', 'savePublicationReminder'];
 // Work that spends checks first that every connection and model it will use is ready (ai-connections.js preflight): the
 // tasks it resolves now (a run's own snapshot for continue and retry), each checked on its own connection.
 const programFor = (payload) => contentWorkspace.publicState().programs.find((program) => program.id === payload?.programId) || null;

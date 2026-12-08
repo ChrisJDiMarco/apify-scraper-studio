@@ -108,7 +108,7 @@ export function weekDistance(week, now = new Date()) {
   return weeks === 0 ? 'This week' : weeks === 1 ? 'Next week' : weeks === -1 ? 'Last week' : weeks > 0 ? `In ${weeks} weeks` : `${-weeks} weeks ago`;
 }
 
-export function CalendarView({ state = {}, viewer: viewerIn, api = {}, mode = 'team', onOpenTarget }) {
+export function CalendarView({ state = {}, viewer: viewerIn, api = {}, mode = 'team', embedded = false, onOpenTarget }) {
   const contextViewer = useViewer(); const viewer = viewerIn || contextViewer;
   const narrow = useNarrow();
   const [offset, setOffset] = useState(0);
@@ -162,7 +162,7 @@ export function CalendarView({ state = {}, viewer: viewerIn, api = {}, mode = 't
   </li>;
   const title = channelMode ? 'My plan' : 'Calendar';
   return <div className="studio-screen studio-page cal-page" data-mode={mode}>
-    <div className="studio-page-head"><div><h1>{title}</h1><p>{channelMode ? `When ${view?.channel?.name || 'your channel'} runs the trends it’s using.` : 'When each channel plans to run the trends it’s using.'}{!grid && ' Dates come from “Planned for” after “Yes, I’m using this trend”.'}</p></div>
+    <div className="studio-page-head"><div>{embedded ? <h2>Publishing plan</h2> : <h1>{title}</h1>}<p>{channelMode ? `When ${view?.channel?.name || 'your channel'} runs the trends it’s using.` : 'When each channel plans to run the trends it’s using.'}{!grid && ' Dates come from “Planned for” after “Yes, I’m using this trend”.'}</p></div>
       <div className="studio-head-actions"><button type="button" className="studio-quiet" onClick={() => copyWeek(first)}><ClipboardCopy size={15} aria-hidden="true" />Copy week as a table</button><button type="button" className="studio-quiet" onClick={downloadIcs}><Download size={15} aria-hidden="true" />Download .ics</button></div></div>
     <div className="cal-toolbar">
       <div className="cal-nav" role="group" aria-label="Weeks">

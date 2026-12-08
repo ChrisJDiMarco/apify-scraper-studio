@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { OpportunityScore, TrendOpportunities, useTrendOpportunities } from './trend-opportunities.jsx';
 import { createPortal } from 'react-dom';
 import { Archive, ArchiveRestore, ArrowRight, Check, CircleCheck, LayoutList, LoaderCircle, Radar, RotateCcw, SquareKanban, TrendingUp, TriangleAlert, Undo2, X } from 'lucide-react';
 import { HelpAssistant } from './help-assistant.jsx';
@@ -405,7 +406,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
           : <ProgramsPage state={state} api={api} busy={busy} needsSetup={needsSetup} onStartResearch={startAndRemember} onOpenTarget={openTarget} onNotice={onNotice} onEditProgram={shellNav.editProgram} onAddProgram={shellNav.newProgram} />)
         : trendPage ? trendPage
         : reportId && tab === reportTab ? reader(tab === 'trends' ? 'Trends' : 'Assets')
-        : tab === 'trends' ? <SimpleTrends onOpenTracker={can('readWorkbook') && onOpenSheets ? () => onOpenSheets('trend-tracker') : undefined} board={programBoard} waiting={waiting.filter(inProgram)} approved={approved.filter(inProgram)} programs={programs} program={shownProgram ? programs.find((row) => row.id === shownProgram) : program} programFilter={shownProgram} onProgramFilter={setTrendProgram} trendOf={trendOf} researchRuns={list(studio.researchRuns).filter(mine)} channels={channels} focusChannels={list(viewer.prefs?.focusChannels)} busy={busy} needsSetup={needsSetup} askAdmin={askAdmin} onDecide={decideUndoable} onDecideWithNote={typeof api.decideResearchTheme === 'function' ? decideWithNote : undefined} onAsk={onAsk || undefined} onWriteReports={writeReports} onArchive={typeof api.setTrendArchived === 'function' ? archiveTrend : undefined} onStartResearch={startAndRemember} onOpenReport={openReport} onOpenTrend={openTrend} onOpenClassic={onOpenClassic} onSettings={openSettings} stopped={stopped.filter(inProgram)} onRetry={retryRun} postsApi={postsApi} monday={state.monday} mondayApi={api} />
+        : tab === 'trends' ? <SimpleTrends onOpenTracker={can('readWorkbook') && onOpenSheets ? () => onOpenSheets('trend-tracker') : undefined} board={programBoard} waiting={waiting.filter(inProgram)} approved={approved.filter(inProgram)} programs={programs} program={shownProgram ? programs.find((row) => row.id === shownProgram) : program} programFilter={shownProgram} onProgramFilter={setTrendProgram} trendOf={trendOf} researchRuns={list(studio.researchRuns).filter(mine)} channels={channels} focusChannels={list(viewer.prefs?.focusChannels)} busy={busy} needsSetup={needsSetup} askAdmin={askAdmin} onDecide={decideUndoable} onDecideWithNote={typeof api.decideResearchTheme === 'function' ? decideWithNote : undefined} onAsk={onAsk || undefined} onWriteReports={writeReports} onArchive={typeof api.setTrendArchived === 'function' ? archiveTrend : undefined} onStartResearch={startAndRemember} onOpenReport={openReport} onOpenTrend={openTrend} onOpenClassic={onOpenClassic} onSettings={openSettings} stopped={stopped.filter(inProgram)} onRetry={retryRun} postsApi={postsApi} monday={state.monday} mondayApi={api} workspaceKey={studio.activeWorkspaceId} />
         : tab === 'assets' ? assetsView()
         : tab === 'settings' ? setup(<div className="simple-page simple-settings"><div className="simple-page-head"><div><h1>Settings</h1><p>{settingsAllowed ? 'Connections, AI and integrations for the whole studio.' : 'Brand knowledge for the whole studio.'}</p></div></div>{page('settings')}</div>)
         : SHELL_PAGES.has(tab) ? setup(page(tab))
@@ -432,7 +433,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
 // waits for the save); `onAsk(text)` adds "What people are saying" to a card that needs an OK, and `postsApi` (an api with
 // readTrendPosts) shows two real posts in place. `stopped` are research runs that failed before finding trends, each
 // with Try again (`onRetry(runId)`, behind its cost confirmation) and See why.
-function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, program, programFilter = '', onProgramFilter, trendOf = () => null, researchRuns = [], channels = [], focusChannels = [], busy, needsSetup, askAdmin, onDecide, onDecideWithNote, onAsk, onWriteReports, onArchive, onStartResearch, onOpenReport, onOpenTrend, onOpenClassic, onSettings, stopped = [], onRetry, postsApi = null, monday = null, mondayApi = null }) {
+function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, program, programFilter = '', onProgramFilter, trendOf = () => null, researchRuns = [], channels = [], focusChannels = [], busy, needsSetup, askAdmin, onDecide, onDecideWithNote, onAsk, onWriteReports, onArchive, onStartResearch, onOpenReport, onOpenTrend, onOpenClassic, onSettings, stopped = [], onRetry, postsApi = null, monday = null, mondayApi = null, workspaceKey = '' }) {
   const can = useCan();
   const viewer = useViewer();
   // The filter bar narrows both layouts, and is remembered for this person on this device (trend-filters.js).
@@ -464,7 +465,12 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const canSetUp = can('saveResearchProgram');
   // List or Board, remembered for this person on this device (the older shared key still counts until they choose).
   const [layout, setLayout] = useState(() => { const saved = readChoice(viewer, 'trends.layout', ''); if (saved) return saved === 'board' ? 'board' : 'list'; try { return localStorage.getItem('simple.trends.layout') === 'board' ? 'board' : 'list'; } catch { return 'list'; } });
-  const chooseLayout = (next) => { setLayout(next); saveChoice(viewer, 'trends.layout', next); };
+  const chooseLayout = (next) => { setLayout(next); if (next !== 'opportunities') saveChoice(viewer, 'trends.layout', next); };
+  const supportsOpportunities = typeof mondayApi?.readTrendOpportunities === 'function' && can('readTrendOpportunities');
+  const opportunityProgram = programFilter ? programs.find(row => row.id === programFilter) : programs.length === 1 ? programs[0] : null;
+  const opportunityKey = [opportunityProgram?.shareOfVoiceRevision, opportunityProgram?.shareOfVoiceDataAt, researchRuns.map(run => run.id + ':' + run.updatedAt).join(',')].join('|');
+  const opportunitiesRead = useTrendOpportunities({ api: supportsOpportunities && layout !== 'board' ? mondayApi : null, program: opportunityProgram, workspaceKey, cardsKey: opportunityKey });
+  const opportunityEntries = new Map((opportunitiesRead.result?.entries || []).map(row => [row.runId + ':' + row.themeId, row]));
   const skipped = (view.columns.passed || []).filter((card) => card.canDecide);
   // The List's Archive and Bring back go through the same rules (and the same questions) as a drag on the Board.
   const move = useTrendMove({ viewer, can, handlers: { onDecide, onWriteReports, onArchive }, onRefuse: setMoveNote });
@@ -493,7 +499,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const yes = (card, size) => <TrendYesButton card={card} channels={channels} className="simple-yes" size={size} spot="trends.yes" disabled={busy} onDecide={onDecide} onDecideWithNote={onDecideWithNote} />;
   return <div className={`simple-page${layout === 'board' ? ' simple-page-wide' : ''}`}>
     <div className="simple-page-head"><div><h1>Trends</h1><p>Research finds them. {canDecide ? 'You decide which ones become reports.' : 'Editors decide which ones become reports.'}</p></div>
-      <div className="simple-head-actions"><div className="simple-segment simple-layout-switch" role="tablist" aria-label="Show trends as">{[['list', 'List', LayoutList], ['board', 'Board', SquareKanban]].map(([id, label, Icon]) => <button type="button" role="tab" key={id} data-spot={`trends.layout-${id}`} aria-selected={layout === id} onClick={() => chooseLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div>
+      <div className="simple-head-actions"><div className="simple-segment simple-layout-switch" role="tablist" aria-label="Show trends as">{[['list', 'List', LayoutList], ['board', 'Board', SquareKanban], ...(supportsOpportunities ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button type="button" role="tab" key={id} data-spot={`trends.layout-${id}`} aria-selected={layout === id} onClick={() => chooseLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div>
         {programs.length > 1 && <select className="simple-program-pick" data-spot="trends.program" aria-label="Research program" title={canResearch && !programFilter && program ? `Find new trends runs “${program.name}”` : undefined} value={programFilter} onChange={(event) => onProgramFilter(event.target.value)}><option value="">All programs</option>{programs.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select>}
         {onOpenTracker && <button type="button" className="simple-quiet" onClick={onOpenTracker}><TrendingUp size={15} aria-hidden="true" />Trend tracker</button>}
         <MondayStatusLine monday={monday} api={mondayApi} compact canSetup={Boolean(onSettings)} disabled={busy} />
@@ -534,12 +540,14 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
     {layout === 'list' && !empty && !narrowed && !allWaiting.length && !allApproved.length && !stopped.length && !stoppedReports.size && !(board.columns.production || []).length && !board.scouting.some((scout) => ACTIVE.has(scout.status)) && <div className="simple-caught-up"><CircleCheck size={20} aria-hidden="true" /><span><strong>You’re all caught up</strong><small>Every trend has been decided. Find new ones whenever you like.</small></span></div>}
     {empty && <div className="simple-empty big"><TrendingUp size={30} aria-hidden="true" /><h2>No trends yet</h2><p>A research run reads the posts your program follows and brings every trend it finds here for a simple yes or skip. Nothing is written or spent on reports until you say yes.</p>{emptyAction}</div>}
 
+    {layout === 'opportunities' && supportsOpportunities && <TrendOpportunities program={opportunityProgram} {...opportunitiesRead} cards={view.cards} onOpen={onOpenTrend} />}
     {layout === 'list' && shownWaiting.length > 0 && <section className="simple-section" aria-labelledby="simple-waiting" data-spot="trends.waiting">
       <h2 id="simple-waiting">Needs your OK <span className="simple-pill">{shownWaiting.length}</span></h2>
       <div className="simple-trend-grid">{cut('waiting', shownWaiting, 12).map((card) => <article className="simple-trend" key={card.key} data-spot="trends.card" data-spot-item={card.name} style={{ viewTransitionName: `simple-${card.key.replace(/[^a-zA-Z0-9_-]/g, '-')}` }}>
         {meta(card)}
         <h3>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</h3>
         {card.description && <p>{card.description}</p>}
+        <OpportunityScore entry={opportunityEntries.get(card.key)} />
         {why(card)}
         {canDecide && <div className="simple-trend-actions">{yes(card, 16)}<button type="button" data-spot="trends.skip" data-spot-item={card.name} className="simple-skip" aria-label={`Skip ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'passed')}>Skip</button></div>}
       </article>)}</div>

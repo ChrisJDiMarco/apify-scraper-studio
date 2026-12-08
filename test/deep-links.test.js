@@ -87,11 +87,16 @@ describe('share links', () => {
 });
 
 describe('page addresses', () => {
+  it('redirects older Calendar links to Upcoming', () => {
+    expect(hashForRoute(parseRoute('#/calendar'))).toBe('#/results/upcoming');
+  });
   it('gives every page an address and reads it back', () => {
     const pages = [
       ['#/home', { kind: 'page', page: 'home' }], ['#/programs', { kind: 'page', page: 'programs' }], ['#/trends', { kind: 'page', page: 'trends' }],
       ['#/trends?program=p-1', { kind: 'page', page: 'trends', program: 'p-1' }], ['#/assets', { kind: 'page', page: 'assets' }],
-      ['#/calendar', { kind: 'page', page: 'calendar' }], ['#/inbox', { kind: 'page', page: 'inbox' }], ['#/ask', { kind: 'page', page: 'ask' }],
+      ['#/results', { kind: 'page', page: 'calendar' }],
+      ['#/results/upcoming', { kind: 'page', page: 'calendar', section: 'upcoming' }],
+      ['#/results/publication-1?platform=linkedin&start=2026-12-01&end=2026-12-08', { kind: 'page', page: 'calendar', id: 'publication-1', voice: { platform: 'linkedin', start: '2026-12-01', end: '2026-12-08' } }], ['#/inbox', { kind: 'page', page: 'inbox' }], ['#/ask', { kind: 'page', page: 'ask' }],
       ['#/programs/p-1', { kind: 'page', page: 'program', id: 'p-1', section: '' }], ['#/programs/p-1/edit/sources', { kind: 'page', page: 'program', id: 'p-1', section: 'sources' }],
       ['#/programs/p-1/runs/research-09', { kind: 'page', page: 'program', id: 'p-1', section: '', run: 'research-09' }],
       ['#/studio/prompts', { kind: 'page', page: 'prompts' }], ['#/studio/knowledge', { kind: 'page', page: 'knowledge' }],

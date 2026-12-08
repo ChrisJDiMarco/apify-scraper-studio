@@ -17,9 +17,9 @@ export function useShareOfVoiceOverview({ api, programs, scopeKey, active, remem
   const [read, setRead] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const accessKey = JSON.stringify([scopeKey, programs.map((row) => row.id).sort()]);
-  const snapshot = JSON.stringify(programs.map(({ id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt }) => [id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt]));
+  const snapshot = JSON.stringify(programs.map(({ id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt, publicationDataAt }) => [id, name, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt, publicationDataAt]));
   const cacheKey = rememberOnReload
-    ? JSON.stringify([accessKey, programs.map(({ id, shareOfVoiceEnabled, shareOfVoiceRevision }) => [id, shareOfVoiceEnabled, shareOfVoiceRevision]).sort()])
+    ? JSON.stringify([accessKey, programs.map(({ id, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt, publicationDataAt }) => [id, shareOfVoiceEnabled, shareOfVoiceRevision, shareOfVoiceDataAt, publicationDataAt]).sort()])
     : '';
   const reportDay = new Date().toISOString().slice(0, 10);
   const restored = useMemo(() => active && cacheKey ? restoreShareOfVoice(cacheKey, reportDay) : null, [active, cacheKey, reportDay]);
@@ -104,14 +104,14 @@ export function ShareOfVoiceHome({ overview, onOpen, onSetup }) {
   </section>;
 }
 
-export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, onBack, editable, brand, settingsProgramId, reportScopeKey }) {
+export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, onBack, editable, brand, settingsProgramId, reportScopeKey, request }) {
   const { data } = overview;
   const canEdit = editable && typeof api.saveShareOfVoice === 'function' && !viewer?.preview;
-  const [selection, setSelection] = useState(() => ({ id: canEdit && settingsProgramId ? settingsProgramId : undefined, settings: Boolean(canEdit && settingsProgramId) }));
+  const [selection, setSelection] = useState(() => ({ id: request?.program || (canEdit && settingsProgramId ? settingsProgramId : undefined), settings: Boolean(canEdit && settingsProgramId) }));
   const selected = selection.id ?? (programs.length === 1 ? programs[0].id : '');
   const program = programs.find((row) => row.id === selected);
   const score = data?.rows.find((row) => row.id === program?.id)?.score;
-  const initialReport = data?.defaultReport?.programId === program?.id ? data?.defaultReport?.data : undefined;
+  const initialReport = !request?.start && !request?.platform && data?.defaultReport?.programId === program?.id ? data?.defaultReport?.data : undefined;
   const showProgram = (id, settings = false) => setSelection({ id, settings });
   return <div className="simple-page voice-roll-page">
     <header className="simple-page-head"><div><button type="button" className="simple-back" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> Home</button><h1>Share of Voice</h1>
@@ -120,11 +120,11 @@ export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, on
     </header>
     {!program && data?.score != null && <section className="voice-roll-card wb-card" aria-label="All programs summary"><SummaryNumbers data={data} /></section>}
     {(!program || !data || overview.error) && <OverviewStatus {...overview} onSetup={canEdit ? (id) => showProgram(id, true) : undefined} showCoverage={Boolean(data?.total)} />}
-    {program && data && <ShareOfVoice key={program.id} api={api} program={program} viewer={viewer} editable={canEdit} brand={brand} programHeading programIndex={score == null ? null : Math.round(score)} startInSettings={selection.settings} initialReport={initialReport} reportScopeKey={reportScopeKey} initialRange={{ start: data.start, end: data.end }} />}
+    {program && data && <ShareOfVoice key={program.id} api={api} program={program} viewer={viewer} editable={canEdit} brand={brand} programHeading programIndex={score == null ? null : Math.round(score)} startInSettings={selection.settings} initialReport={initialReport} reportScopeKey={reportScopeKey} initialRange={{ start: request?.start || data.start, end: request?.end || data.end }} initialPlatform={request?.platform} />}
     {!program && data?.rows.length > 0 && <section className="voice-roll-card wb-card" aria-labelledby="voice-compare-title">
       <h2 id="voice-compare-title">Research program comparison</h2>
       <div className="voice-roll-table-wrap" role="region" aria-label="Research program comparison table" tabIndex={0}><table className="voice-roll-table">
-        <thead><tr><th scope="col">Program</th><th scope="col">Index</th><th scope="col">Competitive share</th><th scope="col">Share of conversation</th><th scope="col">Strongest competitor</th></tr></thead>
+        <thead><tr><th scope="col">Program</th><th scope="col">Head-to-head index</th><th scope="col">Competitive share</th><th scope="col">Share of conversation</th><th scope="col">Strongest competitor</th></tr></thead>
         <tbody>{data.rows.map((entry) => <tr key={entry.id}>
           <th scope="row"><button type="button" className="studio-link voice-roll-drill" onClick={() => showProgram(entry.id)} aria-label={`View details for ${entry.name}`}>{entry.name} <ArrowRight size={14} aria-hidden="true" /></button>{entry.partial && <small>Partial coverage</small>}</th>
           <td>{entry.status === 'measured' ? `${Math.round(entry.score)} / 100` : statusLabel[entry.status]}</td>

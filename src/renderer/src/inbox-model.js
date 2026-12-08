@@ -43,6 +43,33 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
   const me = String(viewer?.id || '');
   const askAdmin = adminWord(state);
 
+  const reminders = state.resultNotices;
+  if (reminders && allows(viewer, 'readPublicationResults')) {
+    for (const row of list(reminders.reminders)) push({
+      id: row.id, kind: 'publication-reminder', at: row.dueAt,
+      title: `Measure ${quote(row.title)}`, detail: row.checkpoint === 'day-1' ? 'Day 1 results are due.' : 'Day 7 results are due.',
+      target: { kind: 'publication', id: row.publicationId },
+    });
+    const fulfilled = new Set(list(reminders.fulfilledPlans));
+    const addPlan = (themeId, channelId, title, row) => {
+      if (row?.status !== 'using' || !/^\d{4}-\d{2}-\d{2}$/.test(row.plannedFor || '') || row.link || fulfilled.has(`${themeId}:${channelId}`)) return;
+      const parts = row.plannedFor.split('-').map(Number);
+      const due = new Date(parts[0], parts[1] - 1, parts[2]);
+      if (due.getTime() > now) return;
+      push({ id: `publication-plan:${themeId}:${channelId}:${row.plannedFor}`, kind: 'publication-reminder', at: due.toISOString(),
+        title: `Add the publication link for ${quote(title)}`, detail: 'A planned publication is due.', target: { kind: 'trend', id: themeId, page: 'trends' } });
+    };
+    if (studio.channelView) {
+      for (const row of list(studio.channelView.trends)) addPlan(row.themeId, studio.channelView.channel?.id, row.name, row.adoption);
+    } else {
+      const names = new Map(list(studio.researchRuns).flatMap(run => [...list(run.themes), ...list(run.discoveredThemes)]).map(row => [row.id, row.name]));
+      for (const row of list(studio.themes)) names.set(row.id, row.name);
+      for (const [themeId, channels] of Object.entries(studio.adoptionsByTheme || {})) {
+        for (const [channelId, row] of Object.entries(channels || {})) addPlan(themeId, channelId, names.get(themeId), row);
+      }
+    }
+  }
+
   // A channel owner's inbox comes from their channel's view: new trends (routed to them, or to everyone) and their sets.
   if (studio.channelView) {
     const view = studio.channelView; const channel = view.channel?.name || 'your channel';
@@ -212,4 +239,4 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
 }
 
 // Words for the kind of row, for screen readers and the filter.
-export const INBOX_KIND_LABEL = Object.freeze({ 'official-update': 'Official updates', 'breaking-news': 'Breaking news', 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });
+export const INBOX_KIND_LABEL = Object.freeze({ 'publication-reminder': 'Publishing', 'official-update': 'Official updates', 'breaking-news': 'Breaking news', 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });
