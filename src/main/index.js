@@ -1970,6 +1970,8 @@ const contentWorkspace = createContentWorkspace({
   suggestVoiceTracking,
   voiceProfiles: () => loadData().brandProfiles,
   studioOrigin: mondayOrigin,
+  readOfficialSearchUpdates: require('./official-search-updates').readOfficialSearchUpdates,
+  getPublicationPlans: workspaceId => teamStore?.adoptionsFor(workspaceId) || [],
   canMeasureLinkedIn: () => process.env.GT_LINKEDIN_PILOT === '1' && Boolean(getKey('APIFY_API_TOKEN')),
   measureLinkedInPublication: async (postId, { runId, onRun }) => {
     const token = getKey('APIFY_API_TOKEN');

@@ -118,10 +118,15 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
   const upcoming = request.section === 'upcoming';
   const publicationId = request.id || '';
   const reload = () => setRevision(value => value + 1);
-  const today = new Date();
-  const localDay = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
-  const fulfilled = new Set(state.resultNotices?.fulfilledPlans || []);
-  const plans = upcoming ? planRows.filter(row => row.plannedFor && !row.link && !fulfilled.has(row.key) && row.plannedFor <= localDay) : [];
+  const [planUpdates, setPlanUpdates] = useState([]);
+  const plans = (state.resultNotices?.plans || []).filter(row => !planUpdates.includes(row.id));
+  async function remindPlan(planId, action) {
+    setProblem('');
+    try {
+      await api.savePublicationReminder({ planId, action });
+      setPlanUpdates(previous => [...previous, planId]);
+    } catch (error) { setProblem(friendlyMessage(error.message)); }
+  }
   useEffect(() => {
     if (upcoming || typeof api.readPublicationResults !== 'function') return undefined;
     let alive = true;
@@ -157,7 +162,8 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
       <div className="trend-page-title"><div><h1>Results</h1><p className="trend-page-detail">Follow the work from what you planned to what it achieved.</p></div></div>
       <nav aria-label="Results views" className="results-tabs"><button className="simple-quiet" type="button" aria-current={!upcoming ? 'page' : undefined} onClick={() => onNavigate({})}><ChartNoAxesCombined size={16} aria-hidden="true" />Published</button><button className="simple-quiet" type="button" aria-current={upcoming ? 'page' : undefined} onClick={() => onNavigate({ section: 'upcoming' })}><CalendarDays size={16} aria-hidden="true" />Upcoming</button></nav>
     </header>
-    {upcoming ? <>{plans.length > 0 && <div className="results-card"><h2>Publication links due</h2><ul>{plans.map(row => <li key={row.key}><button type="button" className="simple-link" onClick={() => onOpenTarget({ kind: 'trend', id: row.themeId, page: 'trends' })}>{row.trend}</button> · {row.channel} · {date(row.plannedFor)}</li>)}</ul></div>}<CalendarView state={state} viewer={viewer} api={api} mode={channel ? 'channel' : 'team'} embedded onOpenTarget={onOpenTarget} /></>
+    {upcoming ? <>{plans.length > 0 && <div className="results-card"><h2>Publication links due</h2><ul>{plans.map(row => <li key={row.id}><button type="button" className="simple-link" onClick={() => onOpenTarget({ kind: 'trend', id: row.themeId, page: 'trends' })}>{row.title}</button> · {date(row.dueAt.slice(0, 10))}
+      {typeof api.savePublicationReminder === 'function' && canCall(viewer, 'savePublicationReminder') && <span className="results-actions"><button type="button" className="simple-link" {...writeProps(viewer)} onClick={() => remindPlan(row.id, 'snooze')}>Snooze</button><button type="button" className="simple-link" {...writeProps(viewer)} onClick={() => remindPlan(row.id, 'dismiss')}>Dismiss</button></span>}</li>)}</ul>{problem && <p role="alert">{problem}</p>}</div>}<CalendarView state={state} viewer={viewer} api={api} mode={channel ? 'channel' : 'team'} embedded onOpenTarget={onOpenTarget} /></>
       : <>
         {!publicationId && programs.length > 1 && <label className="results-filter">Research program <select value={programId} onChange={event => setProgramId(event.target.value)}><option value="">All programs</option>{programs.map(program => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>}
         {!publicationId && <div className="results-actions results-filters">

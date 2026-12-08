@@ -95,7 +95,7 @@ const LEGACY_SEMRUSH_BRAND_FIELDS = Object.freeze({
 // onRunEvent (optional) hears when a run started from an Ask AI conversation reaches a point worth posting there (a quick
 // scan's trends report, trends waiting for an OK, reports written, a stop): { type, key, identityId, conversationId, run,
 // report?, error?, attempt? } → { messageId } | null (src/main/ask-followups.js). It never fails a run.
-function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, getCallerChannel = () => '', trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates, measureLinkedInPublication, canMeasureLinkedIn = () => false } = {}) {
+function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, getCallerChannel = () => '', trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates, measureLinkedInPublication, canMeasureLinkedIn = () => false, getPublicationPlans = () => [] } = {}) {
   if (!root || typeof runAI !== 'function') throw new Error('Studio storage and AI host are required.');
   // One workspace or several (src/main/workspace-policy.js). Single mode keeps one workspace of the package's edition,
   // shown as policy.name (Main); the others are hidden (archived), never deleted. See migrateWorkspacePolicy below.
@@ -356,6 +356,26 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const { key: _key, ...result } = row;
       return [{ ...result, attachments, ...(savedIds.has(row.id) ? {} : { legacy: true }) }];
     });
+  }
+  function publicationPlansDue(rows, now) {
+    const workspaceId = currentWorkspaceId();
+    const ownChannel = getCallerChannel();
+    const scope = callerPrograms();
+    const index = scope ? programScope.indexStudio(state) : null;
+    const fulfilled = new Set(rows.flatMap(row => row.attachments.map(item => item.themeId + ':' + item.channelId)));
+    const today = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/New_York' }).format(new Date(now));
+    return getPublicationPlans(workspaceId).flatMap(plan => {
+      const key = plan.themeId + ':' + plan.channelId;
+      if (plan.status !== 'using' || !/^\d{4}-\d{2}-\d{2}$/.test(plan.plannedFor || '') || plan.plannedFor > today
+        || plan.link || fulfilled.has(key) || (ownChannel && ownChannel !== plan.channelId)
+        || (scope && !index.ofTheme(plan.themeId).some(programId => scope.has(programId)))) return [];
+      return [{ id: 'publication-plan:' + key + ':' + plan.plannedFor, key, themeId: plan.themeId, channelId: plan.channelId,
+        title: plan.trendName || 'Planned trend', dueAt: plan.plannedFor + 'T05:00:00.000Z' }];
+    });
+  }
+  function activeReminder(item, now) {
+    const entry = state.publicationReminderPrefs?.['member:' + who().id]?.[item.id];
+    return !entry?.dismissed && (!entry?.until || entry.until <= now);
   }
   const datasetOwner = (dataset) => state.datasetOwners[dataset.id] || dataset.workspaceId || datasetFallback();
   function keepCollectedPublicationMeasurements(program, datasetIds, items) {
@@ -3494,16 +3514,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (start && end && start > end) throw new Error('The end date must be on or after the start date.');
       const rows = visiblePublications(channelId, programId);
       const now = stamp();
-      const reminders = rows.flatMap(row => results.dueCheckpoints(row, now)).filter(row => {
-        const entry = state.publicationReminderPrefs?.['member:' + who().id]?.[row.id];
-        return !entry?.dismissed && (!entry?.until || entry.until <= now);
-      });
+      const reminders = rows.flatMap(row => results.dueCheckpoints(row, now)).filter(row => activeReminder(row, now));
       if (remindersOnly === true) {
         const byId = new Map(rows.map(row => [row.id, row]));
         return {
           reminders: reminders.map(item => ({ ...item, title: byId.get(item.publicationId)?.attachments[0]?.title || 'Published asset' }))
             .sort((a, b) => b.dueAt.localeCompare(a.dueAt)).slice(0, 60),
-          fulfilledPlans: [...new Set(rows.flatMap(row => row.attachments.filter(item => item.themeId && item.channelId).map(item => item.themeId + ':' + item.channelId)))],
+          plans: publicationPlansDue(rows, now).filter(row => activeReminder(row, now)).slice(0, 60),
         };
       }
       const dated = rows.filter(row => {
@@ -3594,10 +3611,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       state.publications[index] = next; save();
       return { revision: next.revision };
     },
-    savePublicationReminder({ publicationId, checkpoint, action } = {}) {
-      const publication = visiblePublications().find(row => row.id === publicationId);
+    savePublicationReminder({ publicationId, checkpoint, planId, action } = {}) {
+      const rows = visiblePublications();
+      const publication = rows.find(row => row.id === publicationId);
       const now = stamp();
-      const reminder = publication && results.dueCheckpoints(publication, now).find(row => row.checkpoint === checkpoint);
+      const reminder = planId ? publicationPlansDue(rows, now).find(row => row.id === planId) : publication && results.dueCheckpoints(publication, now).find(row => row.checkpoint === checkpoint);
       if (!reminder) throw refusal('outOfScope', {}, 404);
       if (!['snooze', 'dismiss'].includes(action)) throw new Error('Choose Snooze or Dismiss.');
       const member = 'member:' + who().id;
