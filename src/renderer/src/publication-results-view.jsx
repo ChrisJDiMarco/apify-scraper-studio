@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, ExternalLink, Link2, Plus } from 'lucide-react';
 import { CalendarView } from './calendar-view.jsx';
 import { channelOf, libraryChannels } from '../../shared/library-tree.js';
-import { localPublicationDate, statusOf } from './asset-editor.jsx';
+import { statusOf } from './asset-editor.jsx';
+import { publicationReportingDay } from '../../shared/publication-placement.mjs';
 import { PublicationRecordForm, ResultsSheet } from './publication-record-form.jsx';
 import { friendlyMessage, number } from './ui.jsx';
 import { can as canCall, isChannelBase, writeProps } from './viewer.js';
@@ -14,7 +15,7 @@ const METRICS = {
   clicks: 'Clicks', visits: 'Visits', conversions: 'Conversions',
 };
 const NETWORKS = { linkedin: 'LinkedIn', x: 'X', reddit: 'Reddit', web: 'Web' };
-const date = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: value.includes('T') ? undefined : 'UTC' }).format(new Date(value)) : 'Date needed';
+const date = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value)) : 'Date needed';
 const at = (value) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 const attachmentTitle = (row) => row.attachments[0]?.title || 'Published asset';
 
@@ -23,7 +24,7 @@ const WEB_METRICS = ['visits', 'clicks', 'conversions'];
 const hasWin = row => row.benchmark?.some(item => item.status === 'above-typical');
 const checkpointLabel = value => value === 'day-1' ? 'Day 1' : 'Day 7';
 const rowPlacement = (row, channels) => [
-  NETWORKS[row.platform], channels.get(row.attachments[0]?.channelId), row.distribution === 'paid' ? 'Sponsored' : '', date(row.publishedAt),
+  NETWORKS[row.platform], channels.get(row.attachments[0]?.channelId), row.distribution === 'paid' ? 'Sponsored' : '', row.publishedAt ? date(row.reportingDay || publicationReportingDay(row.publishedAt)) + ' UTC' : 'Date needed',
 ].filter(Boolean).join(' · ');
 
 function ObservationForm({ row, api, viewer, expanded, onExpanded, onSaved }) {
@@ -199,8 +200,8 @@ const LIST_QUERY = {};
 const choiceRank = { approved: 0, scheduled: 1, published: 2, 'in-review': 3, draft: 4 };
 const daysAgo = days => {
   const then = new Date();
-  then.setDate(then.getDate() - days);
-  return localPublicationDate(then.toISOString());
+  then.setUTCDate(then.getUTCDate() - days);
+  return publicationReportingDay(then);
 };
 
 export function PublicationResultsView({ api, state, viewer, request = {}, onNavigate, onOpenTarget }) {
@@ -361,6 +362,7 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
             </>}
             {filtered && <button type="button" className="simple-link" onClick={clear}>Clear filters</button>}
           </div>
+          {range && <p className="results-meta">Dates use UTC, matching the Share of Voice chart.</p>}
           {invalidRange ? <p className="results-error" role="alert">Choose an end date on or after the start date.</p> :
             list.loading ? <p className="results-meta" role="status">Finding publications…</p> :
             entries.length ? <ul className="results-rows">{entries.map(row => {
@@ -384,6 +386,7 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
         onEdit={canRecord && editableAsset ? () => openRecord({ preset: editableAsset.assetId, details: selected }) : undefined} />}
     </ResultsSheet>}
     {currentRecord && <PublicationRecordForm api={api} viewer={viewer} assets={assets} record={currentRecord}
+      linkedinRefreshAvailable={canCall(viewer, 'refreshLinkedInPublication') ? all.data?.linkedinRefreshAvailable : false}
       onClose={() => setRecord(null)} onBrowse={() => { setRecord(null); onOpenTarget({ kind: 'page', page: 'assets' }); }}
       onSaved={(id, message) => {
         if (currentRecord.planId) setHandledPlans(previous => [...previous, currentRecord.planId]);

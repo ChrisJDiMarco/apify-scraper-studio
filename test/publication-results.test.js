@@ -20,6 +20,11 @@ describe('publication records', () => {
     expect(() => results.publicationDate('2026-02-30T09:00Z')).toThrow();
   });
 
+  it('stores the recognized Semrush account even when the form’s older example was used', () => {
+    const saved = create([], { account: 'Semrush on LinkedIn', publishedAt: '2026-12-06T20:30:00-05:00' });
+    expect(saved).toMatchObject({ account: 'Semrush', publishedAt: '2026-12-07T01:30:00.000Z' });
+  });
+
   it('preserves known zero and earlier counts when an observation is enriched, and permits later date correction', () => {
     let post = create([], { publishedAt: '2026-12-01T16:00Z' });
     const metadata = post.metadataRevision;

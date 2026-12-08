@@ -5,6 +5,7 @@ import { useConfirm } from './confirm-dialog.jsx';
 import { can as canCall, canRun as canRunCall, isChannelBase, useViewer, writeProps } from './viewer.js';
 import { CHECK_KINDS, checkBrand, checkSummary } from './brand-check.js';
 import { MAX_EDIT_CHARS, ReportDocument } from './report-editor/ReportDocument.jsx';
+import { PublicationSetup, publicationFields } from './publication-setup.jsx';
 import './asset-editor.css';
 
 // Editing a report in place (Simple's reader, the Library and Assets' file viewer for people who may edit). The page is
@@ -124,31 +125,6 @@ export const statusLabel = (status) => ASSET_STATUSES.find(([id]) => id === stat
 // The status chip, a menu where the person may change it (setAssetStatus), a plain chip otherwise. Published asks for
 // the live link and, for a channel asset made from a trend, records the channel's "Using" answer with it when this
 // person may (channel owners for their channel, admins for any).
-export function localPublicationDate(value = '') {
-  if (typeof value !== 'string') return '';
-  if (!value.includes('T')) return value;
-  const instant = new Date(value);
-  return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
-export function localPublicationTime(value) {
-  if (!value?.includes('T')) return '';
-  const instant = new Date(value);
-  return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(11, 16);
-}
-
-export function publicationFields(fields, details = {}) {
-  const day = fields.get('publicationDay');
-  const time = fields.get('publicationTime');
-  const revision = details.metadataRevision || details.publicationRevision;
-  return {
-    ...(day ? { publishedAt: day === localPublicationDate(details.publishedAt) && time === localPublicationTime(details.publishedAt)
-      ? details.publishedAt : time ? new Date(day + 'T' + time).toISOString() : day } : {}),
-    ...(fields.get('account') ? { account: fields.get('account') } : {}),
-    ...(fields.get('distribution') === 'paid' ? { distribution: 'paid' } : details.distribution ? { distribution: 'organic' } : {}),
-    ...(revision ? { publicationRevision: revision } : {}),
-  };
-}
-
 export async function updateAssetStatus(api, viewer, request) {
   const result = await api.setAssetStatus(request);
   let notice = `Marked ${statusLabel(request.status)}.`;
@@ -229,10 +205,7 @@ export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNoti
     {asking && <form ref={menu} className={`studio-menu studio-status-form align-${align}`} aria-labelledby={`${id}-live`} onSubmit={(event) => { event.preventDefault();
       choose('published', link.trim(), publicationFields(new FormData(event.currentTarget), details)); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setAsking(false); button.current?.focus(); } }}>
       <label className="studio-field"><span id={`${id}-live`}>Where is it live? <em>(optional)</em></span><input ref={input} type="text" inputMode="url" placeholder="linkedin.com/posts/…" value={link} onChange={(event) => setLink(event.target.value)} /></label>
-      <label className="studio-field"><span>Publication date</span><input name="publicationDay" type="date" defaultValue={localPublicationDate(details.publishedAt)} /></label>
-      <label className="studio-field"><span>Local time <em>(optional)</em></span><input name="publicationTime" type="time" defaultValue={localPublicationTime(details.publishedAt)} /></label>
-      <label className="studio-field"><span>Publishing account <em>(optional)</em></span><input name="account" type="text" maxLength={160} defaultValue={details.account || ''} placeholder="e.g. Semrush on LinkedIn" /></label>
-      <label className="studio-check"><input name="distribution" type="checkbox" value="paid" defaultChecked={details.distribution === 'paid'} /><span>Sponsored post</span></label>
+      <PublicationSetup link={link} details={details} compact />
       <p className="studio-hint">A live link adds this asset to Results. Add the publication date for the Share of Voice timeline.</p>
       {asset.review?.publicationId && <a className="simple-link" href={`#/results/${asset.review.publicationId}`}>View results</a>}
       <span className="studio-status-form-actions"><button type="button" className="studio-quiet small" onClick={() => { setAsking(false); button.current?.focus(); }}>Cancel</button><button type="submit" className="studio-primary small">Mark published</button></span>
