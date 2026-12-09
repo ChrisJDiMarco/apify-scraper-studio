@@ -60,7 +60,7 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
   // A failed run that found no trends leaves the board once a newer run of the same program has found
   // themes (waiting for review, or finished); it stays in the program's run history. A quick scan isn't the program's
   // search, so it never replaces one.
-  const supersededFailure = (run) => list(researchRuns).some((other) => other !== run && other.origin !== 'quick-scan' && run.programId && other.programId === run.programId && ['awaiting-review', 'succeeded', 'partial'].includes(other.status) && String(other.createdAt || '') > String(run.createdAt || ''));
+  const supersededFailure = (run) => list(researchRuns).some((other) => other !== run && !['quick-scan', 'official-search'].includes(other.origin) && run.programId && other.programId === run.programId && ['awaiting-review', 'succeeded', 'partial'].includes(other.status) && String(other.createdAt || '') > String(run.createdAt || ''));
   for (const run of list(researchRuns)) {
     // Quick scans stop after finding trends, with no review: their themes are a pulse in chat and the Trend tracker,
     // never cards to decide (and a running scan isn't the program's search).

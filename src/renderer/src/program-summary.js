@@ -43,7 +43,7 @@ export function sourceCounts(program = {}) {
   return { total, byPlatform, keywordSearch };
 }
 
-const quick = (run) => run?.origin === 'quick-scan';
+const isCollectionRun = (run) => !['quick-scan', 'official-search'].includes(run?.origin);
 const newest = (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
 const RUN_LABEL = { queued: 'Queued', running: 'Running', 'awaiting-review': 'Trends ready for review', succeeded: 'Finished', partial: 'Finished in part', failed: 'Stopped', cancelled: 'Cancelled' };
 
@@ -63,7 +63,7 @@ export function researchRunFacts(run = {}) {
 export function programSummaries({ programs = [], researchRuns = [] } = {}) {
   const rows = list(programs).map((program) => {
     const schedule = { ...emptySchedule(), ...(program.schedule || {}) };
-    const runs = list(researchRuns).filter((run) => run.programId === program.id && !quick(run)).sort(newest);
+    const runs = list(researchRuns).filter((run) => run.programId === program.id && isCollectionRun(run)).sort(newest);
     const last = runs[0];
     const active = runs.find((run) => ['queued', 'running'].includes(run.status)) || runs.find((run) => run.status === 'awaiting-review');
     const withReports = runs.find((run) => researchRunFacts(run).reports > 0);

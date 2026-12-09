@@ -128,7 +128,7 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
     </div>
   </dl>;
   const automation = <>
-    <label className="cs-check"><input type="checkbox" checked={draft.officialSearchUpdates === true} onChange={(event) => change('officialSearchUpdates', event.target.checked)} /><span><strong>Official Google Search updates</strong><small>Show official Google core and spam announcements in Inbox, even between research runs. No collection or AI spend.</small></span></label>
+    <label className="cs-check"><input type="checkbox" checked={draft.officialSearchUpdates === true} onChange={(event) => change('officialSearchUpdates', event.target.checked)} /><span><strong>Official Google Search updates</strong><small>Show confirmed Google core and spam updates in Inbox and send them to Trends for review. Catching announcements uses no collection or AI budget.</small></span></label>
     <ProgramAutomationFields draft={draft} setDraft={setDraft} capabilities={capabilities} />
   </>;
   // Notes for the AI (research-program.js `notes`): added to the research prompts and to the report prompts after their

@@ -17,7 +17,7 @@ const results = require('./publication-results');
 const recurring = require('../shared/recurring-trends');
 const { matchingOfficialUpdate, sameBreakingStory } = require('../shared/news-identity');
 const { thumbnail } = require('./asset-thumbnail');
-const { mergeOfficialSearchUpdates } = require('./official-search-updates');
+const { freshOfficialTrend, mergeOfficialSearchUpdates, officialTrendMatch, officialTrendSource } = require('./official-search-updates');
 const { trendSimilarity } = require('../shared/trend-history');
 const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast, researchAnalysisWindow } = require('../shared/research-schedule');
 // Golden Thread trend report + editorial toolkit (loaded on use so older hosts keep starting).
@@ -1533,12 +1533,16 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       .flatMap((other) => (other.discoveredThemes || other.themes || []).map((theme) => theme.breakingNews)).filter(Boolean);
     themes = themes.map(({ breakingNews: candidate, ...theme }) => {
       const alert = !checkNews ? null : recurring.breakingAlert({ candidate, theme, posts: evidence.items, now: run.createdAt, previous: previousEvidence });
+      const official = alert && program.officialSearchUpdates && matchingOfficialUpdate(alert, state.officialSearchUpdates);
+      if (official && hasOfficialTrend(program, official)) return null;
       if (!alert || priorAlerts.some((earlier) => sameBreakingStory(earlier, alert))) return theme;
       priorAlerts.push(alert);
-      const official = program.officialSearchUpdates && matchingOfficialUpdate(alert, state.officialSearchUpdates);
       const earlier = (run.discoveredThemes || []).find((item) => item.breakingNews?.key === alert.key)?.breakingNews;
       return { ...theme, breakingNews: { ...alert, detectedAt: earlier?.detectedAt || stamp(), ...(official ? { officialUpdateId: official.id } : {}) } };
-    });
+    }).filter(Boolean);
+    if (program.officialSearchUpdates && !quick) {
+      themes = themes.filter(theme => !(state.officialSearchUpdates || []).some(update => officialTrendMatch(theme, update) && hasOfficialTrend(program, update)));
+    }
     // n8n "Calculate Trend Velocity": count, velocity tier, taxonomy cross-reference, priority tier.
     themes = themes.map(theme => ({ ...theme, scoring: intel.scoreTheme({ theme, detectionCount: detectionCount(run.workspaceId, theme.id, run.id), taxonomy }) }));
     recordDetections(run, themes);
@@ -1796,7 +1800,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     run.stage = 'classification'; run.assignmentProgress = { completed: 0, total: batches.length }; save();
     const byBatch = new Map();
     await pool(batches, settings.concurrency, async batch => { check(run); byBatch.set(batch.id, (await classifyBatch(run, program, batch, settings, edition)).assignments); run.assignmentProgress.completed++; save(run); });
-    let assignments = []; for (const batch of batches) assignments = research.applyAssignments(assignments, byBatch.get(batch.id) || []);
+    let assignments = run.origin === 'official-search' ? evidence.items.map(item => ({
+      itemId: item.id, themeId: run.themes[0].id, status: 'accepted', confidence: 1, reason: 'Direct confirmation from Google Search Status Dashboard.',
+    })) : [];
+    for (const batch of batches) assignments = research.applyAssignments(assignments, byBatch.get(batch.id) || []);
     write(file(run.id, 'assignments.json'), assignments); run.stage = 'reports';
     writeThemeStats(run, evidence.items, assignments); // the Trend tracker's per-theme numbers, kept beside the tags
     const w = workspace(run.workspaceId, false); run.reportRunIds ||= [];
@@ -1804,7 +1811,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const unmetered = reportSettings.task?.metered === false && toolkitTask?.metered === false;
     const period = run.analysisWindow || (run.window?.startDate ? { ...run.window, endDate: run.window.endDate || run.createdAt.slice(0, 10) } : program.window?.startDate && program.window?.endDate ? program.window : { startDate: run.createdAt.slice(0, 10), endDate: run.createdAt.slice(0, 10) });
     const cohort = cohortEvidence(run, evidence.items);
-    const cohortComplete = completeCohort(run, evidence);
+    const cohortComplete = run.origin !== 'official-search' && completeCohort(run, evidence);
     const cohortKey = createHash('sha256').update(JSON.stringify({ sources: program.sourceGroups, thresholds: program.thresholds, cap: program.perAuthorCap, target: program.targetPerPlatform, max: program.maxEvidenceItems, confidence: program.confidenceThreshold, includeUndated: program.includeUndated })).digest('hex');
     const reportPlans = run.themes.map(theme => {
       const link = findReportLink(run, theme.id); const child = reportChild(run, link);
@@ -2204,7 +2211,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   // checked directly (file() would create run folders) and each file is cached by its time, since saved evidence never
   // changes. Quick scans are left out so the accounts one scan chose don't keep choosing themselves.
   function rankingEvidence(program) {
-    const runs = state.researchRuns.filter(run => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan' && /^[a-zA-Z0-9_-]{1,180}$/.test(run.id || '')).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const runs = state.researchRuns.filter(run => run.workspaceId === program.workspaceId && run.programId === program.id && !['quick-scan', 'official-search'].includes(run.origin) && /^[a-zA-Z0-9_-]{1,180}$/.test(run.id || '')).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const out = [];
     for (const run of runs) {
       if (out.length >= QUICK_SCAN_RANK_RUNS) break;
@@ -2426,7 +2433,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const scheduledFor = latestResearchScheduleAt(validated.schedule, { at: now });
         const nextRunAt = nextResearchScheduleAt(validated.schedule, { from: now });
         // Trends waiting for review can accumulate on the board. Only work in progress on this program blocks its schedule.
-        const inProgress = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && run.origin !== 'quick-scan' && (active.has(run.id) || ['queued', 'running'].includes(run.status)));
+        const inProgress = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && !['quick-scan', 'official-search'].includes(run.origin) && (active.has(run.id) || ['queued', 'running'].includes(run.status)));
         if (inProgress) {
           Object.assign(schedule, { nextRunAt, skippedAt: now, skippedReason: 'The previous run is still active.' });
           save(); results.push({ programId: program.id, status: 'skipped', runId: inProgress.id }); return;
@@ -2441,6 +2448,68 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     });
     return results;
   }
+  const officialRunsFor = program => state.researchRuns.filter(run =>
+    run.workspaceId === program.workspaceId && run.programId === program.id && run.origin === 'official-search');
+  const hasOfficialTrend = (program, update) => officialRunsFor(program).some(run => run.officialUpdateId === update.id);
+
+  function syncOfficialTrends(updates, now) {
+    let changed = false;
+    for (const program of state.programs.filter(row => row.officialSearchUpdates && !isArchived(row.workspaceId))) {
+      const runs = state.researchRuns.filter(run => run.programId === program.id && run.workspaceId === program.workspaceId && run.origin !== 'quick-scan');
+      for (const update of updates) {
+        const existing = runs.find(run => run.origin === 'official-search' && run.officialUpdateId === update.id);
+        const existingTheme = existing?.discoveredThemes?.[0];
+        const source = officialTrendSource(update);
+        if (existing ? existingTheme?.breakingNews?.updatedAt === update.updatedAt && existingTheme.breakingNews.development === source.description
+          : !freshOfficialTrend(update, now)) continue;
+        const socialMatch = !existing && runs.some(run => (run.discoveredThemes || run.themes || []).some(theme => officialTrendMatch(theme, update)));
+        if (socialMatch) continue;
+        const detectedAt = existingTheme?.breakingNews?.detectedAt || update.firstSeenAt || now.toISOString();
+        const news = { key: `google-official:${update.id}`, headline: update.title, development: source.description,
+          officialUpdateId: update.id, eventAt: update.eventAt, detectedAt, updatedAt: update.updatedAt,
+          sources: [{ platform: source.platform, url: source.url, author: source.author, publishedAt: source.publishedAt }] };
+        if (existing) {
+          // Keep report inputs stable once writing has started. The card can still show Google's latest milestone.
+          if (existing.status === 'awaiting-review' && !existing.approvedAt) {
+            write(file(existing.id, 'evidence.json'), { items: [{ ...source, id: existingTheme.evidenceIds[0], runId: existing.id }] });
+            for (const theme of existing.themes) theme.description = source.description;
+          }
+          existingTheme.breakingNews = news;
+          existingTheme.description = source.description;
+          existing.updatedAt = now.toISOString();
+          changed = true;
+          continue;
+        }
+        const digest = createHash('sha256').update(JSON.stringify([program.workspaceId, program.id, update.id])).digest('hex').slice(0, 24);
+        const runId = `research-official-${digest}`;
+        const themeId = `theme-official-${digest}`;
+        const evidenceId = `google-${update.id}`;
+        const day = update.eventAt.slice(0, 10);
+        const window = { startDate: day, endDate: update.updatedAt.slice(0, 10) };
+        const snapshot = research.validateResearchProgram({ ...program, window, autoApproveThemes: false });
+        const tasks = ['research.tagging', 'reports.trends-report', 'reports.editorial-toolkit'];
+        const routed = routing.snapshot(tasks, { program: snapshot });
+        const promptCopy = promptSnapshot(workspace(program.workspaceId, false), RESEARCH_PROMPTS);
+        const theme = { id: themeId, name: update.title, description: source.description, evidenceCount: 1, evidenceIds: [evidenceId],
+          platforms: [source.platform], matchingKeywords: [update.title], novelty: 'NEW TOPIC',
+          scoring: intel.scoreTheme({ theme: { name: update.title, description: source.description, novelty: 'NEW TOPIC' } }), breakingNews: news };
+        const run = { id: runId, workspaceId: program.workspaceId, programId: program.id, type: 'research', origin: 'official-search',
+          officialUpdateId: update.id, collectionSource: 'official-search', title: `Official Google update · ${update.title}`,
+          status: 'awaiting-review', stage: 'theme-review', message: 'Confirmed by Google. Review this trend before writing reports.',
+          createdAt: detectedAt, updatedAt: now.toISOString(), createdBy: SYSTEM, window, maxBudgetUsd: snapshot.budgets.aiUsd,
+          reservedUsd: 0, costUsd: 0, receipts: [], themes: [theme], discoveredThemes: [copy(theme)], decisions: {}, decisionsBy: {},
+          ai: { ...copy(snapshot.ai), ...(Object.values(routed).some(task => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed },
+          prompts: promptRecord(promptCopy) };
+        write(file(runId, 'input.json'), { program: { ...snapshot, workspaceId: program.workspaceId }, prompts: promptCopy, datasetIds: [] });
+        write(file(runId, 'evidence.json'), { items: [{ ...source, id: evidenceId, runId }] });
+        recordDetections(run, [theme]);
+        state.researchRuns.unshift(run);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   const officialUpdatesEnabled = () => state.programs.some((program) => program.officialSearchUpdates === true && !isArchived(program.workspaceId));
   async function checkOfficialSearchUpdates() {
     const now = new Date(clock());
@@ -2453,7 +2522,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (request.signal.aborted || shuttingDown || isDraining() || !officialUpdatesEnabled()) return;
       const previous = state.officialSearchUpdates || [];
       const updates = mergeOfficialSearchUpdates(previous, latest, now);
-      if (JSON.stringify(previous) === JSON.stringify(updates)) return;
+      const trendsChanged = syncOfficialTrends(updates, now);
+      if (!trendsChanged && JSON.stringify(previous) === JSON.stringify(updates)) return;
       state.officialSearchUpdates = updates;
       save();
     } catch (_) {
@@ -3148,7 +3218,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     checkResearchIdle({ programId, again = false } = {}) {
       if (again === true) return;
       const program = owned(state.programs, programId);
-      const pending = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && run.origin !== 'quick-scan' && (active.has(run.id) || ['queued', 'running', 'awaiting-review'].includes(run.status)));
+      const pending = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && !['quick-scan', 'official-search'].includes(run.origin) && (active.has(run.id) || ['queued', 'running', 'awaiting-review'].includes(run.status)));
       if (pending) throw refusal('researchRunning', { name: pending.createdBy?.name || 'Someone', time: when(pending.createdAt) }, 409);
     },
     approveResearchThemes({ runId, themes }) {

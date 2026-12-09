@@ -126,7 +126,7 @@ export const NOVELTY_LABEL = { 'NEW TOPIC': 'New topic', 'NEW ANGLE': 'New angle
 
 // ---------- Real posts behind a trend (readTrendPosts: free, it reads the posts research already saved) ----------
 
-const PLATFORM = { x: ['X', '𝕏'], linkedin: ['LinkedIn', 'in'], reddit: ['Reddit', 'r/'] };
+const PLATFORM = { x: ['X', '𝕏'], linkedin: ['LinkedIn', 'in'], reddit: ['Reddit', 'r/'], google: ['Google Search', 'G'] };
 const clip = (value, size) => { const text = String(value || '').replace(/\s+/g, ' ').trim(); return text.length > size ? `${text.slice(0, size - 1)}…` : text; };
 const webUrl = (value) => (/^https?:\/\/\S+$/i.test(String(value || '').trim()) ? String(value).trim() : '');
 // One answer per trend for the session, shared by every card that shows it (Home, Trends, the board).
@@ -152,6 +152,7 @@ export function TrendPosts({ api, card, followUp = false }) {
   const [posts, setPosts] = useState(null); // null: not read yet
   const [failed, setFailed] = useState(false);
   const listId = useId();
+  const official = card?.platforms?.includes('google');
   useEffect(() => {
     if (!open || posts) return undefined;
     let live = true;
@@ -160,15 +161,15 @@ export function TrendPosts({ api, card, followUp = false }) {
   }, [open, card?.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const openUrl = (url) => (typeof api?.openSourceUrl === 'function' ? Promise.resolve(api.openSourceUrl(url)).catch(() => {}) : window.open(url, '_blank', 'noopener'));
   return <div className="tp-posts-wrap">
-    <button type="button" className="tp-why-ask tp-posts-toggle" aria-expanded={open} aria-controls={listId} onClick={() => { setFailed(false); setOpen((value) => !value); }}><MessageSquareQuote size={13} aria-hidden="true" />{followUp ? (open ? 'Hide supporting posts' : 'Show supporting posts') : (open ? 'Hide the posts' : 'Show 2 real posts')}<ChevronDown size={13} aria-hidden="true" className="tp-posts-chevron" /></button>
+    <button type="button" className="tp-why-ask tp-posts-toggle" aria-expanded={open} aria-controls={listId} onClick={() => { setFailed(false); setOpen((value) => !value); }}><MessageSquareQuote size={13} aria-hidden="true" />{followUp ? (open ? 'Hide supporting posts' : 'Show supporting posts') : official ? (open ? 'Hide official source' : 'Show official source') : (open ? 'Hide the posts' : 'Show 2 real posts')}<ChevronDown size={13} aria-hidden="true" className="tp-posts-chevron" /></button>
     {open && <div id={listId} className="tp-posts" aria-live="polite">
       {failed ? <p className="tp-posts-empty" role="status">The posts couldn’t be read. Close this and try again.</p>
-        : !posts ? <div className="tp-posts-loading" role="status" aria-label="Reading the posts"><span /><span /></div>
+        : !posts ? <div className="tp-posts-loading" role="status" aria-label={official ? "Reading the source" : "Reading the posts"}><span /><span /></div>
         : !posts.length ? <p className="tp-posts-empty">No posts saved for this trend.</p>
         : <ul>{posts.map((post, index) => { const [name, mark] = PLATFORM[post.platform] || ['Post', '•']; const url = webUrl(post.url); return <li key={url || index} className="tp-post">
           <p className="tp-post-head"><span className={`tp-post-mark is-${post.platform || 'web'}`} role="img" aria-label={name}>{mark}</span><strong>{clip(post.author, 60) || 'Someone'}</strong>{Number(post.engagement) > 0 && <small>{number(post.engagement)} engagements</small>}</p>
           <blockquote>{clip(post.text, 280)}</blockquote>
-          {url && <a className="tp-post-link" href={url} target="_blank" rel="noopener noreferrer" onClick={(event) => { event.preventDefault(); openUrl(url); }}>View post<ExternalLink size={12} aria-hidden="true" /></a>}
+          {url && <a className="tp-post-link" href={url} target="_blank" rel="noopener noreferrer" onClick={(event) => { event.preventDefault(); openUrl(url); }}>{post.platform === 'google' ? 'View announcement' : 'View post'}<ExternalLink size={12} aria-hidden="true" /></a>}
         </li>; })}</ul>}
     </div>}
   </div>;
@@ -180,7 +181,7 @@ export function TrendPosts({ api, card, followUp = false }) {
 export function WhyItMatters({ card, trend = null, fits = [], api = null, onAsk, className = '' }) {
   const runsSeen = Number(trend?.runsSeen) || Number(card?.detectionCount) || 0;
   const novelty = NOVELTY_LABEL[card?.novelty] || '';
-  const parts = [novelty, runsSeen > 1 ? `Seen in ${number(runsSeen)} runs` : runsSeen === 1 ? 'First seen in this run' : ''].filter(Boolean);
+  const parts = [novelty, runsSeen > 1 ? `Seen in ${number(runsSeen)} runs` : runsSeen === 1 && !card?.platforms?.includes('google') ? 'First seen in this run' : ''].filter(Boolean);
   const posts = typeof api?.readTrendPosts === 'function' && Boolean(card?.themeId || card?.name);
   if (!parts.length && !trend?.momentum && !fits.length && !onAsk && !posts) return null;
   return <div className={`tp-why ${className}`.trim()}>

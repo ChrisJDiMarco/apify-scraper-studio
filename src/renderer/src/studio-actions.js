@@ -243,7 +243,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   // Any such run counts, as on the server, not just the newest. A quick scan borrows the program's accounts but isn't
   // one of its searches (the server ignores it here too).
   async function confirmStartResearch(program) {
-    const earlier = researchRuns.filter((row) => row.programId === program.id && row.origin !== 'quick-scan' && SEARCHING.has(row.status)).sort(newestFirst)[0];
+    const earlier = researchRuns.filter((row) => row.programId === program.id && !['quick-scan', 'official-search'].includes(row.origin) && SEARCHING.has(row.status)).sort(newestFirst)[0];
     const cost = await researchCostLines(program);
     const ok = await confirm(earlier?.status === 'awaiting-review'
       ? { title: `Start fresh research for “${program.name}”?`, lines: [`Trends from the ${startedAt(earlier.createdAt)} run are ready for review. This starts a new paid collection.`, ...cost], confirmLabel: 'Start fresh run' }

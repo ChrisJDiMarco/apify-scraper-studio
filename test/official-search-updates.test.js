@@ -5,9 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 import feed from '../src/main/official-search-updates.js';
 import workspace from '../src/main/content-workspace.js';
 import programScope from '../src/main/program-scope.js';
+import fixture from './helpers/research-ai-fixture.js';
+import { buildTrendBoard } from '../src/shared/trend-board.js';
 import { buildInbox } from '../src/renderer/src/inbox-model.js';
 
 const ID = 'heo3hA3QQ3rnMjqxFW5z';
+const updateUrl = `https://status.search.google.com/incidents/${ID}`;
 const OTHER_ID = 'AXrqxXXdtSjj3672ux7X';
 const NOW = new Date('2026-12-08T15:00:00.000Z');
 const update = {
@@ -88,6 +91,44 @@ describe('Google Search official updates', () => {
       restarted.saveResearchProgram({ ...program, officialSearchUpdates: false });
       expect(restarted.publicState().officialSearchUpdates).toBeUndefined();
       expect(runAI).not.toHaveBeenCalled();
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('creates one verified review card without starting collection or paid work, then writes reports after approval', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-official-trend-'));
+    try {
+      let now = NOW;
+      const collect = vi.fn();
+      const runAI = vi.fn(async (request) => ({ output: fixture.researchOutput(request), receipt: { costUsd: 0.001, provider: 'fixture', paid: false } }));
+      const deps = { root, collect, runAI, clock: () => now, readOfficialSearchUpdates: async () => feed.normalizeIncidents([now > NOW ? rolledOut : update], now) };
+      const host = workspace.createContentWorkspace(deps);
+      const program = host.saveResearchProgram({ id: 'program-search', name: 'Search market', officialSearchUpdates: true, autoApproveThemes: true });
+      await host.checkOfficialSearchUpdates();
+      const [run] = host.publicState().researchRuns;
+      const [theme] = run.discoveredThemes;
+      expect(theme.breakingNews).toMatchObject({ officialUpdateId: ID, updatedAt: '2026-12-08T08:29:34.000Z' });
+      expect(buildTrendBoard(host.publicState()).cards).toMatchObject([{ name: update.external_desc, stage: 'potential', evidenceCount: 1 }]);
+      const inbox = buildInbox({ state: { contentStudio: host.publicState() }, viewer: { role: 'editor', allowed: ['readTrendHistory'] }, now: now.getTime() }).items;
+      expect(inbox).toContainEqual(expect.objectContaining({ kind: 'official-update', relatedTarget: expect.objectContaining({ id: theme.id, runId: run.id }) }));
+      expect(() => host.checkResearchIdle({ programId: program.id })).not.toThrow();
+      expect(() => host.continueResearchRun({ runId: run.id })).toThrow('Approve the research themes first.');
+      expect(collect).not.toHaveBeenCalled(); expect(runAI).not.toHaveBeenCalled();
+      host.decideResearchTheme({ runId: run.id, themeId: theme.id, decision: 'passed' });
+      now = new Date('2026-12-14T08:30:00Z');
+      const restarted = workspace.createContentWorkspace(deps);
+      await restarted.checkOfficialSearchUpdates();
+      expect(restarted.publicState().researchRuns).toMatchObject([{ id: run.id, decisions: { [theme.id]: 'passed' }, discoveredThemes: [{ id: theme.id, description: expect.stringContaining('Rollout complete') }] }]);
+      expect(restarted.readTrendPosts({ runId: run.id, themeId: theme.id })).toMatchObject([{ platform: 'google', url: updateUrl }]);
+      restarted.approveResearchThemes({ runId: run.id, themes: [theme.id] });
+      restarted.continueResearchRun({ runId: run.id });
+      await restarted.waitForIdle();
+      const done = restarted.readStudioRun({ runId: run.id });
+      expect(done.status, done.message).toBe('succeeded');
+      expect(collect).not.toHaveBeenCalled();
+      expect(runAI.mock.calls.map(([request]) => fixture.stageOf(request))).toEqual(['trend-report', 'toolkit']);
+      const report = restarted.publicState().assets.find(asset => asset.deliverableId === 'evidence-report');
+      expect(restarted.readStudioAsset({ assetId: report.id }).markdown).toContain(updateUrl);
+      expect(runAI.mock.calls[0][0].prompt).toContain('OFFICIAL GOOGLE ANNOUNCEMENT');
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 

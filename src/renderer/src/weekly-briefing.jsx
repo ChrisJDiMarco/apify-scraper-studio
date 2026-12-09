@@ -90,9 +90,9 @@ export function briefingData({ state = {}, viewer = {}, now = new Date(), board:
   const live = [...researchRuns.map((run) => ({ ...run, runKind: 'research' })), ...contentRuns.map((run) => ({ ...run, runKind: 'content' }))].filter((run) => ACTIVE.has(run.status)).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   // Research that stopped before finding trends: never a quiet week (the board keeps it until a newer run of the program finds trends).
   const stopped = list(board.scouting).filter((scout) => scout.status === 'failed');
-  const latestRun = researchRuns.filter((run) => run.origin !== 'quick-scan' && list(run.discoveredThemes).length && inWeek(run.createdAt)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
+  const latestRun = researchRuns.filter((run) => !['quick-scan', 'official-search'].includes(run.origin) && list(run.discoveredThemes).length && inWeek(run.createdAt)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
   // The At a glance Research tile: a program's run going now, else its newest run (quick scans aren't research runs).
-  const programRuns = researchRuns.filter((run) => run.origin !== 'quick-scan').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const programRuns = researchRuns.filter((run) => !['quick-scan', 'official-search'].includes(run.origin)).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   const researching = programRuns.find((run) => ACTIVE.has(run.status)) || null;
   const lastResearch = programRuns[0] || null;
   return { workspace, editionId, board, week, channels, focus, waiting, ready, allReady, forYou, shipped, live, stopped, latestRun, researching, lastResearch, programs, reportsEver: allReady.length };

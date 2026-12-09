@@ -18,7 +18,7 @@ import { TrendPosts } from './trend-pulse.jsx';
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
-const PLATFORM = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit' };
+const PLATFORM = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit', google: 'Google Search Status Dashboard' };
 const readable = (value) => String(value || '').replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
 export const editorialStatus = (card) => ({ watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development', review: 'Needs editorial review' }[card.editorial?.kind]);
 export const TREND_PAGE_TABS = Object.freeze([['overview', 'Overview'], ['report', 'Trends report', 'Report'], ['toolkit', 'Editorial toolkit', 'Toolkit'], ['assets', 'Channel assets', 'Assets']]);
@@ -102,10 +102,11 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
         <div className="trend-overview-main">
           {card.description && <p className="trend-overview-summary">{card.description}</p>}
           {card.reportSkipped && <p>No report was generated for this trend.</p>}
-          {card.breakingNews && <section aria-label="Possible breaking news">
-            <h2>Possible breaking news</h2><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p>
+          {card.breakingNews && <section aria-label={card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}>
+            <h2>{card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}</h2>
+            {!card.breakingNews.officialUpdateId && <><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p></>}
             {list(card.breakingNews.sources).map((source, index) => /^https:\/\//i.test(source.url || '') && <p key={source.url}>
-              <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{PLATFORM[source.platform] || 'Source'} {index + 1}</a>
+              <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{source.platform === 'google' ? 'View Google’s announcement' : `${PLATFORM[source.platform] || 'Source'} ${index + 1}`}</a>
             </p>)}
           </section>}
           {editorialLabel && <section className="trend-follow-up" aria-label="What changed">
