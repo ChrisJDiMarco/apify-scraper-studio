@@ -95,6 +95,7 @@
     "setPromptLock": "studio:setPromptLock",
     "setAssetStatus": "studio:setAssetStatus",
     "readTrendOpportunities": "studio:readTrendOpportunities",
+    "readMarketBriefing": "studio:readMarketBriefing",
     "readPublicationResults": "studio:readPublicationResults",
     "refreshLinkedInPublication": "studio:refreshLinkedInPublication",
     "savePublicationObservation": "studio:savePublicationObservation",

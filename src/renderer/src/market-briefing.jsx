@@ -1,0 +1,152 @@
+import React, { useEffect, useId, useState } from 'react';
+import { ArrowRight, ArrowUpRight, BellRing, MessagesSquare } from 'lucide-react';
+import { number } from './ui.jsx';
+import './market-briefing.css';
+
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
+const NETWORKS = {
+  linkedin: { name: 'LinkedIn', action: 'Comment' },
+  x: { name: 'X', action: 'Reply' },
+  reddit: { name: 'Reddit', action: 'Join the thread' },
+};
+
+// Never carry one viewer's results into the next workspace or role preview.
+export function useMarketBriefing({ api, enabled, scope, revision }) {
+  const [read, setRead] = useState(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!enabled || typeof api.readMarketBriefing !== 'function') return undefined;
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const data = await api.readMarketBriefing({});
+        if (alive) { setRead({ scope, data }); setNow(Date.now()); }
+      } catch (_) {
+        if (alive) setRead({ scope, error: true });
+      }
+    };
+    refresh();
+    const clock = setInterval(() => setNow(Date.now()), 30000);
+    const recheck = setInterval(() => { if (!document.hidden) refresh(); }, 180000);
+    return () => { alive = false; clearInterval(clock); clearInterval(recheck); };
+  }, [api, enabled, scope, revision]);
+  if (!enabled || typeof api.readMarketBriefing !== 'function') return null;
+  const state = read?.scope === scope ? read : null;
+  return { ...state, now };
+}
+
+function ageText(at, now) {
+  const hours = Math.floor(Math.max(0, now - Date.parse(at)) / HOUR);
+  return hours < 1 ? 'Less than an hour ago' : hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
+  const titleId = useId();
+  const [expanded, setExpanded] = useState(false);
+  if (!briefing?.data || !onOpen) return null;
+  const news = briefing.data.news.filter(row => (!programId || row.programId === programId) && briefing.now - Date.parse(row.at) < 2 * DAY);
+  const [first, ...rest] = news;
+  const recent = briefing.data.lead;
+  const top = first || (lead && recent && briefing.now - Date.parse(recent.at) < 7 * DAY ? recent : null);
+  if (!top) return null;
+  const label = row => ({ official: 'Confirmed by Google', breaking: 'Breaking news', recent: 'Latest trend' }[row.kind]);
+  return <section className={`market-attention${lead ? ' market-lead' : ''}${first ? '' : ' market-recent'}`} aria-labelledby={titleId}>
+    <div className="market-attention-main">
+      <span className="market-attention-icon"><BellRing size={19} aria-hidden="true" /></span>
+      <div className="market-attention-copy">
+        <div className="market-meta"><strong>{label(top)}</strong><time dateTime={top.at}>{ageText(top.at, briefing.now)}</time>{briefing.data.sample && <span>Sample data</span>}</div>
+        <h2 id={titleId}>{top.title}</h2>
+        {top.detail && <p>{top.detail}</p>}
+      </div>
+      <button type="button" className="market-action" onClick={() => onOpen(top.target)}>{first ? 'Read the update' : 'Open trend'} <ArrowRight size={15} aria-hidden="true" /></button>
+    </div>
+    {rest.length > 0 && <div className="market-more-news">
+      <button type="button" className="market-text-button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Hide other updates' : `See ${rest.length} more ${rest.length === 1 ? 'update' : 'updates'}`}</button>
+      {expanded && <ul>{rest.map(row => <li key={row.key}><button type="button" className="market-text-button" onClick={() => onOpen(row.target)}>{row.title}</button><span>{label(row)} · {ageText(row.at, briefing.now)}</span></li>)}</ul>}
+    </div>}
+  </section>;
+}
+
+export function TrendMarketSignal({ signal, onOpenResults }) {
+  if (!signal || (!signal.count && !Number.isFinite(signal.score) && !signal.publication)) return null;
+  return <div className="market-trend-signal">
+    {Number.isFinite(signal.score) && <span title="Share of Voice opportunity score"><strong>{signal.score}/100</strong> opportunity score</span>}
+    {signal.count > 0 && <span><strong>{signal.count}</strong> {signal.count === 1 ? 'active conversation' : 'active conversations'}</span>}
+    {signal.publication && onOpenResults && <button type="button" className="market-text-button" onClick={() => onOpenResults(signal.publication.id)}>
+      View results · {number(signal.publication.count)} published <ArrowRight size={14} aria-hidden="true" />
+    </button>}
+  </div>;
+}
+
+export function trendMarketSignals(briefing) {
+  const signals = new Map();
+  const at = id => {
+    if (!signals.has(id)) signals.set(id, { count: 0 });
+    return signals.get(id);
+  };
+  for (const row of briefing?.data?.ranked || []) at(row.target.id).score = row.score;
+  for (const post of briefing?.data?.conversations || []) if (Date.parse(post.expiresAt) > briefing.now) at(post.target.id).count++;
+  for (const [id, publication] of Object.entries(briefing?.data?.publications || {})) at(id).publication = publication;
+  return signals;
+}
+
+export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpenResults, programId, compact = false, showRanks = false }) {
+  const titleId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [platform, setPlatform] = useState('');
+  if (!briefing) return null;
+  const { data, now, error } = briefing;
+  const live = (data?.conversations || []).filter(post => (!programId || post.programId === programId) && Date.parse(post.expiresAt) > now);
+  const trendCount = new Set(live.map(post => post.target.id)).size;
+  const platforms = [...new Set(live.map(post => post.platform))];
+  const selectedPlatform = platforms.includes(platform) ? platform : '';
+  const matches = live.filter(post => !selectedPlatform || post.platform === selectedPlatform);
+  const slice = compact && !expanded ? 3 : 12;
+  const visible = expanded ? matches : matches.slice(0, slice);
+  const ranked = (data?.ranked || []).filter(row => !programId || row.programId === programId);
+  return <section className="market-opportunities" aria-labelledby={titleId}>
+    <header className="market-section-head">
+      <div><h2 id={titleId}>Share of Voice opportunities</h2><p>{data?.sample ? 'Sample conversations and illustrative scores.' : 'Fresh conversations your brand can join.'}</p></div>
+      {onOpenVoice && <button type="button" className="market-text-button" onClick={onOpenVoice}>View Share of Voice <ArrowRight size={15} aria-hidden="true" /></button>}
+    </header>
+    {data && <dl className="market-metrics">
+      {[
+        ['Active opportunities', live.length, 'Direct posts from the last 72 hours'],
+        ['Posted in the last 24h', live.filter(post => now - Date.parse(post.at) < DAY).length],
+        ['Trends with opportunities', trendCount],
+      ].map(([label, value, detail]) => <div key={label}><dt>{label}</dt><dd>{number(value)}{detail && <small>{detail}</small>}</dd></div>)}
+    </dl>}
+    {platforms.length > 1 && <div className="market-platform-filter" role="group" aria-label="Filter opportunities by platform">
+      {[['', 'All platforms'], ...platforms.map(id => [id, NETWORKS[id]?.name || id])].map(([id, label]) => <button type="button" key={id} aria-pressed={selectedPlatform === id}
+        onClick={() => { setPlatform(id); setExpanded(false); }}>{label}</button>)}
+    </div>}
+    {visible.length > 0 ? <ul className="market-conversations">{visible.map(post => {
+      const network = NETWORKS[post.platform];
+      const account = post.brand ? `the ${post.brand} account` : 'your brand account';
+      const action = post.platform === 'reddit' ? 'Add a useful perspective and disclose your affiliation.' : `${network?.action || 'Respond'} from ${account} with a useful perspective.`;
+      return <li key={post.key} className="market-conversation">
+        <div className="market-meta"><strong>{network?.name || post.platform}</strong><time dateTime={post.at}>{ageText(post.at, now)}</time>{Number.isFinite(post.comments) && <span>{number(post.comments)} {post.comments === 1 ? 'reply' : 'replies'} when collected</span>}</div>
+        {onOpen ? <button type="button" className="market-post-trend" onClick={() => onOpen(post.target)}>{post.trend}</button> : <h3>{post.trend}</h3>}
+        <p className="market-post-by">{post.by || 'Public post'}</p>
+        <blockquote>{post.text}</blockquote>
+        {post.context && <p className="market-post-context"><strong>Why it fits</strong> {post.context}</p>}
+        <div className="market-post-action"><p>{action}</p>{data?.sample ? <span className="market-sample-link">{network?.name || post.platform} · Sample post</span>
+          : <a className="market-text-button" href={post.url} target="_blank" rel="noreferrer">Open {network?.name || post.platform} post <ArrowUpRight size={14} aria-hidden="true" /></a>}</div>
+      </li>;
+    })}</ul> : <div className="market-empty" role="status"><MessagesSquare size={18} aria-hidden="true" />
+      <div><strong>{error ? 'Opportunities are temporarily unavailable' : !data ? 'Checking recent conversations…' : 'No active opportunities right now'}</strong>
+        {data && <p>{data.hasRecentSocialEvidence ? 'No recent posts in the collected sample matched a surfaced trend.' : 'Opportunities will appear when recent social evidence is available.'}</p>}</div>
+    </div>}
+    {matches.length > slice && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}
+      onClick={() => setExpanded(value => !value)}>{expanded ? 'Show fewer opportunities' : `Show all ${number(matches.length)} opportunities`} <ArrowRight size={15} aria-hidden="true" /></button>}
+    {showRanks && ranked.length > 0 && <div className="market-ranks">
+      <h3>Top Share of Voice opportunities by trend</h3>
+      <ol>{ranked.slice(0, 8).map(row => <li key={row.target.id}>
+        <span><strong>{row.score}/100</strong></span>
+        <div>{onOpen ? <button type="button" className="market-post-trend" onClick={() => onOpen(row.target)}>{row.trend}</button> : <strong>{row.trend}</strong>}
+          <p>{row.reason}</p>{data.publications?.[row.target.id] && <TrendMarketSignal signal={{ publication: data.publications[row.target.id] }} onOpenResults={onOpenResults} />}</div>
+      </li>)}</ol>
+    </div>}
+  </section>;
+}

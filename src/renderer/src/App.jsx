@@ -50,6 +50,7 @@ import { PromptLibrary } from './prompt-library.jsx';
 import { LINK_COPIED, deepLinkTarget, hashForRoute, linkFor, routeLink, shareOrigin, useRoutes } from './deep-links.js';
 import { NoAccess, PreviewBanner, copyText, useNarrow, useToast } from './role-screens.jsx';
 import { ChannelAssets, ChannelPlan, ChannelTrends } from './channel-owner.jsx';
+import { ConversationOpportunities, MarketAttention, useMarketBriefing } from './market-briefing.jsx';
 import { ChannelAskPage, channelNeeds } from './channel-ask.jsx';
 import { AnalyticsView } from './analytics-view.jsx';
 import { PeopleView } from './people-view.jsx';
@@ -1628,6 +1629,10 @@ function StudioApp({ api }) {
   });
   const askImagesReady = Boolean(studioState.capabilities?.askImagesConfigured ?? studioState.capabilities?.imagesConfigured);
   const channelView = studioState.channelView;
+  const marketEnabled = Boolean(!loading && studioState.capabilities?.editorialTrends && can('readMarketBriefing') && ['home', 'trends'].includes(voiceTab));
+  const marketRevision = mode === 'channel' ? list(channelView?.trends).map(row => [row.themeId, row.readyAt]).join('|')
+    : list(studioState.researchRuns).map(run => [run.id, run.updatedAt, run.decidedAt]).join('|');
+  const marketBriefing = useMarketBriefing({ api, enabled: marketEnabled, scope: JSON.stringify([voiceScopeKey, roleEpoch]), revision: marketRevision });
   const dismiss = () => { setError(''); setNotice(''); };
   const inWorkspace = (run) => !studioState.activeWorkspaceId || !run.workspaceId || run.workspaceId === studioState.activeWorkspaceId;
   // New › Workspace and the switcher's New workspace: Brand knowledge's new-workspace form, for a real admin.
@@ -1736,7 +1741,9 @@ function StudioApp({ api }) {
           onOpenTrend={(themeId) => { goChannel('trends'); setChannelTrendFocus(themeId || ''); }} onOpenFolder={(themeId) => goChannel('assets', themeId || '')} onOpenTab={(tab) => goChannel(tab)} />
         : channelTab === 'home'
         ? <div className="wb-page simple-page"><header className="wb-head"><div><h1>Home</h1><p>{viewer.channelName || 'Your channel'}</p></div></header>
-          {voiceHome}
+          <MarketAttention briefing={marketBriefing} lead onOpen={openTarget} />
+          <ConversationOpportunities briefing={marketBriefing} compact onOpen={openTarget} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} />
+          {!marketBriefing && voiceHome}
           {channelNext.length > 0 && <section className="wb-card voice-roll-card" aria-labelledby="channel-home-next">
             <h2 id="channel-home-next">Next up</h2>
             <ul className="wb-list">{channelNext.map(({ label, request }) => <li key={label}>
@@ -1754,10 +1761,10 @@ function StudioApp({ api }) {
         : channelTab === 'assets'
         ? <ChannelAssets api={api} web={web} view={channelView} viewer={viewer} busy={busy} action={runAction} cache={channelCache} onCache={(key, url) => setChannelCache((current) => ({ ...current, [key]: url }))} focusThemeId={channelFocus} imagesReady={studioState.capabilities?.imagesConfigured ?? true} />
         : SHARED_PAGES[channelTab] ? renderSharedPage(channelTab)
-          : <ChannelTrends onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
+          : <ChannelTrends onOpenResults={canResults ? id => openTarget({ kind: 'publication', id }) : undefined} marketBriefing={marketBriefing} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
     </main>
     : mode === 'simple'
-      ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={inboxState} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>
+      ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={inboxState} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} marketBriefing={marketBriefing} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>
       : <main className="workspace" key={`classic-${roleEpoch}`}>
         <Header title={classicTitle} workspaceName={contentWorkspace?.name || (web ? 'Shared studio' : 'Workspace')} busy={busy} background={backgroundLabels} onRefresh={() => runAction(refresh)} />
         <div className={`content${active === 'sheets' ? ' content-fill' : active === 'chat' ? ' content-fit' : ''}`} ref={contentRef}>

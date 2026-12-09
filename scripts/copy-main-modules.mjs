@@ -55,6 +55,8 @@ const copies = [
   ['src/main/creator-pages.js', 'out/main/creator-pages.js'],
   ['src/main/program-influencers.js', 'out/main/program-influencers.js'],
   ['src/shared/trend-opportunity.js', 'out/shared/trend-opportunity.js'],
+  ['src/main/market-demo.js', 'out/main/market-demo.js'],
+  ['src/main/audience-platforms.js', 'out/main/audience-platforms.js'],
   ['src/shared/voice-coverage.js', 'out/shared/voice-coverage.js'],
   ['src/shared/share-of-voice.js', 'out/shared/share-of-voice.js'],
   // One workspace or several (package.json studioWorkspace, STUDIO_WORKSPACE_MODE).

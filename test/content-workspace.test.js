@@ -36,6 +36,28 @@ async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(pro
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it('serves sample market data only in the demo workspace and carries its publication receipt', async () => {
+    vi.stubEnv('STUDIO_MARKET_DEMO', '1');
+    let h;
+    try {
+      h = harness({ editorialTrends: true, clock: () => new Date('2026-12-09T18:00:00Z') });
+      h.api.startResearchScheduler();
+      expect((await h.api.readMarketBriefing()).conversations).toEqual([]);
+      h.api.selectContentWorkspace('market-briefing-demo');
+      const briefing = await h.api.readMarketBriefing();
+      expect(briefing.sample).toBe(true);
+      expect(briefing.news).toHaveLength(1);
+      expect(briefing.conversations).toHaveLength(7);
+      expect(new Set(briefing.conversations.map(row => row.platform))).toEqual(new Set(['x', 'linkedin', 'reddit']));
+      expect(briefing.ranked).toHaveLength(3);
+      const result = await h.api.readPublicationResults({ publicationId: briefing.publications['theme-market-demo-0'].id });
+      expect(result.entries[0].observations[0].metrics).toMatchObject({ reactions: 48, comments: 13 });
+    } finally {
+      h?.api.stopResearchScheduler();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('surfaces supported trends without a quota and keeps review and report requests independent', async () => {
     const h = harness({ count: 16, editorialTrends: true, clock: () => new Date('2026-09-21T18:00:00Z'),
       runAI: (request, _calls, original) => {

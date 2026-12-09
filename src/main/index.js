@@ -1946,6 +1946,7 @@ const contentWorkspace = createContentWorkspace({
   // A burst of saves during a run shares one write of the state file every quarter second (content-workspace.js save).
   saveCoalesceMs: 250,
   editorialTrends: WEB_RUNTIME,
+  audiencePlatformFetch: WEB_RUNTIME ? globalThis.fetch : null,
   isDraining: () => WEB_RUNTIME && Boolean(require('./web-runtime').settings?.draining),
   // A first launch opens in the edition this build is packaged for; saved state always wins after that.
   defaultWorkspaceId: packageConfig.studioDefaultWorkspace || 'general',
@@ -2248,7 +2249,7 @@ handle('studio:creatorPage', async (_, input = {}) => {
   return creatorPages.edit(input, context);
 });
 
-const studioMethods = ['saveChannelReference', 'readChannelReference', 'removeChannelReference', 'readChannelSettings', 'saveChannelKnowledge', 'saveCustomChannel', 'saveChannelAssetType', 'saveChannelFormatExamples', 'removeCustomChannel', 'saveChannelInstructions', 'revertChannelInstructions', 'contentCatalog', 'selectContentWorkspace', 'saveContentWorkspace', 'saveResearchProgram', 'startResearchRun', 'approveResearchThemes', 'decideResearchTheme', 'setTrendArchived', 'continueResearchRun', 'createContentRun', 'cancelStudioRun', 'retryStudioRun', 'readStudioRun', 'readProgramInfluencers', 'decideProgramInfluencer', 'exportStudioRun', 'readStudioAsset', 'openStudioAsset', 'importStudioSource', 'publishStudioRun', 'saveWorkspaceTaxonomy', 'saveReferenceDoc', 'readReferenceDoc', 'deleteReferenceDoc', 'importProductRegistry', 'estimateResearchProgram', 'setThemeStatus', 'planAssetKit', 'createAssetKit', 'readBrandImage', 'setBrandImageRole', 'removeBrandImage', 'editStudioAsset', 'restoreStudioAsset', 'estimateQuickScan', 'startQuickScan', 'readTrendHistory', 'readTrendPosts', 'readShareOfVoice', 'readShareOfVoiceOverview', 'configureShareOfVoice', 'saveShareOfVoice', 'importShareOfVoice', 'listPrompts', 'readPrompt', 'previewPrompt', 'diffPromptVersions', 'estimatePromptTest', 'savePromptVersion', 'revertPrompt', 'testPrompt', 'setPromptLock', 'setAssetStatus', 'readPublicationResults', 'refreshLinkedInPublication', 'readTrendOpportunities', 'savePublicationObservation', 'savePublicationReminder'];
+const studioMethods = ['saveChannelReference', 'readChannelReference', 'removeChannelReference', 'readChannelSettings', 'saveChannelKnowledge', 'saveCustomChannel', 'saveChannelAssetType', 'saveChannelFormatExamples', 'removeCustomChannel', 'saveChannelInstructions', 'revertChannelInstructions', 'contentCatalog', 'selectContentWorkspace', 'saveContentWorkspace', 'saveResearchProgram', 'startResearchRun', 'approveResearchThemes', 'decideResearchTheme', 'setTrendArchived', 'continueResearchRun', 'createContentRun', 'cancelStudioRun', 'retryStudioRun', 'readStudioRun', 'readProgramInfluencers', 'decideProgramInfluencer', 'exportStudioRun', 'readStudioAsset', 'openStudioAsset', 'importStudioSource', 'publishStudioRun', 'saveWorkspaceTaxonomy', 'saveReferenceDoc', 'readReferenceDoc', 'deleteReferenceDoc', 'importProductRegistry', 'estimateResearchProgram', 'setThemeStatus', 'planAssetKit', 'createAssetKit', 'readBrandImage', 'setBrandImageRole', 'removeBrandImage', 'editStudioAsset', 'restoreStudioAsset', 'estimateQuickScan', 'startQuickScan', 'readTrendHistory', 'readTrendPosts', 'readShareOfVoice', 'readShareOfVoiceOverview', 'configureShareOfVoice', 'saveShareOfVoice', 'importShareOfVoice', 'listPrompts', 'readPrompt', 'previewPrompt', 'diffPromptVersions', 'estimatePromptTest', 'savePromptVersion', 'revertPrompt', 'testPrompt', 'setPromptLock', 'setAssetStatus', 'readPublicationResults', 'refreshLinkedInPublication', 'readTrendOpportunities', 'readMarketBriefing', 'savePublicationObservation', 'savePublicationReminder'];
 // Work that spends checks first that every connection and model it will use is ready (ai-connections.js preflight): the
 // tasks it resolves now (a run's own snapshot for continue and retry), each checked on its own connection.
 const programFor = (payload) => contentWorkspace.publicState().programs.find((program) => program.id === payload?.programId) || null;
@@ -2616,19 +2617,21 @@ const helpSafe = (read, fallback = null) => { try { return read() ?? fallback; }
 const programSetup = require('../shared/program-setup');
 const websiteSetup = require('./website-setup');
 const websiteSetupsInFlight = new Set();
-function programSetupPrompt(request) {
+function programSetupPrompt(request, platformGuide = contentWorkspace.audiencePlatformGuide(request)) {
   const editionId = contentWorkspace.activeWorkspace()?.editionId || 'general';
   const blocks = helpSafe(() => contentWorkspace.promptEffective('assistant.program-setup').blocks);
-  return programSetup.setupPrompt(request, { editionId, blocks });
+  return programSetup.setupPrompt(request, { editionId, blocks, platformGuide });
 }
 function estimateProgramSetup(payload = {}) {
   const website = payload.websiteMode ? websiteSetup.websiteRequest(payload) : null;
-  const prompt = website ? websiteSetup.websitePrompt(website) : programSetupPrompt(programSetup.setupRequest(payload));
+  const request = website || programSetup.setupRequest(payload);
+  const platformGuide = contentWorkspace.audiencePlatformGuide(request);
+  const prompt = website ? websiteSetup.websitePrompt(website, [], platformGuide) : programSetupPrompt(request, platformGuide);
   const task = aiRouting.resolve('assistant.program-setup');
   const estimate = require('./ask-estimate').askEstimate({ route: task.route, price: task.price || null, fallback: task.model ? modelPrice(task.model) : null, prefixChars: 0, bodyChars: prompt.length + (website ? websiteSetup.EVIDENCE_CHAR_LIMIT : 0), outputTokens: 4000 });
   const problem = website && !getKey('APIFY_API_TOKEN') ? keyNeeded('APIFY_API_TOKEN', 'Connect Apify in Settings to research a website.') : task.problem || '';
   return { route: task.route, routeLabel: aiRouting.routeLabel(task.route), model: task.model || '', modelLabel: task.modelLabel || task.model || '', metered: estimate?.metered !== false, estimateUsd: estimate?.firstUsd ?? null, problem,
-    ...(website ? { website: website.url, pageLimit: websiteSetup.PAGE_LIMIT } : {}) };
+    platformGuide, ...(website ? { website: website.url, pageLimit: websiteSetup.PAGE_LIMIT } : {}) };
 }
 async function suggestVoiceTracking({ name, query, brand, competitors, sample }) {
   if (WEB_RUNTIME && require('./web-runtime').settings?.draining) throw new Error('The studio is restarting. Try again shortly.');
@@ -2666,11 +2669,12 @@ async function suggestVoiceTracking({ name, query, brand, competitors, sample })
 async function suggestProgramSetup(payload = {}) {
   if (payload.websiteMode) return suggestWebsiteSetup(payload);
   const request = programSetup.setupRequest(payload);
-  const prompt = programSetupPrompt(request);
+  const platformGuide = contentWorkspace.audiencePlatformGuide(request);
+  const prompt = programSetupPrompt(request, platformGuide);
   const jobId = `setup-${randomUUID()}`; const dir = dataPath('help', 'calls', jobId); fs.mkdirSync(dir, { recursive: true });
   try {
     const result = await generateStructuredOutput({ taskId: 'assistant.program-setup', schema: programSetup.SETUP_SCHEMA, prompt, workspaceDir: dir, outputPath: path.join(dir, 'answer.json'), jobId, maxBudgetUsd: 2, timeoutMs: 180000 });
-    return { ...programSetup.cleanSetup(result.output, request.existingSources), costUsd: Number.isFinite(result.receipt?.costUsd) ? result.receipt.costUsd : null };
+    return { ...programSetup.cleanSetup(result.output, request.existingSources), platformGuide, costUsd: Number.isFinite(result.receipt?.costUsd) ? result.receipt.costUsd : null };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 async function suggestWebsiteSetup(payload) {
@@ -2691,8 +2695,10 @@ async function suggestWebsiteSetup(payload) {
     const runner = createApifyRunner({ token, Client: ApifyClient, maxRetries: 0 });
     const research = await websiteSetup.collectWebsite(request, runner);
     fs.mkdirSync(dir, { recursive: true });
-    const result = await generateStructuredOutput({ taskId, task, schema: websiteSetup.websiteSchema(request), prompt: websiteSetup.websitePrompt(request, research.evidence), workspaceDir: dir, outputPath: path.join(dir, 'answer.json'), jobId, maxBudgetUsd: websiteSetup.AI_LIMIT_USD, timeoutMs: 120000 });
-    return websiteSetup.cleanWebsiteDraft(request, result.output, research);
+    const initialGuide = contentWorkspace.audiencePlatformGuide(request);
+    const result = await generateStructuredOutput({ taskId, task, schema: websiteSetup.websiteSchema(request), prompt: websiteSetup.websitePrompt(request, research.evidence, initialGuide), workspaceDir: dir, outputPath: path.join(dir, 'answer.json'), jobId, maxBudgetUsd: websiteSetup.AI_LIMIT_USD, timeoutMs: 120000 });
+    const draft = websiteSetup.cleanWebsiteDraft(request, result.output, research);
+    return { ...draft, platformGuide: contentWorkspace.audiencePlatformGuide({ ...request, ...draft.about, audience: draft.knowledge?.audience }) };
   } finally {
     websiteSetupsInFlight.delete(identity);
     fs.rmSync(dir, { recursive: true, force: true });

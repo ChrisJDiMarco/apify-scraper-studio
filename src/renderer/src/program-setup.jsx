@@ -20,6 +20,8 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const money = (value) => (Number.isFinite(Number(value)) ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value)) : '');
 const STEPS = [['about', 'About'], ['sources', 'Sources'], ['brand', 'Brand'], ['schedule', 'Schedule'], ['review', 'Review']];
 const PLATFORMS = [['x', 'X accounts', 'x', 'Handles, one per line'], ['linkedin', 'LinkedIn people and pages', 'linkedin-profile', 'Profile or company URLs, one per line'], ['reddit', 'Subreddits', 'reddit', 'Names, one per line']];
+const PLATFORM_NAMES = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit', youtube: 'YouTube', bluesky: 'Bluesky',
+  hackernews: 'Hacker News', stackexchange: 'Stack Exchange', instagram: 'Instagram', tiktok: 'TikTok' };
 const BRAND_FIELDS = [['name', 'Brand name', 160], ['audience', 'Who it serves', 4000], ['positioning', 'How it positions itself', 6000], ['voice', 'Voice', 4000], ['editorialRules', 'Editorial rules', 6000], ['forbiddenClaims', 'Claims to avoid', 6000]];
 const WORKSPACE_FIELDS = [...BRAND_FIELDS, ['icp', 'Ideal customer profile', 6000], ['productContext', 'Product context', 6000]];
 const lines = (value) => [...new Set(String(value || '').split(/[\n,]+/).map((row) => row.trim()).filter(Boolean))];
@@ -32,7 +34,7 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
   const workspaceBrandEmpty = !String(knowledge.name || '').trim();
   const firstWorkspaceBrand = firstRun && workspaceBrandEmpty && typeof api.saveContentWorkspace === 'function';
   const [step, setStep] = useState(0);
-  const [about, setAbout] = useState({ company: firstRun ? '' : knowledge.name || '', website: '', vertical: '', focus: '', name: '' });
+  const [about, setAbout] = useState({ company: firstRun ? '' : knowledge.name || '', website: '', vertical: '', audience: '', focus: '', name: '' });
   // The workspace's brand, unless the program is for another one (or this is the studio's first setup without one).
   const [brandMode, setBrandMode] = useState('workspace');
   const [brand, setBrand] = useState(() => Object.fromEntries(WORKSPACE_FIELDS.map(([key]) => [key, firstWorkspaceBrand ? knowledge[key] || '' : ''])));
@@ -45,9 +47,12 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
   const [saved, setSaved] = useState(null);
   const [people, setPeople] = useState(false);
   const [websiteDraft, setWebsiteDraft] = useState(null);
+  const [platformFit, setPlatformFit] = useState(null);
   const companyEdited = useRef(false);
   const name = about.name.trim() || [about.company.trim(), about.focus.trim()].filter(Boolean).join(' · ').slice(0, 120);
   const set = (setter) => (key) => (event) => setter((current) => ({ ...current, [key]: event.target.value }));
+  const fitKey = JSON.stringify([about.vertical, about.audience, about.focus]);
+  const guide = platformFit?.key === fitKey ? platformFit.guide : null;
 
   function addSuggestedSources(result) {
     const nextSources = {};
@@ -64,27 +69,37 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
 
   function applyWebsiteDraft(result) {
     const keepCompany = companyEdited.current;
-    setAbout((current) => fillEmptyFields(keepCompany ? current : { ...current, company: '' }, { ...result.about, company: result.about.company || current.company }));
+    const nextAbout = fillEmptyFields(keepCompany ? about : { ...about, company: '' }, { ...result.about, audience: result.knowledge?.audience, company: result.about.company || about.company });
+    setAbout(nextAbout);
+    if (result.platformGuide) setPlatformFit({ key: JSON.stringify([nextAbout.vertical, nextAbout.audience, nextAbout.focus]), guide: result.platformGuide });
     setBrand((current) => fillEmptyFields(current, { ...result.knowledge, name: result.about.company || about.company }));
     addSuggestedSources({ sources: result.sources });
     setWebsiteDraft(result);
   }
 
-  async function suggest() {
+  async function suggest(preview = false) {
     setProblem('');
     if (!about.company.trim() || !about.vertical.trim()) { setStep(0); setProblem('Add the company and its vertical first.'); return; }
     const request = { company: about.company, website: about.website, vertical: about.vertical, focus: about.focus, wantBrand: !websiteDraft && (brandMode === 'own' || (firstRun && workspaceBrandEmpty)), wantSources: true };
+    if (about.audience.trim()) request.audience = about.audience;
     const existingSources = Object.fromEntries(PLATFORMS.map(([platform]) => [platform, [
       ...lines(own[platform]), ...(websiteDraft ? list(suggested?.sources?.[platform]).map(row => row.target) : []),
     ]]).filter(([, targets]) => targets.length));
     if (Object.keys(existingSources).length) request.existingSources = existingSources;
-    let estimate = null; try { estimate = await api.estimateProgramSetup(request); } catch (failure) { setProblem(failure?.message || 'The estimate couldn’t be made.'); return; }
+    let estimate = null;
+    if (preview) setWorking('preview');
+    try { estimate = await api.estimateProgramSetup(request); }
+    catch (failure) { setProblem(failure?.message || 'The estimate couldn’t be made.'); return; }
+    finally { if (preview) setWorking(''); }
+    if (estimate?.platformGuide) setPlatformFit({ key: fitKey, guide: estimate.platformGuide });
+    if (preview) return;
     if (estimate?.problem) { setProblem(estimate.problem); return; }
     const ok = await confirm({ title: 'Ask AI for suggestions?', lines: [estimate?.metered === false ? `Runs on ${estimate.routeLabel}, which doesn’t report what it spends.` : `About ${money(estimate?.estimateUsd) || 'a few cents'} on ${estimate?.modelLabel || 'the studio’s model'} (${estimate?.routeLabel || 'Settings › Model routing'}).`, request.wantBrand ? 'Review the suggested sources and brand before you save the program.' : 'Review the suggested sources before you save the program.'], confirmLabel: 'Suggest' });
     if (!ok) return;
     setWorking('suggest');
     try {
       const result = await api.suggestProgramSetup(request);
+      if (result?.platformGuide) setPlatformFit({ key: fitKey, guide: result.platformGuide });
       if (websiteDraft) addSuggestedSources(result);
       else {
         setSuggested(result);
@@ -151,6 +166,7 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
           fallback={<label className="studio-field"><span>Website <em>(optional)</em></span><input value={about.website} maxLength={300} onChange={set(setAbout)('website')} placeholder="https://www.example.com" /></label>} />
         <label className="studio-field"><span>Company</span><input value={about.company} maxLength={120} onChange={(event) => { companyEdited.current = true; set(setAbout)('company')(event); }} placeholder="Acme" /></label>
         <label className="studio-field"><span>Vertical or industry</span><input value={about.vertical} maxLength={200} onChange={set(setAbout)('vertical')} placeholder="e.g. Outdoor retail, or B2B software" /></label>
+        <label className="studio-field"><span>Who are you trying to reach? <em>(optional)</em></span><input value={about.audience} maxLength={300} onChange={set(setAbout)('audience')} placeholder="e.g. In-house SEO leads at midsize retailers" /></label>
         <label className="studio-field"><span>What should research follow?</span><textarea rows={3} value={about.focus} maxLength={500} onChange={set(setAbout)('focus')} placeholder="e.g. What customers say about the problems your product solves" /></label>
         <label className="studio-field"><span>Program name <em>(optional)</em></span><input value={about.name} maxLength={120} onChange={set(setAbout)('name')} placeholder={name || 'Company · focus'} /></label>
         <ProgramOverlap draft={currentProgram} programs={programs} />
@@ -162,7 +178,20 @@ export function ProgramSetup({ api, workspace, programs = [], firstRun = false, 
       {STEPS[step][0] === 'sources' && <>
         {websiteDraft && <p className="studio-hint">Review the sources from website research. You can look for more or add your own below.</p>}
         {typeof api.estimateProgramSetup === 'function' && typeof api.suggestProgramSetup === 'function' && <div className="program-setup-suggest"><div><strong>Find sources to follow</strong><p>Add recommended X accounts, LinkedIn people and pages, and subreddits to this draft. Review why each fits your research before saving.</p></div>
-          <button type="button" className="simple-primary" {...writeProps(viewer, Boolean(working))} onClick={suggest}>{working === 'suggest' ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}{websiteDraft ? 'Find more sources' : suggested ? 'Suggest again' : 'Suggest sources'}</button></div>}
+          <div className="program-setup-actions"><button type="button" className="simple-quiet" disabled={Boolean(working)} onClick={() => suggest(true)}>{working === 'preview' ? 'Checking…' : 'Preview platform fit'}</button>
+          <button type="button" className="simple-primary" {...writeProps(viewer, Boolean(working))} onClick={() => suggest()}>{working === 'suggest' ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}{websiteDraft ? 'Find more sources' : suggested ? 'Suggest again' : 'Suggest sources'}</button></div></div>}
+        {guide && <section className="program-setup-platform" aria-label="Audience platform guide">
+          <h3>Where to look for {guide.audience}</h3>
+          {!guide.rows.length && <p className="studio-hint">This audience has limited evidence so far. Start with accounts or communities you know, then review what those sources yield.</p>}
+          <ul className="program-audience-platforms">{guide.rows.map(row => <li key={row.platform}>
+            <div><strong>{PLATFORM_NAMES[row.platform] || row.platform}</strong><span>{row.available ? 'Available to collect' : 'Research lead'}</span></div>
+            <p>{row.reason}</p>
+            {row.programSample && <small>{row.programSample.posts} posts retained across {row.programSample.runs} related studio runs</small>}
+            {row.publicSample && <small>Public sample, checked {new Date(row.publicSample.checkedAt).toLocaleDateString()} · {row.publicSample.count} matching items</small>}
+            {list(row.publicSample?.examples).map(example => <WebsiteSourceLink key={example.url} url={example.url}>{example.title}</WebsiteSourceLink>)}
+            {!row.programSample && !row.publicSample && <small>Lead to validate with your audience</small>}
+          </li>)}</ul>
+        </section>}
         <ProgramOverlap draft={currentProgram} programs={programs} compareFocus={false} />
         {suggested?.notes && <p className="studio-hint">{suggested.notes}</p>}
         {suggested?.dropped > 0 && <p className="studio-hint">{suggested.dropped} suggestion{suggested.dropped === 1 ? ' wasn’t' : 's weren’t'} a valid account, page or subreddit, so {suggested.dropped === 1 ? 'it was' : 'they were'} left out.</p>}

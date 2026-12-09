@@ -12,6 +12,7 @@ import { ProgramsPanel } from './home-programs.jsx';
 import { InboxRecent } from './inbox-view.jsx';
 import { AutomationsCard } from './workflows-view.jsx';
 import { defaultProgram, lastProgramId, readChoice, rememberProgram, saveChoice } from './choices.js';
+import { ConversationOpportunities, MarketAttention } from './market-briefing.jsx';
 import './weekly-briefing.css';
 
 // Home in both layouts: what this week brought and what needs this person. At a glance (four tiles: Needs your OK, Ready
@@ -119,7 +120,7 @@ export function briefingMarkdown(data, { changes = null, origin = '' } = {}) {
   return parts.length > 1 ? [...parts, studio].filter(Boolean).join('\n\n') : [`${title}\n\nQuiet week so far. New trends show up here after the next research run.`, studio].filter(Boolean).join('\n\n');
 }
 
-export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout = 'simple', busy = false, board = null, now = null, onInboxRead, onOpenTarget, onDecide, onDecideWithNote, onAsk, onOpenTracker, onStartResearch, linkOrigin = '', postsApi = null, onWriteReports, onRetryRun, onMakeAssets, onCreate, web: webIn, onNotice, onOpenProgramPage, onOpenResearchData, onOpenActivity, voiceSummary, onOpenBriefing, onBackToHome }) {
+export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout = 'simple', busy = false, board = null, now = null, onInboxRead, onOpenTarget, onDecide, onDecideWithNote, onAsk, onOpenTracker, onStartResearch, linkOrigin = '', postsApi = null, onWriteReports, onRetryRun, onMakeAssets, onCreate, web: webIn, onNotice, onOpenProgramPage, onOpenResearchData, onOpenActivity, voiceSummary, onOpenBriefing, onBackToHome, marketBriefing, onOpenVoice }) {
   const contextViewer = useViewer(); const viewer = viewerIn || contextViewer;
   const can = (method) => canCall(viewer, method); const canRun = (method) => canRunCall(viewer, method);
   const data = useMemo(() => briefingData({ state, viewer, now: now || new Date(), board }), [state.contentStudio, viewer, board, now]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -222,9 +223,11 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
         <button type="button" className={step.tone === 'attention' ? 'wb-quiet' : 'wb-primary'} {...(['write-reports', 'retry', 'make-assets'].includes(step.action.kind) ? writeProps(viewer, busy) : {})} onClick={() => runStep(step)}>{step.action.label}</button>
       </li>)}</ul>
     </section>;
-  if (voiceSummary) return <div className="wb-page simple-page" data-layout={layout}>
+  if (voiceSummary || marketBriefing) return <div className="wb-page simple-page" data-layout={layout}>
     <header className="wb-head"><div><h1>Home</h1><p>{workspace?.name || 'Your studio'}</p></div></header>
-    {voiceSummary}
+    <MarketAttention briefing={marketBriefing} lead onOpen={onOpenTarget} />
+    <ConversationOpportunities briefing={marketBriefing} compact onOpen={onOpenTarget} onOpenVoice={onOpenVoice} />
+    {!marketBriefing && voiceSummary}
     <section className="wb-card voice-roll-card" aria-labelledby="home-briefing-preview">
       <header className="voice-roll-header"><div><h2 id="home-briefing-preview">Your briefing</h2><p>{subtitle}</p></div><button type="button" className="simple-quiet" onClick={onOpenBriefing}>View full briefing <ArrowRight size={16} aria-hidden="true" /></button></header>
       {problem && <p className="wb-problem" role="alert">{problem}</p>}

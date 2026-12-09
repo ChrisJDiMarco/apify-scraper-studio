@@ -10,7 +10,7 @@ const researchPrompts = require('../shared/research-prompts');
 const intel = require('../shared/research-intel');
 const voice = require('../shared/share-of-voice');
 const { dailyCoverage, singleCompleteRoster } = require('../shared/voice-coverage');
-const { trendOpportunity } = require('../shared/trend-opportunity');
+const { trendOpportunity, freshConversations, compareConversations, CONVERSATION_WINDOW } = require('../shared/trend-opportunity');
 const programScope = require('./program-scope');
 const { summarizeInfluencers } = require('./program-influencers');
 const results = require('./publication-results');
@@ -96,7 +96,7 @@ const LEGACY_SEMRUSH_BRAND_FIELDS = Object.freeze({
 // onRunEvent (optional) hears when a run started from an Ask AI conversation reaches a point worth posting there (a quick
 // scan's trends report, trends waiting for an OK, reports written, a stop): { type, key, identityId, conversationId, run,
 // report?, error?, attempt? } → { messageId } | null (src/main/ask-followups.js). It never fails a run.
-function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, getCallerChannel = () => '', trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates, editorialTrends = false, measureLinkedInPublication, canMeasureLinkedIn = () => false, getPublicationPlans = () => [] } = {}) {
+function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, getCallerChannel = () => '', trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates, editorialTrends = false, audiencePlatformFetch = null, measureLinkedInPublication, canMeasureLinkedIn = () => false, getPublicationPlans = () => [] } = {}) {
   if (!root || typeof runAI !== 'function') throw new Error('Studio storage and AI host are required.');
   // One workspace or several (src/main/workspace-policy.js). Single mode keeps one workspace of the package's edition,
   // shown as policy.name (Main); the others are hidden (archived), never deleted. See migrateWorkspacePolicy below.
@@ -135,12 +135,19 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   let researchScheduleTimer;
   let officialUpdateRequest;
   let nextOfficialUpdateCheck = 0;
+  const marketDemoEnabled = editorialTrends && process.env.STUDIO_MARKET_DEMO === '1' && policy.mode !== 'single';
   function file(runId, name) { safeId(runId); const dir = path.join(root, 'runs', runId); fs.mkdirSync(dir, { recursive: true }); return path.join(dir, name); }
   // A private temp file, fsync, rename (retried on Windows while a scanner holds the file), then fsync the folder; a
   // failed write leaves no temp file behind (src/shared/durable-write.js).
   function writeBytes(target, data) { writeFileDurable(target, data); }
   function write(target, data) { writeBytes(target, JSON.stringify(data, null, 2)); }
   function read(target) { return JSON.parse(fs.readFileSync(target, 'utf8')); }
+  const audienceIndexPath = path.join(root, 'audience-platforms.json');
+  const audiencePlatforms = editorialTrends ? require('./audience-platforms').createAudiencePlatformIndex({
+    clock: () => clock().getTime(), fetchImpl: audiencePlatformFetch || undefined,
+    load: () => { try { return read(audienceIndexPath); } catch (_) { return null; } },
+    save: value => write(audienceIndexPath, value),
+  }) : null;
   // Every change is in memory at once and pushed at once; the file follows. A run in progress calls save() many times a
   // second (each progress message, each batch), and each one used to pretty-print the whole state, write it and fsync
   // the file and its folder. With saveCoalesceMs set (the app sets it; tests and scripts leave it at 0 and write every
@@ -1913,6 +1920,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     return reportRun;
   }
   function writeEditorialReport(run, themeId) {
+    if (state.workspaces.find(row => row.id === run.workspaceId)?.marketDemo) throw new Error('Sample trends are for previewing the workflow.');
     if (run.type !== 'research' || run.decisions?.[themeId] !== 'approved') throw new Error('This trend is still in editor review.');
     const theme = run.themes.find(row => row.id === themeId);
     if (!theme) throw new Error('This trend is unavailable.');
@@ -2627,7 +2635,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     stopResearchScheduler();
     const tick = () => {
       void checkOfficialSearchUpdates();
-      try { return checkDueResearchSchedules(); }
+      if (audiencePlatformFetch && !shuttingDown && !isDraining()) audiencePlatforms?.refresh().catch(() => {});
+      try { refreshMarketDemo(); return checkDueResearchSchedules(); }
       // One failed tick (a save that threw on a full disk, say) must not end scheduled research until the next restart:
       // the timer stays, and the next tick tries again.
       catch (error) { console.error('Research scheduler tick failed; it will try again:', safeError(error)); return [{ status: 'failed', error: safeError(error) }]; }
@@ -2635,6 +2644,66 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     researchScheduleTimer = setInterval(tick, 30000);
     researchScheduleTimer.unref?.();
     return tick();
+  }
+  function audiencePlatformGuide(request = {}) {
+    if (!audiencePlatforms) return null;
+    const workspaceId = currentWorkspaceId();
+    const scope = callerPrograms();
+    const words = value => new Set(String(value || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+    const interests = words([request.vertical, request.focus, request.audience].join(' '));
+    const programs = new Set(state.programs.filter(row => row.workspaceId === workspaceId && (!scope || scope.has(row.id)) &&
+      [...words([row.name, row.goal, row.query].join(' '))].some(word => interests.has(word) && !/^(?:the|and|for|with|from|that|research|program)$/.test(word))).map(row => row.id));
+    const cutoff = clock().getTime() - 30 * 86400000;
+    const observed = new Map();
+    for (const run of state.researchRuns) {
+      if (run.workspaceId !== workspaceId || !programs.has(run.programId) || ['quick-scan', 'official-search'].includes(run.origin) || Date.parse(run.createdAt) < cutoff) continue;
+      for (const [platform, count] of Object.entries(run.coverage?.platformCounts || {})) {
+        if (!['x', 'linkedin', 'reddit'].includes(platform) || !Number.isFinite(count) || count < 1) continue;
+        const summary = observed.get(platform) || { platform, posts: 0, runs: 0, lastAt: '' };
+        summary.posts += count;
+        summary.runs++;
+        if (run.createdAt > summary.lastAt) summary.lastAt = run.createdAt;
+        observed.set(platform, summary);
+      }
+    }
+    return audiencePlatforms.recommendations(request, [...observed.values()]);
+  }
+  function refreshMarketDemo() {
+    if (!marketDemoEnabled || isDraining()) return;
+    const workspaceId = 'market-briefing-demo';
+    const existing = state.workspaces.find(row => row.id === workspaceId);
+    const now = clock().getTime();
+    if (existing && (!existing.marketDemo || existing.archived || now - Date.parse(existing.updatedAt) < 12 * 3600000)) return;
+    const demo = require('./market-demo');
+    const sample = demo.marketDemo(now);
+    const comparison = demo.demoVoiceComparison();
+    const validated = research.validateResearchProgram(sample.program);
+    const program = { ...validated, ...sample.program, schedule: validated.schedule, shareOfVoice: voice.validateTracking({
+      enabled: true, terms: comparison.topics.map(row => row.term), brands: comparison.settings.brands,
+    }) };
+    const at = hours => new Date(now - hours * 3600000).toISOString();
+    const asset = { id: 'asset-demo-search-checklist', workspaceId, runId: 'content-demo-search',
+      title: 'Sample · AI search measurement checklist', deliverableId: 'social-post-pack', kind: 'text', createdAt: at(40),
+      reviewStatus: 'published', review: { status: 'published', link: 'https://www.linkedin.com/feed/update/urn:li:activity:9100009/',
+        publishedAt: at(28), at: at(27), by: SYSTEM } };
+    const channelId = kit().kitFolders('semrush').find(folder => folder.short === 'Social')?.id || 'social';
+    const attachment = { assetId: asset.id, title: asset.title, themeId: sample.run.themes[0].id,
+      themeTitle: sample.run.themes[0].name, programId: program.id, channelId, format: asset.deliverableId };
+    const publication = results.recordPublication([], { workspaceId, attachment, link: results.publicationLink(asset.review.link),
+      input: { publishedAt: at(28), account: 'Example Search' }, by: SYSTEM, now: at(27) });
+    const observed = results.withObservation(publication, results.observationFor({ observedAt: at(4),
+      metrics: { reactions: 48, comments: 13, impressions: 2850 }, by: SYSTEM }, at(0)));
+    const replace = (rows, value) => [value, ...rows.filter(row => row.id !== value.id)];
+    write(file(sample.run.id, 'evidence.json'), { items: sample.items });
+    write(file(sample.run.id, 'input.json'), { program, datasetIds: [] });
+    state.workspaces = replace(state.workspaces, { ...sample.workspace, createdAt: existing?.createdAt || sample.workspace.createdAt });
+    state.programs = replace(state.programs, program);
+    state.researchRuns = replace(state.researchRuns, sample.run);
+    state.contentRuns = replace(state.contentRuns, { id: asset.runId, workspaceId, type: 'content', status: 'succeeded',
+      researchRunId: sample.run.id, themeId: attachment.themeId, title: asset.title, costUsd: 0, createdAt: at(40) });
+    state.assets = replace(state.assets, asset);
+    state.publications = replace(state.publications, observed);
+    save();
   }
   // Preserve server-owned execution metadata; never trust dates or run IDs posted by the renderer
   // or carried in a setup file. Editing program copy alone preserves the cadence.
@@ -2669,7 +2738,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   const api = {
     withWorkspace: (workspaceId, fn) => workspaceContext.run(workspaceId, fn),
     defaultWorkspaceId: () => state.activeWorkspaceId,
-    publicState, flushSave, recoverInterrupted, interruptActiveWork, checkDueResearchSchedules, checkOfficialSearchUpdates, startResearchScheduler, stopResearchScheduler,
+    publicState, flushSave, recoverInterrupted, interruptActiveWork, checkDueResearchSchedules, checkOfficialSearchUpdates, startResearchScheduler, stopResearchScheduler, audiencePlatformGuide,
     // Create content offers every deliverable but the kit-only short video.
     contentCatalog() {
       const w = workspace();
@@ -3521,6 +3590,87 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return require('../shared/research-story-check').checkResearchStory({
         query: storyQuery, run, program: input.program, items: evidence.items || [], datasets, readDataset,
       }).then((storyCheck) => ({ ...publicRun(run), storyCheck }));
+    },
+    async readMarketBriefing({ programId } = {}) {
+      const studio = state.workspaces.find(row => row.id === currentWorkspaceId());
+      const scope = callerPrograms();
+      const channel = getCallerChannel();
+      const now = clock().getTime();
+      const result = { news: [], lead: null, conversations: [], ranked: [], publications: {}, hasRecentSocialEvidence: false };
+      if (!editorialTrends || !studio || (callerRole() === 'channel' && !channel)) return result;
+      if (studio.marketDemo) result.sample = true;
+      const selected = programId ? scopedProgram(programId).id : '';
+      const programs = new Map(state.programs.filter(row => row.workspaceId === studio.id && (!scope || scope.has(row.id))
+        && (!selected || row.id === selected)).map(program => [program.id, program]));
+      const researchRuns = state.researchRuns.filter(run => run.workspaceId === studio.id && programs.has(run.programId) && run.origin !== 'quick-scan');
+      const runById = new Map(researchRuns.map(run => [run.id, run]));
+      const trends = require('./channel-view').readyTrends({
+        researchRuns, contentRuns: state.contentRuns, assets: state.assets, themes: state.themes.filter(theme => theme.workspaceId === studio.id),
+      }, { includeSurfaced: true });
+      const covered = researchRuns.some(run => Date.parse(run.createdAt) > now - CONVERSATION_WINDOW && run.origin !== 'official-search' &&
+        (run.collectionReceipt?.sourceCoverage?.some(source => source.status === 'complete') || ['x', 'linkedin', 'reddit'].some(platform => run.coverage?.platformCounts?.[platform] > 0)));
+      const evidence = new Map();
+      const conversations = new Map();
+      const seenNews = [];
+      const eligible = new Set();
+      const scoreInputs = [];
+      for (const trend of trends) {
+        if (channel && trend.decidedBy?.channels.length && !trend.decidedBy.channels.includes(channel)) continue;
+        const run = runById.get(trend.researchRunId);
+        if (run.archivedThemes?.[trend.themeId]) continue;
+        const theme = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes).find(theme => theme.id === trend.themeId);
+        if (!theme) continue;
+        eligible.add(theme.id);
+        const target = { kind: 'trend', id: theme.id, runId: run.id, page: 'trends', tab: 'overview' };
+        if (!result.lead && now - Date.parse(trend.readyAt) >= 0 && now - Date.parse(trend.readyAt) < 7 * 86400000) {
+          result.lead = { title: trend.name, detail: trend.change || trend.description, kind: 'recent', at: trend.readyAt, target, programId: run.programId };
+        }
+        const news = theme.breakingNews;
+        const at = news?.officialUpdateId ? news.updatedAt || news.eventAt : news?.eventAt;
+        const age = now - Date.parse(at);
+        if (news?.key && age >= 0 && age < 48 * 3600000 && !seenNews.some(earlier => sameBreakingStory(earlier, news))) {
+          seenNews.push(news);
+          result.news.push({ key: news.key, title: news.headline || trend.name, detail: news.development || trend.description,
+            kind: news.officialUpdateId ? 'official' : 'breaking', at, target, programId: run.programId });
+        }
+        if (run.origin === 'official-search' || Date.parse(run.createdAt) <= now - CONVERSATION_WINDOW) continue;
+        if (!evidence.has(run.id)) {
+          let posts = [];
+          try { posts = read(file(run.id, 'evidence.json')).items || []; }
+          catch (error) { if (error.code !== 'ENOENT') throw error; }
+          evidence.set(run.id, new Map(posts.map(post => [post.id, post])));
+        }
+        const postIndex = evidence.get(run.id);
+        const posts = (theme.evidenceIds || []).flatMap(id => postIndex.has(id) ? [postIndex.get(id)] : []);
+        const program = programs.get(run.programId);
+        const brand = program.shareOfVoice?.brands?.[0];
+        const brandName = brand?.name || program.brand?.name || studio.knowledge?.name || (studio.editionId === 'semrush' ? 'Semrush' : '');
+        if (program.shareOfVoice?.enabled) scoreInputs.push({ program, theme, posts, target });
+        for (const post of freshConversations(posts, now, [brandName, ...(brand?.aliases || [])])) {
+          if (!conversations.has(post.key)) conversations.set(post.key, { ...post, target, trend: trend.name,
+            context: String(trend.change || trend.description || '').slice(0, 180), brand: brandName, programId: run.programId });
+        }
+      }
+      result.news.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+      result.conversations = [...conversations.values()].sort((a, b) => compareConversations(a, b, now));
+      result.hasRecentSocialEvidence = covered || result.conversations.length > 0;
+      const aggregateByProgram = new Map([...new Map(scoreInputs.map(({ program }) => [program.id, program])).values()].map(program => [
+        program.id, studio.marketDemo ? require('./market-demo').demoVoiceComparison()
+          : api.readShareOfVoice({ programId: program.id, days: 14 }, { aggregateOnly: true }).catch(() => null),
+      ]));
+      result.ranked = (await Promise.all(scoreInputs.map(async ({ program, theme, posts, target }) => {
+        const { score, reason } = trendOpportunity({ theme, posts, program, now, report: await aggregateByProgram.get(program.id) });
+        return { target, programId: program.id, trend: theme.name, score, reason };
+      }))).filter(row => row.score !== null).sort((a, b) => b.score - a.score || a.trend.localeCompare(b.trend));
+      const publications = visiblePublications().sort((a, b) => String(b.publishedAt || b.recordedAt).localeCompare(String(a.publishedAt || a.recordedAt)));
+      for (const publication of publications) {
+        const themes = new Set(publication.attachments.map(attachment => attachment.themeId).filter(id => eligible.has(id)));
+        for (const id of themes) {
+          if (result.publications[id]) { result.publications[id].count++; continue; }
+          result.publications[id] = { id: publication.id, count: 1 };
+        }
+      }
+      return result;
     },
     async readTrendOpportunities({ programId } = {}) {
       const program = scopedProgram(programId);

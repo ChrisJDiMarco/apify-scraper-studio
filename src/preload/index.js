@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('apifyStudio', {
   setPromptLock: (payload) => invoke('studio:setPromptLock', payload),
   setAssetStatus: (payload) => invoke('studio:setAssetStatus', payload),
   readTrendOpportunities: (payload) => invoke('studio:readTrendOpportunities', payload),
+  readMarketBriefing: (payload) => invoke('studio:readMarketBriefing', payload),
   readPublicationResults: (payload) => invoke('studio:readPublicationResults', payload),
   refreshLinkedInPublication: (payload) => invoke('studio:refreshLinkedInPublication', payload),
   savePublicationObservation: (payload) => invoke('studio:savePublicationObservation', payload),

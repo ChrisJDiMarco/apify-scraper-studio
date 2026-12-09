@@ -6,12 +6,13 @@ import { can, writeProps } from './viewer.js';
 import { number } from './ui.jsx';
 import { ShowMore } from './trend-kanban.jsx';
 import { PAGE } from './trend-filters.js';
+import { TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
 import './editorial-trends.css';
 
 const FILTERS = ['new', 'rising', 'steady', 'fading'];
 
 // The caller provides the editorial feed order from the trend board, newest first.
-export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, onWrite, onReview, viewer, busy }) {
+export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, onWrite, onReview, viewer, busy, marketBriefing, onOpenResults }) {
   const [momentum, setMomentum] = useState('all');
   const [category, setCategory] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -29,6 +30,7 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
   const ordered = groups.flatMap(([, items]) => items);
   const visible = new Set(ordered.slice(0, limit));
   const select = (value) => { setMomentum(value); setLimit(PAGE); };
+  const marketSignals = trendMarketSignals(marketBriefing);
   function renderRow({ card, observed, momentum }) {
     const stage = stageOf(card);
     const officialOnly = card.platforms?.length === 1 && card.platforms[0] === 'google';
@@ -41,6 +43,7 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
         <button type="button" className="simple-trend-open" onClick={() => onOpen(card)}>{card.name}</button>
         <p title={card.editorial?.newInformation || card.judgement?.change || card.description}>{card.editorial?.newInformation || card.judgement?.change || card.description}</p>
         {newsLabel && <span className="editorial-news">{newsLabel}</span>}
+        <TrendMarketSignal signal={marketSignals.get(card.themeId)} onOpenResults={onOpenResults} />
       </th>
       <td className="editorial-spark">{!officialOnly && observed?.spark?.length ? <Sparkline points={observed.spark} width={66} height={24} label={`Posts by run, oldest first: ${observed.spark.join(', ')}`} /> : <span className="editorial-muted">—</span>}</td>
       <td className="editorial-numeric" title={Number.isFinite(latestPosts) ? 'Posts in the latest observation' : 'Cited sources in this trend'}>{Number.isFinite(latestPosts) ? number(latestPosts) : card.evidenceCount && !officialOnly ? number(card.evidenceCount) : '—'}</td>
@@ -48,7 +51,7 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
       <td className="editorial-state">
         <strong>{card.stage === 'potential' ? 'Needs editor review' : card.stage === 'approved' && !card.editorialFlow ? 'Ready to write' : stage.label}</strong>
         {card.stage === 'potential' && editor && <button className="studio-link" type="button" onClick={() => onReview(card)}>Review<ArrowRight size={12} aria-hidden="true" /></button>}
-        {card.stage === 'approved' && writer && <button className="studio-link" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>Write report<ArrowRight size={12} aria-hidden="true" /></button>}
+        {card.stage === 'approved' && writer && !marketBriefing?.data?.sample && <button className="studio-link" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>Write report<ArrowRight size={12} aria-hidden="true" /></button>}
         {card.stage === 'ready' && <button className="studio-link" type="button" onClick={() => onOpen(card, 'report')}>Read report<ArrowRight size={12} aria-hidden="true" /></button>}
         {card.needsAttention && <button className="studio-link" type="button" onClick={() => onOpen(card)}>See why<ArrowRight size={12} aria-hidden="true" /></button>}
       </td>

@@ -23,6 +23,7 @@ import { useAnnouncingApi } from './help-images.js';
 import { defaultProgram, lastProgramId, readChoice, readJsonChoice, rememberProgram, saveChoice, saveJsonChoice } from './choices.js';
 import { ShowMore, TrendKanban, TrendsToolbar, useTrendMove } from './trend-kanban.jsx';
 import { EditorialTrends } from './editorial-trends.jsx';
+import { ConversationOpportunities, MarketAttention } from './market-briefing.jsx';
 import { PAGE, activeCount, cleanFilters, filterBoard, filterChoices } from './trend-filters.js';
 import { canWriteReports, useStudioActions } from './studio-actions.js';
 import { adminNames, useCan, useViewer, writeProps } from './viewer.js';
@@ -109,7 +110,7 @@ function trendIndex(history) {
 // carries the shell's own ways (App): copyLink(kind, id), openInvite(preset), viewAs(payload), openProgramDraft(draft),
 // create(kind) (the New menu) and makeAssets(request) (the asset dialog over the current page), which Ask AI's nav, the
 // report reader and Home's Next up use.
-export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, error, onDismiss, action, background = [], creatingWorkspace = false, renderPage, renderSettings, onOpenClassic, onOpenSheets, onOpenTarget, onOpenPrompt, linkOrigin: linkOriginIn, tab: shownTab, onTab, tabs = SIMPLE_TABS, settingsAllowed = true, onNotice, onNavSpot, spotRoot, shellRequest = null, shellNav = {}, reopenKey = 0, onRouteDetail, setupPages = [], onOpenSetup, voiceHome, voiceDashboard, onAddToBriefing }) {
+export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, error, onDismiss, action, background = [], creatingWorkspace = false, renderPage, renderSettings, onOpenClassic, onOpenSheets, onOpenTarget, onOpenPrompt, linkOrigin: linkOriginIn, tab: shownTab, onTab, tabs = SIMPLE_TABS, settingsAllowed = true, onNotice, onNavSpot, spotRoot, shellRequest = null, shellNav = {}, reopenKey = 0, onRouteDetail, setupPages = [], onOpenSetup, voiceHome, voiceDashboard, onAddToBriefing, marketBriefing }) {
   // Ask AI announces each picture it makes, so Assets lists it even when it was drawn behind another tab.
   const api = useAnnouncingApi(apiIn);
   const viewer = useViewer();
@@ -398,7 +399,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
     <main className="simple-main" data-tab={tab}>
       {loading ? <div className="simple-loading" role="status"><LoaderCircle className="spin" size={26} aria-hidden="true" /><p>Opening your studio…</p></div>
         : tab === 'share-of-voice' ? voiceDashboard
-        : tab === 'home' || tab === 'briefing' ? <WeeklyBriefing voiceSummary={tab === 'home' ? voiceHome : null} onOpenBriefing={() => go('briefing')} onBackToHome={tab === 'briefing' ? () => go('home') : undefined} onOpenResearchData={shellNav.openResearchData} onOpenActivity={shellNav.openActivity} onInboxRead={shellNav.inboxRead} state={state} viewer={viewer} api={api} layout="simple" busy={busy} board={board} onNotice={onNotice} onOpenProgramPage={onOpenClassic ? (programId) => onOpenClassic('research', { programId }) : undefined} onOpenTarget={openTarget} onDecide={decideUndoable} onDecideWithNote={decideWithNote} onAsk={onAsk || undefined} onOpenTracker={can('readWorkbook') ? () => nav.openSheets('trend-tracker') : undefined} onStartResearch={startAndRemember} linkOrigin={linkOrigin} postsApi={postsApi} onWriteReports={canWriteReports(can) ? writeReports : undefined} onRetryRun={retryRun} onMakeAssets={can('planAssetKit') && can('createAssetKit') ? makeAssets : undefined} onCreate={shellNav.create} web={web} />
+        : tab === 'home' || tab === 'briefing' ? <WeeklyBriefing marketBriefing={tab === 'home' ? marketBriefing : null} onOpenVoice={voiceHome ? () => go('share-of-voice') : undefined} voiceSummary={tab === 'home' ? voiceHome : null} onOpenBriefing={() => go('briefing')} onBackToHome={tab === 'briefing' ? () => go('home') : undefined} onOpenResearchData={shellNav.openResearchData} onOpenActivity={shellNav.openActivity} onInboxRead={shellNav.inboxRead} state={state} viewer={viewer} api={api} layout="simple" busy={busy} board={board} onNotice={onNotice} onOpenProgramPage={onOpenClassic ? (programId) => onOpenClassic('research', { programId }) : undefined} onOpenTarget={openTarget} onDecide={decideUndoable} onDecideWithNote={decideWithNote} onAsk={onAsk || undefined} onOpenTracker={can('readWorkbook') ? () => nav.openSheets('trend-tracker') : undefined} onStartResearch={startAndRemember} linkOrigin={linkOrigin} postsApi={postsApi} onWriteReports={canWriteReports(can) ? writeReports : undefined} onRetryRun={retryRun} onMakeAssets={can('planAssetKit') && can('createAssetKit') ? makeAssets : undefined} onCreate={shellNav.create} web={web} />
         : tab === 'programs' ? (programRunId
           ? <ProgramRunReceipt key={programRunId} program={openProgramRow} run={selectedProgramRun} api={api} canCheckStory={typeof api.readStudioRun === 'function'} trends={historicalCards.filter((card) => card.runId === programRunId)} onOpenTrend={tabs.includes('trends') ? openTrend : undefined}
             onOpenSheets={can('readWorkbook') && onOpenSheets ? onOpenSheets : undefined} onBack={() => withViewTransition(() => setProgramOpen({ id: openProgramRow.id, tab: 'runs' }))} />
@@ -409,7 +410,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
           : <ProgramsPage state={state} api={api} busy={busy} needsSetup={needsSetup} onStartResearch={startAndRemember} onOpenTarget={openTarget} onNotice={onNotice} onEditProgram={shellNav.editProgram} onAddProgram={shellNav.newProgram} />)
         : trendPage ? trendPage
         : reportId && tab === reportTab ? reader(tab === 'trends' ? 'Trends' : 'Assets')
-        : tab === 'trends' ? <SimpleTrends onOpenTracker={can('readWorkbook') && onOpenSheets ? () => onOpenSheets('trend-tracker') : undefined} board={programBoard} waiting={waiting.filter(inProgram)} approved={approved.filter(inProgram)} programs={programs} program={shownProgram ? programs.find((row) => row.id === shownProgram) : program} programFilter={shownProgram} onProgramFilter={setTrendProgram} trendOf={trendOf} researchRuns={list(studio.researchRuns).filter(mine)} channels={channels} focusChannels={list(viewer.prefs?.focusChannels)} busy={busy} needsSetup={needsSetup} askAdmin={askAdmin} onDecide={decideUndoable} onDecideWithNote={typeof api.decideResearchTheme === 'function' ? decideWithNote : undefined} onAsk={onAsk || undefined} onWriteReports={writeReports} onArchive={typeof api.setTrendArchived === 'function' ? archiveTrend : undefined} onStartResearch={startAndRemember} onOpenReport={openReport} onOpenTrend={openTrend} onOpenClassic={onOpenClassic} onSettings={openSettings} stopped={stopped.filter(inProgram)} onRetry={retryRun} postsApi={postsApi} monday={state.monday} mondayApi={api} workspaceKey={studio.activeWorkspaceId} />
+        : tab === 'trends' ? <SimpleTrends onOpenResults={can('readPublicationResults') ? id => openTarget({ kind: 'publication', id }) : undefined} marketBriefing={marketBriefing} onOpenVoice={voiceHome ? () => go('share-of-voice') : undefined} onOpenTracker={can('readWorkbook') && onOpenSheets ? () => onOpenSheets('trend-tracker') : undefined} board={programBoard} waiting={waiting.filter(inProgram)} approved={approved.filter(inProgram)} programs={programs} program={shownProgram ? programs.find((row) => row.id === shownProgram) : program} programFilter={shownProgram} onProgramFilter={setTrendProgram} trendOf={trendOf} researchRuns={list(studio.researchRuns).filter(mine)} channels={channels} focusChannels={list(viewer.prefs?.focusChannels)} busy={busy} needsSetup={needsSetup} askAdmin={askAdmin} onDecide={decideUndoable} onDecideWithNote={typeof api.decideResearchTheme === 'function' ? decideWithNote : undefined} onAsk={onAsk || undefined} onWriteReports={writeReports} onArchive={typeof api.setTrendArchived === 'function' ? archiveTrend : undefined} onStartResearch={startAndRemember} onOpenReport={openReport} onOpenTrend={openTrend} onOpenClassic={onOpenClassic} onSettings={openSettings} stopped={stopped.filter(inProgram)} onRetry={retryRun} postsApi={postsApi} monday={state.monday} mondayApi={api} workspaceKey={studio.activeWorkspaceId} />
         : tab === 'assets' ? assetsView()
         : tab === 'settings' ? setup(<div className="simple-page simple-settings"><div className="simple-page-head"><div><h1>Settings</h1><p>{settingsAllowed ? 'Connections, AI and integrations for the whole studio.' : 'Brand knowledge for the whole studio.'}</p></div></div>{page('settings')}</div>)
         : SHELL_PAGES.has(tab) ? setup(page(tab))
@@ -436,7 +437,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
 // waits for the save); `onAsk(text)` adds "What people are saying" to a card that needs an OK, and `postsApi` (an api with
 // readTrendPosts) shows two real posts in place. `stopped` are research runs that failed before finding trends, each
 // with Try again (`onRetry(runId)`, behind its cost confirmation) and See why.
-function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, program, programFilter = '', onProgramFilter, trendOf = () => null, researchRuns = [], channels = [], focusChannels = [], busy, needsSetup, askAdmin, onDecide, onDecideWithNote, onAsk, onWriteReports, onArchive, onStartResearch, onOpenReport, onOpenTrend, onOpenClassic, onSettings, stopped = [], onRetry, postsApi = null, monday = null, mondayApi = null, workspaceKey = '' }) {
+function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, program, programFilter = '', onProgramFilter, trendOf = () => null, researchRuns = [], channels = [], focusChannels = [], busy, needsSetup, askAdmin, onDecide, onDecideWithNote, onAsk, onWriteReports, onArchive, onStartResearch, onOpenReport, onOpenTrend, onOpenClassic, onSettings, stopped = [], onRetry, postsApi = null, monday = null, mondayApi = null, workspaceKey = '', marketBriefing, onOpenVoice, onOpenResults }) {
   const can = useCan();
   const viewer = useViewer();
   // The filter bar narrows both layouts, and is remembered for this person on this device (trend-filters.js).
@@ -508,6 +509,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const why = (card) => <WhyItMatters card={card} trend={trendOf(card)} fits={fitsOf(byOf(card))} api={postsApi} onAsk={onAsk} className="simple-why" />;
   const decided = (card) => <DecidedBy by={byOf(card)} decision={card.decision} channelName={(id) => channelLabel(channels, id)} className="simple-decided" />;
   const yes = (card, size) => card.editorialFlow ? <button type="button" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'approved')}>Surface trend</button> : <TrendYesButton card={card} channels={channels} className="simple-yes" size={size} spot="trends.yes" disabled={busy} onDecide={onDecide} onDecideWithNote={onDecideWithNote} />;
+  const openMarketTrend = ({ id, runId }) => { const card = board.cards.find(row => row.themeId === id && row.runId === runId); if (card) onOpenTrend(card); };
   const editorialDescription = {
     list: 'See the latest stories and meaningful updates found by research.',
     board: 'Track trends from editorial review through reports and assets.',
@@ -521,6 +523,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
         <MondayStatusLine monday={monday} api={mondayApi} compact canSetup={Boolean(onSettings)} disabled={busy} />
         {canResearch && <button type="button" data-spot="trends.find" className="simple-primary" title={blocked ? setupHint : undefined} {...writeProps(viewer, busy || blocked)} onClick={() => onStartResearch(program)}><Radar size={15} aria-hidden="true" />Find new trends</button>}</div></div>
 
+    <MarketAttention briefing={marketBriefing} programId={programFilter} onOpen={openMarketTrend} />
     {lastOutcome && (lastOutcome.editorialOutcome.incomplete || (!lastOutcome.editorialOutcome.surfaced && !lastOutcome.editorialOutcome.review)) && !stopped.length && <p className="simple-scouting" role="status">{lastOutcome.message}</p>}
     {board.scouting.filter((scout) => ACTIVE.has(scout.status)).map((scout) => <div className="simple-scouting" key={scout.runId} role="status"><LoaderCircle className="spin" size={16} aria-hidden="true" /><span><strong>Looking for trends · {scout.title}</strong><small>{scout.stage === 'discovery' && scout.progress ? `Batch ${number(scout.progress.completed)} of ${number(scout.progress.total)}` : 'Collecting posts and conversations'}</small></span></div>)}
     {/* A run that stopped before finding trends says so here, in both layouts, instead of "all caught up". It stays until a
@@ -550,7 +553,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
       </section>;
     })}
 
-    {editorialList && !empty && <EditorialTrends cards={filterBoard(board, { query: filters.query }).cards} trendOf={trendOf}
+    {editorialList && !empty && <EditorialTrends cards={filterBoard(board, { query: filters.query }).cards} trendOf={trendOf} marketBriefing={marketBriefing} onOpenResults={onOpenResults}
       filters={filters} onFilters={setFilters} onOpen={onOpenTrend} onWrite={card => onWriteReports({ picks: [card] })}
       onReview={onOpenTrend} viewer={viewer} busy={busy} />}
     {!editorialList && board.cards.length > 0 && <TrendsToolbar filters={filters} onChange={setFilters} choices={choices} shown={view.cards.length} total={board.cards.length} />}
@@ -560,7 +563,8 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
     {layout === 'list' && !empty && !narrowed && !allWaiting.length && !allApproved.length && !stopped.length && !board.editorialFlow && !stoppedReports.size && !(board.columns.production || []).length && !board.scouting.some((scout) => ACTIVE.has(scout.status)) && <div className="simple-caught-up"><CircleCheck size={20} aria-hidden="true" /><span><strong>You’re all caught up</strong><small>Every trend has been decided. Find new ones whenever you like.</small></span></div>}
     {empty && <div className="simple-empty big"><TrendingUp size={30} aria-hidden="true" /><h2>No trends yet</h2><p>{board.editorialFlow ? 'New stories and meaningful updates appear here when research finds them.' : 'A research run reads the posts your program follows and brings every trend it finds here for a simple yes or skip. Nothing is written or spent on reports until you say yes.'}</p>{emptyAction}</div>}
 
-    {layout === 'opportunities' && supportsOpportunities && <TrendOpportunities program={opportunityProgram} {...opportunitiesRead}
+    {layout === 'opportunities' && <ConversationOpportunities briefing={marketBriefing} programId={programFilter} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} />}
+    {layout === 'opportunities' && supportsOpportunities && <TrendOpportunities showConversations={!marketBriefing} program={opportunityProgram} {...opportunitiesRead}
       cards={board.editorialFlow ? view.cards.filter(card => ['approved', 'production', 'ready'].includes(card.stage)) : view.cards} onOpen={onOpenTrend} />}
     {layout === 'list' && !editorialList && shownWaiting.length > 0 && <section className="simple-section" aria-labelledby="simple-waiting" data-spot="trends.waiting">
       <h2 id="simple-waiting">{board.editorialFlow ? 'Needs editor review' : 'Needs your OK'} <span className="simple-pill">{shownWaiting.length}</span></h2>

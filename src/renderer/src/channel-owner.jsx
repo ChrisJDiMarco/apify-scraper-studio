@@ -12,6 +12,7 @@ import { CalendarView } from './calendar-view.jsx';
 import { LINK_COPIED, linkFor } from './deep-links.js';
 import { FollowTrendButton } from './trend-page.jsx';
 import { decidedLine } from './trend-pulse.jsx';
+import { ConversationOpportunities, MarketAttention, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
 import './channel-owner.css';
 
 // The channel owner's whole studio: Trends (read the brief, Generate for my channel, say whether it was used) and
@@ -409,7 +410,7 @@ function Suggestion({ trend, channel = {} }) {
   return <p className={`channel-suggestion${forUs ? ' is-for-us' : names.length ? ' is-elsewhere' : ''}`}>{forUs || !names.length ? <MessageSquareQuote size={14} aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}<span><strong>{lead}</strong>{suggestion.note ? <>: “{suggestion.note}”</> : null}</span></p>;
 }
 
-function TrendCard({ row, api, channel, viewer, imagesReady, run, pending, onRead, onGenerate, onAgain, onOpenAssets, onStop, onFinish, onAnswer }) {
+function TrendCard({ marketSignal, onOpenResults, row, api, channel, viewer, imagesReady, run, pending, onRead, onGenerate, onAgain, onOpenAssets, onStop, onFinish, onAnswer }) {
   const { trend, answer, isNew } = row;
   const hid = headingId(trend.themeId);
   const decided = decidedLine(trend.decidedBy, 'approved');
@@ -427,6 +428,7 @@ function TrendCard({ row, api, channel, viewer, imagesReady, run, pending, onRea
       <Suggestion trend={trend} channel={channel} />
       {trend.description && <p className="channel-card-summary">{trend.description}</p>}
       <button type="button" className="studio-link" data-spot="trends.brief" aria-describedby={hid} disabled={!trend.primaryReportId && !trend.surfaced} onClick={onRead}><FileText size={15} aria-hidden="true" />{trend.primaryReportId ? 'Read the brief' : 'Read trend'}{trend.briefEditedAt ? <span className="channel-edited"> · edited {formatDay(trend.briefEditedAt)}</span> : null}</button>
+      <TrendMarketSignal signal={marketSignal} onOpenResults={onOpenResults} />
       {trend.surfaced && <FollowTrendButton api={api} themeId={trend.themeId} />}
     </div>
     <div className="channel-card-side">
@@ -454,7 +456,7 @@ const EMPTY = {
 
 // `linkOrigin` (deep-links.js shareOrigin) adds Copy link to the brief; `focusThemeId` opens one trend's brief (a share
 // link to #/trend/<themeId>).
-export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', onboarding = false, onAddToBriefing }) {
+export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', onboarding = false, onAddToBriefing, marketBriefing, onOpenVoice, onOpenResults }) {
   const channel = view?.channel || {};
   const mayMake = can(viewer, 'planAssetKit') && can(viewer, 'createAssetKit');
   const mayAnswer = can(viewer, 'setTrendAdoption');
@@ -577,18 +579,22 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
     notify(`Generating ${plural(total, 'draft')} for ${channel.name || 'your channel'}. You’ll see progress on this card.`);
   }
 
-  const card = (row) => <TrendCard key={row.trend.themeId} row={row} api={api} channel={channel} viewer={viewer} imagesReady={imagesReady} run={runOf(row.trend)} pending={pending[row.trend.themeId]}
+  const marketSignals = trendMarketSignals(marketBriefing);
+  const card = (row) => <TrendCard marketSignal={marketSignals.get(row.trend.themeId)} onOpenResults={onOpenResults} key={row.trend.themeId} row={row} api={api} channel={channel} viewer={viewer} imagesReady={imagesReady} run={runOf(row.trend)} pending={pending[row.trend.themeId]}
     onRead={() => setReading(row.trend)} onGenerate={() => generate(row.trend)} onAgain={() => again(row.trend)} onOpenAssets={() => onOpenAssets?.(row.trend.themeId)}
     onStop={() => stop(row.trend)} onFinish={() => finish(row.trend)} onAnswer={(next, options) => answer(row, next, options)} />;
+  const openMarketTrend = ({ id }) => { const trend = trends.find(row => row.themeId === id); if (trend) setReading(trend); };
   const showWelcome = !onboarding && !viewer.prefs?.welcomedAt && !preview && !welcomed;
   if (!view) return <ChannelLoading title="Trends" />;
   return <div className="studio-screen studio-page channel-page" data-spot="trends.channel">
     <div className="studio-page-head"><div>
       <h1 ref={titleRef} tabIndex={-1}>Trends for {channel.name || 'your channel'}</h1>
-      <p>{mayMake ? `New trends the team approved, each with a brief. Generate drafts for your channel${mayAnswer ? ', then tell us if you used it' : ''}.` : `New trends the team approved, each with a brief. ${mayAnswer ? 'Read it, then tell us if you used it.' : 'Read it to see what fits your channel.'}`}</p>
-    </div><div className="studio-filters channel-view-toggle" role="group" aria-label="Trends view">{[['board', 'Board', SquareKanban], ['list', 'List', LayoutList]].map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div></div>
+      <p>{marketBriefing ? 'See what’s changing and find conversations to join for your channel.' : mayMake ? `New trends the team approved, each with a brief. Generate drafts for your channel${mayAnswer ? ', then tell us if you used it' : ''}.` : `New trends the team approved, each with a brief. ${mayAnswer ? 'Read it, then tell us if you used it.' : 'Read it to see what fits your channel.'}`}</p>
+    </div><div className="studio-filters channel-view-toggle" role="group" aria-label="Trends view">{[['board', 'Board', SquareKanban], ['list', 'List', LayoutList], ...(marketBriefing ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div></div>
 
-    {showWelcome && <section className="channel-welcome" aria-labelledby="channel-welcome-title">
+    <MarketAttention briefing={marketBriefing} onOpen={openMarketTrend} />
+    {layout === 'opportunities' && <ConversationOpportunities briefing={marketBriefing} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} onOpenResults={onOpenResults} showRanks />}
+    {showWelcome && layout !== 'opportunities' && <section className="channel-welcome" aria-labelledby="channel-welcome-title">
       <div className="channel-welcome-copy">
         <h2 id="channel-welcome-title">Welcome{firstName(viewer.name) ? `, ${firstName(viewer.name)}` : ''}. This is where trends for {channel.name || 'your channel'} land.</h2>
         <ol className="channel-steps">{[['Read the brief.', true], ['Generate drafts for your channel if it fits.', mayMake], ['Tell us if you used it, and add the link when it’s live.', mayAnswer]].filter(([, shown]) => shown).map(([step], index) => <li key={step}><span>{index + 1}</span>{step}</li>)}</ol>
