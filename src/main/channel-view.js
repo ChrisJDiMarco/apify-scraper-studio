@@ -89,7 +89,7 @@ function publicKitRun(run, channelId, editionId = 'general') {
 // cancelled before any report, shows nothing ready; an approved theme is ready when the report run its research run lists
 // first for it succeeded. Across runs a theme is ready if any of those succeeded, and the newest one supplies readyAt
 // (its newest report file) and the report assets.
-function readyTrends(contentStudio = {}) {
+function readyTrends(contentStudio = {}, { includeSurfaced = false } = {}) {
   const contentRuns = new Map(list(contentStudio.contentRuns).map((run) => [run.id, run]));
   // Report files grouped by run once, so finding a theme's brief is a lookup, not a scan of every asset.
   const reportFiles = new Map();
@@ -102,16 +102,18 @@ function readyTrends(contentStudio = {}) {
   const ready = new Map();
   for (const run of list(contentStudio.researchRuns)) {
     const discovered = list(run.discoveredThemes).length ? run.discoveredThemes : list(run.themes);
-    if (!discovered.length || run.status === 'awaiting-review' || (run.status === 'cancelled' && !list(run.reportRunIds).length)) continue;
+    if (!discovered.length || (run.status === 'awaiting-review' && !run.editorialFlow) || (run.status === 'cancelled' && !list(run.reportRunIds).length)) continue;
     const approved = new Map(list(run.themes).map((theme) => [theme.id, theme]));
     for (const original of discovered) {
-      const theme = approved.get(original?.id); if (!theme) continue;
+      const theme = approved.get(original?.id);
+      if (!theme || (run.editorialFlow && run.decisions?.[theme.id] !== 'approved')) continue;
       const entry = list(run.reportRunIds).find((row) => row.themeId === theme.id);
       const report = entry && contentRuns.get(entry.runId);
-      if (report?.status !== 'succeeded') continue;
-      const files = reportFiles.get(report.id) || [];
+      if (report?.status !== 'succeeded' && !(includeSurfaced && run.editorialFlow)) continue;
+      const files = report?.status === 'succeeded' ? reportFiles.get(report.id) || [] : [];
       const newestFile = [...files].sort(newestFirst('createdAt'))[0];
-      const readyAt = newestFile?.createdAt || report.updatedAt || report.createdAt || run.createdAt || '';
+      const trendAt = original.breakingNews?.updatedAt || run.createdAt || '';
+      const readyAt = includeSurfaced && run.editorialFlow ? trendAt : newestFile?.createdAt || report?.updatedAt || report?.createdAt || trendAt;
       const previous = ready.get(theme.id);
       if (previous && !(time(readyAt) > time(previous.readyAt))) continue;
       const primary = files.find((asset) => asset.deliverableId === 'editorial-toolkit') || files.find((asset) => asset.deliverableId === 'evidence-report') || null;
@@ -125,7 +127,9 @@ function readyTrends(contentStudio = {}) {
         themeId: theme.id, name: theme.name || tracked.name || 'Untitled trend', description: theme.description || tracked.description || '',
         category: theme.scoring?.taxonomy?.category && theme.scoring.taxonomy.category !== 'UNMAPPED' ? theme.scoring.taxonomy.category : theme.taxonomyCategory || '',
         priorityTier: tier, priority: PRIORITY[tier] || null, evidenceCount: Number(theme.evidenceCount ?? list(theme.evidenceIds).length) || 0,
-        readyAt, researchRunId: run.id, reportRunId: report.id,
+        readyAt, researchRunId: run.id, reportRunId: report?.id || '',
+        ...(run.editorialFlow ? { surfaced: true, hasUpdate: ['development', 'resurfacing'].includes(theme.editorial?.kind) || Boolean(original.breakingNews?.updatedAt && original.breakingNews.updatedAt !== original.breakingNews.eventAt), change: theme.editorial?.newInformation || theme.editorialJudgement?.change || '',
+          source: original.breakingNews?.sources?.find(source => /^https:\/\//i.test(source?.url || ''))?.url || '' } : {}),
         reportAssets: files.map(({ id, title, deliverableId }) => ({ id, title: title || '', deliverableId })),
         primaryReportId: primary?.id || null, briefEditedAt: primary?.edited?.at || null, decidedBy,
       });
@@ -162,17 +166,19 @@ function buildChannelView({ contentStudio = {}, adoptions = [], channelId = null
   const answers = new Map(list(adoptions).filter((row) => row && row.channelId === channelId && (!row.workspaceId || !workspaceId || row.workspaceId === workspaceId)).map((row) => [row.themeId, row]));
   const since = time(memberSince);
   const channelName = (id) => kit.kitFolders(editionId).find((entry) => entry.id === id)?.name || id;
-  const trends = readyTrends(contentStudio).filter((trend) => !list(trend.decidedBy?.channels).length || trend.decidedBy.channels.includes(channelId)).map((trend) => {
+  const trends = readyTrends(contentStudio, { includeSurfaced: true }).filter((trend) =>
+    trend.surfaced || !list(trend.decidedBy?.channels).length || trend.decidedBy.channels.includes(channelId)).map((trend) => {
     const answer = answers.get(trend.themeId);
     const adoption = answer ? { status: answer.status, link: answer.link || '', note: answer.note || '', plannedFor: typeof answer.plannedFor === 'string' ? answer.plannedFor : '', at: answer.at || answer.updatedAt || null, byName: answer.by?.name || '', byMe: Boolean(viewerId) && answer.by?.id === viewerId } : null;
     const earlier = !adoption && Number.isFinite(since) && time(trend.readyAt) < since - EARLIER_MS;
     const own = runsByTheme.get(trend.themeId) || [];
     // Every list and board shares the channel's offered trends.
-    const routed = list(trend.decidedBy?.channels); const offered = !routed.length || routed.includes(channelId); const forUs = routed.includes(channelId);
-    const decided = trend.decidedBy;
+    const routed = list(trend.decidedBy?.channels); const forUs = routed.includes(channelId); const mayReadBrief = !routed.length || forUs; const offered = trend.surfaced || mayReadBrief;
+    const decided = mayReadBrief ? trend.decidedBy : null;
     return {
       themeId: trend.themeId, name: trend.name, description: trend.description, priority: trend.priority, category: trend.category, evidenceCount: trend.evidenceCount, readyAt: trend.readyAt,
-      primaryReportId: trend.primaryReportId, reportAssets: trend.reportAssets, adoption, isNew: !adoption && !earlier && offered, earlier, briefEditedAt: trend.briefEditedAt,
+      primaryReportId: mayReadBrief ? trend.primaryReportId : null, reportAssets: mayReadBrief ? trend.reportAssets : [],
+      ...(trend.surfaced ? { surfaced: true, hasUpdate: trend.hasUpdate, change: trend.change, source: trend.source } : {}), adoption, isNew: !adoption && !earlier && offered, earlier, briefEditedAt: trend.briefEditedAt,
       latestRun: cardRun(own), runCount: own.length, assetCount: assetCounts.get(trend.themeId) || 0,
       offered, forUs,
       decidedBy: decided ? { name: decided.name, at: decided.at, auto: decided.auto } : null,

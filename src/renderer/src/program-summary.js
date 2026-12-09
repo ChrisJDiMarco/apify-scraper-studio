@@ -52,9 +52,9 @@ export function researchRunFacts(run = {}) {
   const waiting = run.status === 'awaiting-review';
   const decisions = run.decisions || {};
   const approved = waiting ? themes.filter((theme) => decisions[theme.id] === 'approved').length : list(run.themes).length;
-  const pending = waiting ? themes.filter((theme) => !['approved', 'passed'].includes(decisions[theme.id])).length : 0;
+  const pending = waiting ? themes.filter((theme) => theme.disposition !== 'watch' && !['approved', 'passed'].includes(decisions[theme.id])).length : 0;
   const reports = run.completedReportCount ?? (run.status === 'succeeded' ? list(run.reportRunIds).length : 0);
-  const label = waiting && themes.length && !pending ? approved ? 'Ready to write reports' : 'Review complete' : RUN_LABEL[run.status] || 'Status unavailable';
+  const label = run.editorialFlow && waiting ? pending ? 'Needs editor review' : 'Trends updated' : waiting && themes.length && !pending ? approved ? 'Ready to write reports' : 'Review complete' : RUN_LABEL[run.status] || 'Status unavailable';
   return { found: themes.length, approved, pending, reports, label };
 }
 

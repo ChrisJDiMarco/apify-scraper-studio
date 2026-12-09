@@ -10,6 +10,8 @@ afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursiv
 const sourceRows = (count) => Array.from({ length: count }, (_, i) => ({ id: `source-${i}`, externalId: String(i), platform: 'x', author: `person${i}`, type: 'post', text: `Reporting problem ${i}: dashboards take too much manual work.`, url: `https://x.com/person${i}/status/${i + 1}`, publishedAt: '2026-09-20T12:00:00Z', raw: { likeCount: 100, replyCount: 20, retweetCount: 10, quoteCount: 3, bookmarkCount: 5, viewCount: 1000 } }));
 const program = (extra = {}) => ({ id: 'program-a', name: 'Weekly research', sourceGroups: [{ platform: 'x', targets: ['researcher'] }], window: { startDate: '2026-09-20', endDate: '2026-09-26' }, budgets: { collectionUsd: 1, aiUsd: 10 }, ...extra });
 import fixture from './helpers/research-ai-fixture.js';
+import { buildTrendBoard } from '../src/shared/trend-board.js';
+import channelView from '../src/main/channel-view.js';
 const { researchOutput, stageOf } = fixture;
 const callKey = request => path.basename(request.outputPath).replace(/\.raw\.json$/, '');
 function outputFor(request) {
@@ -22,18 +24,72 @@ function outputFor(request) {
   if (descriptor.id === 'evidence-report') output.quotes = [];
   return output;
 }
-function harness({ count = 5, runAI, collect, root, datasets, clock, studioOrigin } = {}) {
+function harness({ count = 5, runAI, collect, root, datasets, clock, studioOrigin, editorialTrends } = {}) {
   root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'content-workspace-test-')); if (!roots.includes(root)) roots.push(root);
   const calls = []; const items = sourceRows(count);
   const ai = async request => { calls.push(request); const output = runAI ? await runAI(request, calls, outputFor) : outputFor(request); return { output, receipt: { costUsd: 0.001, provider: 'fixture', paid: false } }; };
   const cancelProvider = vi.fn();
-  const deps = { root, runAI: ai, collect, cancelProvider, clock, studioOrigin, getDatasets: () => datasets || [{ id: 'dataset-a', name: 'Example source', platform: 'x', itemCount: items.length }], readDataset: async id => ({ items, id }) };
+  const deps = { root, runAI: ai, collect, cancelProvider, clock, studioOrigin, editorialTrends, getDatasets: () => datasets || [{ id: 'dataset-a', name: 'Example source', platform: 'x', itemCount: items.length }], readDataset: async id => ({ items, id }) };
   return { api: createContentWorkspace(deps), root, calls, deps, items, cancelProvider };
 }
 async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(program(extra)); const run = h.api.startResearchRun({ programId: p.id, datasetIds: ['dataset-a'] }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it('surfaces supported trends without a quota and keeps review and report requests independent', async () => {
+    const h = harness({ count: 16, editorialTrends: true, clock: () => new Date('2026-09-21T18:00:00Z'),
+      runAI: (request, _calls, original) => {
+        const output = original(request);
+        if (stageOf(request) === 'discovery') {
+          const posts = fixture.discoveryPosts(request);
+          output.candidates = Array.from({ length: 8 }, (_, index) => ({
+            ...output.candidates[0], name: `Distinct search workflow ${index + 1}`, evidenceIds: posts.slice(index * 2, index * 2 + 2).map(post => post.id),
+          }));
+        }
+        if (stageOf(request) === 'synthesis') {
+          expect(request.prompt).toContain('Zero is a valid result.');
+          expect(request.prompt).not.toMatch(/exactly 6/i);
+          expect(request.schema.properties.themes).not.toHaveProperty('maxItems');
+          output.themes = fixture.synthesisCandidates(request).map((candidate, index) => ({
+            ...output.themes[0], name: `Search Workflow Change ${index + 1}`, candidateIds: [candidate.id], breakingNews: null,
+            editorialJudgement: { disposition: 'surface', reason: 'Two independent examples.', change: 'A material workflow change.', risk: index === 7 ? 'sensitive' : 'none' },
+          }));
+        }
+        return output;
+      },
+    });
+    const run = await discover(h);
+    expect(run.status, run.message).toBe('awaiting-review');
+    expect(run.editorialOutcome).toMatchObject({ surfaced: 7, review: 1 });
+    const board = buildTrendBoard(h.api.publicState());
+    expect(board.columns.approved).toHaveLength(7);
+    expect(board.columns.potential).toHaveLength(1);
+    const visible = channelView.buildChannelView({ contentStudio: h.api.publicState(), channelId: 'blog' });
+    expect(visible.trends).toHaveLength(7);
+    expect(visible.trends.every(trend => !trend.primaryReportId)).toBe(true);
+    expect(() => h.api.continueResearchRun({ runId: run.id, themeId: board.columns.potential[0].themeId })).toThrow('editor review');
+    expect(h.calls.filter(c => stageOf(c) === 'trend-report')).toHaveLength(0);
+    const { themeId } = board.columns.approved[0];
+    const first = h.api.continueResearchRun({ runId: run.id, themeId });
+    expect(h.api.continueResearchRun({ runId: run.id, themeId }).id).toBe(first.id);
+    await h.api.waitForIdle();
+    const after = buildTrendBoard(h.api.publicState());
+    expect(after.columns.ready).toMatchObject([{ themeId }]);
+    expect(after.columns.approved).toHaveLength(6);
+    expect(after.columns.potential).toHaveLength(1);
+    expect(h.calls.filter(c => stageOf(c) === 'trend-report')).toHaveLength(1);
+    expect(() => h.api.checkResearchIdle({ programId: run.programId })).not.toThrow();
+  });
+
+  it('can finish an editorial run with no meaningful changes and no report calls', async () => {
+    const h = harness({ editorialTrends: true, runAI: (request, _calls, original) =>
+      stageOf(request) === 'synthesis' ? { themes: [] } : original(request),
+    });
+    const run = await discover(h);
+    expect(run).toMatchObject({ status: 'succeeded', message: 'No meaningful changes.', editorialOutcome: { surfaced: 0, review: 0, watched: 0, incomplete: false } });
+    expect(h.calls.some(c => stageOf(c) === 'trend-report')).toBe(false);
+  });
+
   it('serves collected program evidence only in its workspace and program scope', async () => {
     const datasets = [{ id: 'dataset-a', name: 'Test evidence', platform: 'x', itemCount: 5 }];
     const h = harness({ datasets });

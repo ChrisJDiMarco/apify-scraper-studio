@@ -114,7 +114,7 @@ export function decidedLine(by, decision = 'approved') {
 }
 // `channelName(id)` names a routed channel; without routing the yes was for every channel.
 export function DecidedBy({ by, decision = 'approved', channelName = (id) => id, className = '' }) {
-  const line = decidedLine(by, decision); if (!line) return null;
+  const line = by?.automatic ? '' : decidedLine(by, decision); if (!line) return null;
   const routed = (Array.isArray(by.channels) ? by.channels : []).map(channelName).filter(Boolean);
   return <div className={`tp-decided ${className}`.trim()}>
     <p className="tp-decided-line">{decision === 'passed' ? <X size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}<span>{line}</span>{routed.length > 0 && <span className="tp-decided-for"><Send size={11} aria-hidden="true" />For {routed.join(', ')}</span>}</p>

@@ -235,7 +235,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     // Their own channel only; link, note and planned date left out keep the saved ones.
     setTrendAdoption: { channel: (payload, viewer) => ({ themeId: text(payload.themeId), channelId: viewer.channelId, status: payload.status, ...(payload.link !== undefined ? { link: payload.link } : {}), ...(payload.note !== undefined ? { note: payload.note } : {}), ...(payload.plannedFor !== undefined ? { plannedFor: payload.plannedFor } : {}) }) },
     // A channel owner's layout is always Simple and their channel is fixed, so My channels doesn't apply to them.
-    setViewPrefs: { channel: (payload) => ({ ...(payload.uiMode !== undefined ? { uiMode: 'simple' } : {}), ...Object.fromEntries(['welcomedAt', 'inboxSeenAt', 'navRail', 'workspaceTours'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },
+    setViewPrefs: { channel: (payload) => ({ ...(payload.uiMode !== undefined ? { uiMode: 'simple' } : {}), ...Object.fromEntries(['welcomedAt', 'inboxSeenAt', 'navRail', 'workspaceTours', 'trendFollow'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },
     // The report editor and notes: their own channel's assets and the trend briefs (what readStudioAsset allows), and
     // never an edit (pushReportDocUpdate and restoreReportVersion aren't channel-safe). Whose note may be changed is
     // checked by report-notes.js.

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { moveTab } from './tab-keys.js';
 // A trend's one page: what it is, where it stands and its one next step in the header, then tabs for the overview, the
 // trends report, the editorial toolkit and the channel assets made from them. The page is laid out here; the documents
@@ -11,10 +12,11 @@ import { moveTab } from './tab-keys.js';
 // why, decided            the "why it matters" block and who decided it, as Trends shows them
 // uses      channels using this trend ({ channelId, name, link, byName }), from the channel owners' answers
 // renderDoc(assetId), renderAssets(reportAssetId)  the embedded reader and folder view
-import { ArrowLeft, ExternalLink, FileText, Images, Link2, LoaderCircle, Megaphone, TriangleAlert } from 'lucide-react';
-import { writeProps } from './viewer.js';
+import { ArrowLeft, Bell, ExternalLink, Send, FileText, Images, Link2, LoaderCircle, Megaphone, TriangleAlert } from 'lucide-react';
+import { useViewer, writeProps } from './viewer.js';
 import { formatDate, number } from './ui.jsx';
 import { TrendPosts } from './trend-pulse.jsx';
+import { TrendDecisionSheet } from './trend-decision-sheet.jsx';
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
@@ -30,7 +32,7 @@ export const tabOfDoc = (asset) => (asset?.deliverableId === 'editorial-toolkit'
 // Why a tab has nothing yet, '' when it can be opened.
 export function tabBlocked(card, tab) {
   if (tab === 'overview') return '';
-  const waiting = card.stage === 'potential' || card.stage === 'approved' ? 'Reports are written after a trend is approved.' : card.stage === 'passed' || card.homeStage === 'passed' ? 'This trend was skipped, so no reports were written.' : 'The reports are still being written.';
+  const waiting = card.stage === 'potential' || card.stage === 'approved' ? (card.editorialFlow && card.stage === 'approved' ? 'Use Write report to create the trends report and editorial toolkit.' : card.editorialFlow ? 'Reports are available after editorial review.' : 'Reports are written after a trend is approved.') : card.stage === 'passed' || card.homeStage === 'passed' ? 'This trend was skipped, so no reports were written.' : 'The reports are still being written.';
   if (tab === 'assets') return list(card.reportAssets).length ? '' : waiting;
   return docOf(card, tab) ? '' : waiting;
 }
@@ -40,7 +42,25 @@ export function StageChip({ stage }) {
   return <span className="stage-chip" data-tone={stage.tone}>{stage.tone === 'working' && <LoaderCircle className="spin" size={12} aria-hidden="true" />}{stage.tone === 'attention' && <TriangleAlert size={12} aria-hidden="true" />}{stage.label}</span>;
 }
 
-export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, renderDoc, renderAssets }) {
+export function FollowTrendButton({ api, themeId }) {
+  const viewer = useViewer();
+  const following = list(viewer.prefs?.followedTrends).includes(themeId);
+  const [asked, setAsked] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (typeof api?.setViewPrefs !== 'function') return null;
+  const current = asked ?? following;
+  async function toggle() {
+    setSaving(true); setError('');
+    try { await api.setViewPrefs({ trendFollow: { id: themeId, following: !current } }); setAsked(!current); }
+    catch (failure) { setError(failure?.message || 'The follow setting could not be saved.'); }
+    finally { setSaving(false); }
+  }
+  return <><button type="button" className="simple-quiet" aria-pressed={current} {...writeProps(viewer, saving)} onClick={toggle}><Bell size={15} aria-hidden="true" />{current ? 'Following' : 'Follow'}</button>{error && <span role="alert">{error}</span>}</>;
+}
+
+export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, shareTrend, channels, renderDoc, renderAssets }) {
+  const [sharing, setSharing] = useState(false);
   const shown = tabBlocked(card, tab) ? 'overview' : tab;
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
   const nextId = stage?.next?.id;
@@ -59,11 +79,14 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
   const editorialLabel = editorialStatus(card);
   const otherRuns = list(runs).filter((row) => row.runId !== card.runId);
   return <div className="simple-page trend-page" data-stage={stage?.id}>
+    {sharing && <TrendDecisionSheet sharing trend={card} channels={channels} host={document.querySelector('.studio-frame')} onClose={() => setSharing(false)} onConfirm={(choice) => shareTrend(card, choice)} />}
     <header className="trend-page-head">
       <div className="trend-page-top">
         <button type="button" className="simple-back" onClick={onBack}><ArrowLeft size={15} aria-hidden="true" />{backLabel}</button>
         <div className="trend-page-context-actions">
           {otherRuns.length > 0 && <label className="trend-page-run"><span className="sr-only">Research run</span><select value={card.runId} onChange={(event) => onRun?.(event.target.value)}>{list(runs).map((row) => <option key={row.runId} value={row.runId}>{[row.discoveredAt ? formatDate(row.discoveredAt) : 'Undated', row.programName].filter(Boolean).join(' · ')}</option>)}</select></label>}
+          {card.editorialFlow && card.decision === 'approved' && <FollowTrendButton key={card.themeId} api={api} themeId={card.themeId} />}
+          {card.editorialFlow && card.decision === 'approved' && shareTrend && <button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => setSharing(true)}><Send size={15} aria-hidden="true" />Share with a channel</button>}
           {onCopyLink && <button type="button" className="simple-quiet trend-copy-link" onClick={onCopyLink}><Link2 size={15} aria-hidden="true" /><span>Copy trend link</span></button>}
           {onAddToBriefing && <button type="button" className="simple-quiet" onClick={() => onAddToBriefing(card.themeId)}>Add to briefing</button>}
         </div>
@@ -101,6 +124,11 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
       {shown === 'overview' && <div className="trend-overview">
         <div className="trend-overview-main">
           {card.description && <p className="trend-overview-summary">{card.description}</p>}
+          {card.judgement?.reason && !editorialLabel && <section aria-label={card.stage === 'potential' ? 'Why it needs review' : 'What changed'}>
+            <h2>{card.stage === 'potential' ? 'Why it needs review' : 'What changed'}</h2>
+            {card.judgement.change && card.judgement.change !== card.description && <p>{card.judgement.change}</p>}
+            <p>{card.judgement.reason}</p>
+          </section>}
           {card.reportSkipped && <p>No report was generated for this trend.</p>}
           {card.breakingNews && <section aria-label={card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}>
             <h2>{card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}</h2>

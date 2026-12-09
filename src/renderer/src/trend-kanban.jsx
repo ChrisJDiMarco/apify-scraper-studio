@@ -74,7 +74,9 @@ export function TrendKanban({ board, approved, busy, canDecide, canWrite, viewer
   return <>
     {note && <p className="trend-move-note" role="status"><span>{note}</span><button type="button" aria-label="Dismiss" onClick={() => setNote('')}><X size={14} aria-hidden="true" /></button></p>}
     <div className={`simple-kanban${dragKey ? ' is-dragging' : ''}`} data-spot="trends.kanban" role="list" aria-label="Trend board">
-      {BOARD_STAGES.map((stage) => {
+      {(board.editorialFlow ? [BOARD_STAGES[1], BOARD_STAGES[0], ...BOARD_STAGES.slice(2)] : BOARD_STAGES).map((base) => {
+        const stage = board.editorialFlow && base.id === 'potential' ? { ...base, label: 'Needs editor review', hint: 'Review ambiguous or sensitive stories.', empty: 'Nothing needs editor review.' }
+          : board.editorialFlow && base.id === 'approved' ? { ...base, label: 'New & updated', hint: 'Available to the team. Write a report when useful.', empty: 'Confirmed trends and material updates appear here.' } : base;
         const cards = board.columns[stage.id] || []; const limit = limits[stage.id] || PAGE; const shown = cards.slice(0, limit);
         const target = dragging.current && dragging.current.stage !== stage.id ? planFor(dragging.current, stage.id) : null;
         return <section key={stage.id} role="listitem" className={`simple-kanban-col stage-${stage.id}${over === stage.id && target ? (target.allowed ? ' drop-ok' : ' drop-no') : ''}`} aria-labelledby={`kanban-${stage.id}`}
@@ -82,15 +84,15 @@ export function TrendKanban({ board, approved, busy, canDecide, canWrite, viewer
           onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && over === stage.id) setOver(''); }}
           onDrop={drop(stage.id)}>
           <header><h2 id={`kanban-${stage.id}`}>{stage.label}<span className="simple-kanban-count">{cards.length}</span></h2><p>{stage.hint}</p>
-            {stage.id === 'approved' && canWrite && approved.length > 0 && <button type="button" data-spot="trends.write" className="simple-primary simple-kanban-action" {...writeProps(viewer, busy)} onClick={() => onWriteReports()}>Write reports<ArrowRight size={14} aria-hidden="true" /></button>}</header>
+            {stage.id === 'approved' && canWrite && approved.some(card => !card.editorialFlow) && <button type="button" data-spot="trends.write" className="simple-primary simple-kanban-action" {...writeProps(viewer, busy)} onClick={() => onWriteReports({ picks: approved.filter(card => !card.editorialFlow) })}>Write reports<ArrowRight size={14} aria-hidden="true" /></button>}</header>
           <div className="simple-kanban-cards">
             {!cards.length && <p className="simple-kanban-empty">{stage.empty || 'Nothing here yet.'}</p>}
             {shown.map((card) => {
               const report = stage.id === 'ready' || stage.id === 'archived' ? reportOf(card) : null;
               const found = foundOn(card.discoveredAt);
-              const moves = locked ? [] : BOARD_STAGES.filter((other) => other.id !== stage.id && planFor(card, other.id).allowed);
+              const moves = locked || (card.editorialFlow && stage.id === 'approved') ? [] : BOARD_STAGES.filter((other) => other.id !== stage.id && planFor(card, other.id).allowed);
               return <article key={card.key} className={`simple-kanban-card${card.needsAttention ? ' attention' : ''}${dragKey === card.key ? ' is-dragged' : ''}`} data-spot="trends.card" data-spot-item={card.name}
-                draggable={!locked && stage.id !== 'production'} onDragStart={(event) => { dragging.current = card; setDragKey(card.key); setNote(''); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', card.name); } }} onDragEnd={endDrag}
+                draggable={!locked && stage.id !== 'production' && !(card.editorialFlow && stage.id === 'approved')} onDragStart={(event) => { dragging.current = card; setDragKey(card.key); setNote(''); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', card.name); } }} onDragEnd={endDrag}
                 style={{ viewTransitionName: `kanban-${card.key.replace(/[^a-zA-Z0-9_-]/g, '-')}` }}>
                 <div className="simple-kanban-top">{found ? <p className="simple-kanban-date" title={`Research found it ${found.full}`}><CalendarDays size={14} aria-hidden="true" /><span className="sr-only">Found </span><strong>{found.day}</strong>{found.ago && <small>{found.ago}</small>}</p> : <span className="simple-kanban-date" />}{moves.length > 0 && <MoreMenu label={`Move ${card.name}`} icon={MoveRight} buttonClassName="simple-kanban-move" items={moves.map((other) => ({ label: `Move to ${other.label}`, onSelect: () => move(card, other.id) }))} />}</div>
                 {meta(card)}
@@ -98,7 +100,8 @@ export function TrendKanban({ board, approved, busy, canDecide, canWrite, viewer
                 {card.description && stage.id !== 'passed' && stage.id !== 'archived' && <p>{card.description}</p>}
                 {stage.id === 'potential' ? why(card) : stage.id !== 'archived' && decided(card)}
                 {stage.id === 'potential' && canDecide && card.canDecide && <div className="simple-kanban-buttons">{yes(card, 14)}<button type="button" data-spot="trends.skip" data-spot-item={card.name} className="simple-skip" aria-label={`Skip ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'passed')}>Skip</button></div>}
-                {(stage.id === 'approved' || stage.id === 'passed') && canDecide && card.canDecide && <div className="simple-kanban-buttons"><button type="button" className="simple-skip" aria-label={`${stage.id === 'passed' ? 'Reconsider' : 'Undo the yes for'} ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}>{stage.id === 'passed' ? <RotateCcw size={13} aria-hidden="true" /> : <Undo2 size={13} aria-hidden="true" />}{stage.id === 'passed' ? 'Reconsider' : 'Undo'}</button></div>}
+                {stage.id === 'approved' && card.editorialFlow && canWrite && <div className="simple-kanban-buttons"><button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => onWriteReports({ picks: [card] })}>Write report<ArrowRight size={14} aria-hidden="true" /></button></div>}
+                {((stage.id === 'approved' && !card.editorialFlow) || stage.id === 'passed') && canDecide && card.canDecide && <div className="simple-kanban-buttons"><button type="button" className="simple-skip" aria-label={`${stage.id === 'passed' ? 'Reconsider' : 'Undo the yes for'} ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}>{stage.id === 'passed' ? <RotateCcw size={13} aria-hidden="true" /> : <Undo2 size={13} aria-hidden="true" />}{stage.id === 'passed' ? 'Reconsider' : 'Undo'}</button></div>}
                 {stage.id === 'production' && <div className="simple-kanban-status">{card.needsAttention ? <X size={14} aria-hidden="true" /> : <LoaderCircle className="spin" size={14} aria-hidden="true" />}<span>{card.activity || 'Writing'}</span>{card.needsAttention && onOpenClassic && <button type="button" className="simple-link" onClick={() => onOpenClassic('research', card.runId ? { runId: card.runId } : {})}>See why</button>}</div>}
                 {stage.id === 'ready' && <button type="button" className="simple-kanban-read" disabled={!report} onClick={() => report && onOpenReport(report.id)}>{plural(card.reportAssets?.length || 0, 'report')}<span>Read<ArrowRight size={13} aria-hidden="true" /></span></button>}
                 {stage.id === 'archived' && <div className="simple-kanban-buttons">

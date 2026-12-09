@@ -1945,6 +1945,7 @@ let reportDocs = null; let reportNotes = null;
 const contentWorkspace = createContentWorkspace({
   // A burst of saves during a run shares one write of the state file every quarter second (content-workspace.js save).
   saveCoalesceMs: 250,
+  editorialTrends: WEB_RUNTIME,
   isDraining: () => WEB_RUNTIME && Boolean(require('./web-runtime').settings?.draining),
   // A first launch opens in the edition this build is packaged for; saved state always wins after that.
   defaultWorkspaceId: packageConfig.studioDefaultWorkspace || 'general',
@@ -2253,7 +2254,7 @@ const studioMethods = ['saveChannelReference', 'readChannelReference', 'removeCh
 const programFor = (payload) => contentWorkspace.publicState().programs.find((program) => program.id === payload?.programId) || null;
 const STUDIO_PREFLIGHT = {
   startResearchRun: (payload) => aiRouting.resolveMany(aiRouting.taskIdsFor('startResearchRun'), { program: programFor(payload) }),
-  continueResearchRun: (payload) => contentWorkspace.runTasks(payload?.runId),
+  continueResearchRun: (payload) => contentWorkspace.runTasks(payload?.runId, null, payload?.themeId),
   retryStudioRun: (payload) => contentWorkspace.runTasks(payload?.runId, { maxBudgetUsd: payload?.maxBudgetUsd }),
   createContentRun: (payload) => contentWorkspace.contentRunTasks(payload),
   createAssetKit: (payload) => contentWorkspace.kitTasks(payload),

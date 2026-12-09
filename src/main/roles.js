@@ -247,6 +247,7 @@ function cleanPrefs(prefs, base) {
   return {
     uiMode, welcomedAt: typeof prefs?.welcomedAt === 'string' ? prefs.welcomedAt : '', inboxSeenAt: ISO(prefs?.inboxSeenAt),
     ...(prefs?.workspaceTours && typeof prefs.workspaceTours === 'object' && !Array.isArray(prefs.workspaceTours) ? { workspaceTours: { ...prefs.workspaceTours } } : {}),
+    ...(list(prefs?.followedTrends).length ? { followedTrends: list(prefs.followedTrends).filter(id => typeof id === 'string') } : {}),
     focusChannels: base === 'channel' ? [] : [...new Set(list(prefs?.focusChannels).filter(isChannelId))], navRail: typeof prefs?.navRail === 'boolean' ? prefs.navRail : null,
   };
 }

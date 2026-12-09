@@ -1,0 +1,45 @@
+.simple-page.ranked-page .simple-page-head h1 { font-family: Georgia, serif; font-weight: 650; letter-spacing: -.035em; }
+.ranked-page .simple-page-head { margin-bottom: 24px; }
+.ranked-trends { display: grid; gap: 12px; }
+.ranked-tools, .ranked-segments, .ranked-search-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ranked-tools { justify-content: space-between; }
+.ranked-segments button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--s-line); border-radius: 20px; min-height: 32px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 650; color: var(--s-ink); background: var(--s-card); cursor: pointer; }
+.ranked-segments button span { color: var(--s-muted); font-variant-numeric: tabular-nums; }
+.ranked-segments button[aria-pressed="true"] { border-color: var(--s-soft); background: var(--s-soft); color: var(--s-soft-ink); }
+.ranked-search-tools select, .ranked-search { border: 1px solid var(--s-line); min-height: 34px; border-radius: 20px; background: var(--s-card); color: var(--s-ink); padding-inline: 12px; font: inherit; font-size: 12px; }
+.ranked-search { width: min(220px, 62vw); }
+.ranked-table-wrap { max-width: 100%; overflow: auto; border: 1px solid var(--s-line); border-radius: 12px; background: var(--s-card); }
+.ranked-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--s-ink); text-align: left; }
+.ranked-table :is(th,td) { padding: 11px 13px; vertical-align: middle; border-bottom: 1px solid var(--s-line); }
+.ranked-table thead th { font-size: 11px; color: var(--s-muted); font-weight: 650; white-space: nowrap; background: color-mix(in srgb, var(--s-card) 58%, var(--s-bg)); }
+.ranked-table tbody:last-child tr:last-child > * { border-bottom: 0; }
+.ranked-table .ranked-group th { padding-block: 7px; text-align: left; font-size: 11px; background: color-mix(in srgb, var(--s-card) 65%, var(--s-bg)); }
+.ranked-group span { margin-inline-start: 5px; color: var(--s-muted); }
+.ranked-table tr:not(.ranked-group):hover { background: color-mix(in srgb, var(--s-card) 82%, var(--s-soft)); }
+.ranked-story { width: 42%; max-width: 0; min-width: 190px; }
+.ranked-story button { font-size: 14px; font-weight: 740; white-space: normal; }
+.ranked-story p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 3px 0 0; color: var(--s-muted); font-size: 12px; font-weight: 400; }
+.ranked-numeric { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ranked-table .ranked-opportunity, .ranked-table .ranked-state { white-space: nowrap; }
+.ranked-place { margin-inline-start: 6px; font-size: 10px; color: var(--s-muted); font-weight: 600; }
+.ranked-opportunity small, .ranked-muted, .ranked-state .studio-link { font-size: 11px; color: var(--s-muted); }
+.ranked-opportunity > span, .ranked-state > .studio-link { display: block; margin-top: 2px; }
+.ranked-opportunity > span { font-size: 11px; }
+.ranked-open-space::before { display: inline-block; width: 6px; height: 6px; margin-inline-end: 5px; border-radius: 50%; background: var(--s-accent-strong); content: ''; }
+.ranked-conversation, .ranked-state .studio-link { display: inline-flex; width: fit-content; align-items: center; gap: 4px; color: var(--s-soft-ink); font-size: 11px; font-weight: 650; }
+.ranked-conversation { margin-top: 4px; }
+.ranked-table .ranked-empty { padding: 24px; color: var(--s-muted); }
+.ranked-table .tp-badge { padding-inline: 6px; font-size: 11px; }
+@media (max-width: 960px) {
+  .ranked-table :is(th,td) { padding-inline: 9px; }
+  .ranked-table .ranked-spark, .ranked-table thead th:nth-child(3) { display: none; }
+}
+@media (max-width: 680px) {
+  .ranked-table :is(td,th).ranked-numeric { display: none; }
+  .ranked-table .ranked-momentum, .ranked-table thead th:first-child { display: none; }
+  .ranked-story { min-width: 130px; }
+  .ranked-table .ranked-opportunity, .ranked-table .ranked-state { white-space: normal; }
+  .ranked-opportunity > span, .ranked-opportunity > strong { white-space: nowrap; }
+  .ranked-search-tools { width: 100%; }
+  .ranked-search { flex: 1; width: auto; }
+}

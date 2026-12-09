@@ -28,7 +28,7 @@ export function fitsFor(by, focusChannels = [], channels = []) {
 
 // trend: { name } (a board card or trend record). onConfirm({ note, channels }) may return a promise; a rejection is
 // shown in the sheet and keeps it open. channels [] means every channel.
-export function TrendDecisionSheet({ trend, channels = [], host, onConfirm, onClose }) {
+export function TrendDecisionSheet({ trend, channels = [], host, onConfirm, onClose, sharing = false }) {
   const viewer = useViewer();
   const titleId = useId(); const noteId = useId();
   const dialogRef = useRef(null);
@@ -77,7 +77,7 @@ export function TrendDecisionSheet({ trend, channels = [], host, onConfirm, onCl
     onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose?.(); }}>
     <form onSubmit={confirm}>
       <header className="studio-dialog-head">
-        <div><small>Approve trend</small><h2 ref={headingRef} id={titleId} tabIndex={-1}>{trend?.name || 'This trend'}</h2></div>
+        <div><small>{sharing ? 'Share with a channel' : trend?.editorialFlow ? 'Surface trend' : 'Approve trend'}</small><h2 ref={headingRef} id={titleId} tabIndex={-1}>{trend?.name || 'This trend'}</h2></div>
         <DialogClose onClose={onClose} disabled={saving} />
       </header>
       <div className="studio-dialog-body">
@@ -95,7 +95,7 @@ export function TrendDecisionSheet({ trend, channels = [], host, onConfirm, onCl
               </label>)}
             </div> : <p className="studio-hint">No channels match that search.</p>}
             <p className="studio-hint" aria-live="polite">{selected.length ? `${selected.length} of ${channels.length} selected` : 'Choose at least one channel.'}</p>
-          </> : <p className="studio-hint">Every channel sees this trend as new.</p>}
+          </> : <p className="studio-hint">{sharing ? 'Share your note with every channel.' : 'Every channel sees this trend as new.'}</p>}
         </fieldset>
         <div className="td-approval-note">
           <label className="studio-field td-note" htmlFor={noteId}><span>Note for the channels <em>(optional)</em></span>
@@ -109,7 +109,7 @@ export function TrendDecisionSheet({ trend, channels = [], host, onConfirm, onCl
       </div>
       <footer className="studio-dialog-foot">
         <button type="button" className="studio-quiet" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="submit" className="studio-primary" {...writeProps(viewer, saving || !canApprove)}>{saving ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}{saving ? 'Approving…' : 'Approve'}</button>
+        <button type="submit" className="studio-primary" {...writeProps(viewer, saving || !canApprove)}>{saving ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}{saving ? (sharing ? 'Sharing…' : 'Saving…') : sharing ? 'Share trend' : trend?.editorialFlow ? 'Surface trend' : 'Approve'}</button>
       </footer>
     </form>
   </dialog>, host || document.body);

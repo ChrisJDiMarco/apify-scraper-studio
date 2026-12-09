@@ -10,6 +10,7 @@ import { ReportDocument } from './report-editor/ReportDocument.jsx';
 import { liveDocsOn } from './report-editor/NoteCount.jsx';
 import { CalendarView } from './calendar-view.jsx';
 import { LINK_COPIED, linkFor } from './deep-links.js';
+import { FollowTrendButton } from './trend-page.jsx';
 import { decidedLine } from './trend-pulse.jsx';
 import './channel-owner.css';
 
@@ -304,7 +305,7 @@ export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '', onAdd
   const titleId = useId();
   useEffect(() => {
     let cancelled = false;
-    if (!trend.primaryReportId) { setError('The brief for this trend isn’t ready yet.'); return undefined; }
+    if (!trend.primaryReportId) return undefined;
     Promise.resolve().then(() => api.readStudioAsset({ assetId: trend.primaryReportId })).then((result) => { if (!cancelled) setPayload(result || {}); }, (failure) => { if (!cancelled) setError(failure?.message || 'The brief couldn’t be opened. Try again.'); });
     return () => { cancelled = true; };
   }, [trend.primaryReportId]);
@@ -317,7 +318,11 @@ export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '', onAdd
     </header>
     {(linkCopied || trend.suggestion) && <div className="channel-brief-notes">{trend.suggestion && <Suggestion trend={trend} />}<p className="channel-brief-status" role="status">{linkCopied}</p></div>}
     <div className="studio-dialog-body studio-reading">
-      {error ? <p className="studio-error" role="alert">{error}</p>
+      {!trend.primaryReportId && trend.surfaced ? <div>
+        <p>{trend.description}</p>
+        {trend.change && trend.change !== trend.description && <p><strong>What changed</strong><br />{trend.change}</p>}
+        {trend.source && <a href={trend.source} target="_blank" rel="noreferrer">Open source</a>}
+      </div> : error ? <p className="studio-error" role="alert">{error}</p>
         : !payload ? <div className="studio-skeleton" role="status" aria-label="Opening the brief"><span /><span /><span /><span /></div>
         : markdown && live ? <ReportDocument api={api} asset={{ id: trend.primaryReportId, title: trend.name }} markdown={markdown} web={webHost()} editable={false} variant="brief" label={`The brief for ${trend.name}`} />
         : markdown ? <MarkdownContent onOpenSourceUrl={api.openSourceUrl ? (url) => api.openSourceUrl(url) : undefined}>{markdown}</MarkdownContent>
@@ -421,11 +426,12 @@ function TrendCard({ row, api, channel, viewer, imagesReady, run, pending, onRea
       {decided && <p className="channel-decided">{decided}</p>}
       <Suggestion trend={trend} channel={channel} />
       {trend.description && <p className="channel-card-summary">{trend.description}</p>}
-      <button type="button" className="studio-link" data-spot="trends.brief" aria-describedby={hid} disabled={!trend.primaryReportId} onClick={onRead}><FileText size={15} aria-hidden="true" />Read the brief{trend.briefEditedAt ? <span className="channel-edited"> · edited {formatDay(trend.briefEditedAt)}</span> : null}</button>
+      <button type="button" className="studio-link" data-spot="trends.brief" aria-describedby={hid} disabled={!trend.primaryReportId && !trend.surfaced} onClick={onRead}><FileText size={15} aria-hidden="true" />{trend.primaryReportId ? 'Read the brief' : 'Read trend'}{trend.briefEditedAt ? <span className="channel-edited"> · edited {formatDay(trend.briefEditedAt)}</span> : null}</button>
+      {trend.surfaced && <FollowTrendButton api={api} themeId={trend.themeId} />}
     </div>
     <div className="channel-card-side">
       <MakeSlot trend={trend} run={run} channel={channel} viewer={viewer} imagesReady={imagesReady} pending={pending} describedBy={hid} onGenerate={onGenerate} onAgain={onAgain} onOpenAssets={onOpenAssets} onStop={onStop} onFinish={onFinish} />
-      <AnswerRow api={api} trend={trend} answer={answer} channel={channel} viewer={viewer} describedBy={hid} onAnswer={onAnswer} />
+      {(!trend.surfaced || trend.primaryReportId) && <AnswerRow api={api} trend={trend} answer={answer} channel={channel} viewer={viewer} describedBy={hid} onAnswer={onAnswer} />}
     </div>
   </article>;
 }

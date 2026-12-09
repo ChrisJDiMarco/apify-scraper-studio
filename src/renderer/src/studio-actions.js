@@ -194,7 +194,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
     for (const [key, decision] of own) { if (decision === 'pending') delete decisions[key.slice(row.id.length + 1)]; else decisions[key.slice(row.id.length + 1)] = decision; }
     return { ...row, decisions };
   }), [studio.researchRuns, pending, workspace?.id]);
-  const board = useMemo(() => buildTrendBoard({ researchRuns, contentRuns: list(studio.contentRuns).filter(mine), assets: list(studio.assets).filter(mine), programs }), [researchRuns, studio.contentRuns, studio.assets, studio.programs]);
+  const board = useMemo(() => buildTrendBoard({ researchRuns, contentRuns: list(studio.contentRuns).filter(mine), assets: list(studio.assets).filter(mine), programs, editorialFlow: studio.capabilities?.editorialTrends }), [researchRuns, studio.contentRuns, studio.assets, studio.programs, studio.capabilities?.editorialTrends]);
   const waiting = board.cards.filter((card) => card.stage === 'potential');
   const approved = board.cards.filter((card) => card.stage === 'approved' && card.canDecide);
   const liveRuns = [...list(studio.researchRuns), ...list(studio.contentRuns)].filter(mine).filter((row) => ACTIVE.has(row.status)).sort(newestFirst);
@@ -243,7 +243,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   // Any such run counts, as on the server, not just the newest. A quick scan borrows the program's accounts but isn't
   // one of its searches (the server ignores it here too).
   async function confirmStartResearch(program) {
-    const earlier = researchRuns.filter((row) => row.programId === program.id && !['quick-scan', 'official-search'].includes(row.origin) && SEARCHING.has(row.status)).sort(newestFirst)[0];
+    const earlier = researchRuns.filter((row) => row.programId === program.id && !['quick-scan', 'official-search'].includes(row.origin) && SEARCHING.has(row.status) && (row.status !== 'awaiting-review' || !row.editorialFlow)).sort(newestFirst)[0];
     const cost = await researchCostLines(program);
     const ok = await confirm(earlier?.status === 'awaiting-review'
       ? { title: `Start fresh research for “${program.name}”?`, lines: [`Trends from the ${startedAt(earlier.createdAt)} run are ready for review. This starts a new paid collection.`, ...cost], confirmLabel: 'Start fresh run' }
@@ -259,7 +259,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
     const runIds = [...new Set(chosen.map((card) => card.runId))];
     const counts = new Map(runIds.map((runId) => [runId, chosen.filter((card) => card.runId === runId).length]));
     const cost = await reportCostLines(runIds, counts);
-    const plans = runIds.map((runId) => ({ runId, plan: generationPlan(board.cards, runId) }));
+    const plans = runIds.filter(runId => !chosen.find(card => card.runId === runId)?.editorialFlow).map((runId) => ({ runId, plan: generationPlan(board.cards, runId) }));
     const undecided = plans.reduce((sum, row) => sum + row.plan.undecided.length, 0);
     const left = plans.flatMap(({ runId, plan }) => plan.approved.filter((card) => !chosen.some((row) => row.runId === runId && row.themeId === card.themeId)));
     const twins = new Set(chosen.map((card) => norm(card.name)).filter((name, at, all) => all.indexOf(name) !== at));
@@ -326,7 +326,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   // the caller awaits the save and handles a refusal itself (it rejects, with no toast): "Yes, with a note…" and every
   // Ask AI button. Without it, a refusal shows through onError. Resolves true when saved (false when it couldn't be sent).
   function decide(card, decision, extra = null) {
-    if (!card?.canDecide || !canRun('decideResearchTheme')) return Promise.resolve(false);
+    if ((!card?.canDecide && !(card?.editorialFlow && extra && decision === 'approved')) || !canRun('decideResearchTheme')) return Promise.resolve(false);
     const key = `${card.runId}:${card.themeId}`;
     const note = String(extra?.note || '').trim(); const routed = list(extra?.channels).map(String).filter(Boolean);
     const update = () => setPending((current) => ({ ...current, [key]: decision }));
@@ -418,13 +418,20 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
     if (!chosen.length && runId && !list(picks).length && !list(names).length) { if (inline) throw new Error('Say yes to at least one trend from this run first.'); return 'Say yes to at least one trend from this run first.'; }
     if (!chosen.length) { if ((list(picks).length || list(names).length) && inline) throw new Error('Those trends aren’t approved and waiting for reports anymore.'); return 'There are no approved trends waiting for reports.'; }
     const runIds = [...new Set(chosen.map((card) => card.runId))];
-    if (runIds.some((runId) => chosen.filter((card) => card.runId === runId).length > 6)) return refuse('Pick up to six trends from one run; write the rest after.');
+    if (runIds.some((runId) => chosen.filter((card) => card.runId === runId && !card.editorialFlow).length > 6)) return refuse('Pick up to six trends from one run; write the rest after.');
     if (!(await confirmWriteReports(chosen))) return false;
     const work = async () => {
       const started = []; const failed = [];
       for (const runId of runIds) {
         const mineHere = chosen.filter((card) => card.runId === runId);
         const name = researchRuns.find((row) => row.id === runId)?.title || mineHere[0]?.programName || 'One run';
+        if (mineHere[0]?.editorialFlow) {
+          for (const card of mineHere) {
+            try { await api.continueResearchRun({ runId, themeId: card.themeId }); started.push(1); }
+            catch (failure) { failed.push(`“${card.name}”: ${failure?.message || failure}`); }
+          }
+          continue;
+        }
         try {
           await api.approveResearchThemes({ runId, themes: mineHere.map((card) => card.themeId) });
           await api.continueResearchRun({ runId });

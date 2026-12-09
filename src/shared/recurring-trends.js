@@ -57,6 +57,32 @@ function resolveEditorial({ theme, proposal, exactId, history = [], posts = [], 
   return { ...result, kind: 'watch', reason: proposal.kind === 'resurfacing' ? 'The sample did not contain enough fresh posts from different authors to report renewed discussion.' : reason };
 }
 
+function editorialDisposition(theme, posts, previous) {
+  const judgement = theme.editorialJudgement;
+  const recurrence = theme.editorial;
+  if (judgement?.disposition === 'discard') return 'discard';
+  if (recurrence?.kind === 'watch') return judgement?.risk === 'sensitive' ? 'review' : 'watch';
+  if (judgement?.disposition === 'watch') return theme.match?.matched ? 'watch' : 'discard';
+  if (!judgement || judgement.disposition !== 'surface' || judgement.risk !== 'none' || !judgement.change ||
+      recurrence?.kind === 'review' || UNCONFIRMED.test(`${theme.name} ${judgement.change}`)) return 'review';
+  if (theme.breakingNews) return 'surface';
+  const seen = new Set();
+  let independent = 0;
+  for (const post of freshEvidence(theme, posts, previous)) {
+    if (post.isRepost || !/^https:\/\//i.test(post.url || '') || !['post', 'tweet', 'submission', 'article'].includes(post.type || 'post')) continue;
+    const author = words(post.author).replace(/^(?:@|u\/)/, '');
+    const body = words(post.text);
+    if (!author || !body) continue;
+    const keys = [`author:${author}`, `text:${body}`, `url:${post.url.split(/[?#]/)[0]}`];
+    const primary = soleLink(post.text);
+    if (primary) keys.push(`primary:${primary}`);
+    if (keys.some(key => seen.has(key))) continue;
+    keys.forEach(key => seen.add(key));
+    if (++independent >= 2) return 'surface';
+  }
+  return 'review';
+}
+
 function breakingAlert({ candidate, theme, posts = [], now, previous = new Set() }) {
   if (!candidate || (theme.editorial && theme.editorial.kind !== 'development') || (theme.match?.matched && !theme.editorial)) return null;
   const end = Date.parse(now);
@@ -86,4 +112,4 @@ function breakingAlert({ candidate, theme, posts = [], now, previous = new Set()
   return { key, headline, development, eventAt, evidenceIds: accepted.map((row) => row.id).slice(0, 5), sourceKeys: accepted.map((row) => row.hash).slice(0, 5), sources: accepted.slice(0, 5).map(({ url, platform }) => ({ url, platform })) };
 }
 
-module.exports = { fingerprint, freshEvidence, resolveEditorial, breakingAlert };
+module.exports = { editorialDisposition, fingerprint, freshEvidence, resolveEditorial, breakingAlert };

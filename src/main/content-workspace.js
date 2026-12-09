@@ -96,7 +96,7 @@ const LEGACY_SEMRUSH_BRAND_FIELDS = Object.freeze({
 // onRunEvent (optional) hears when a run started from an Ask AI conversation reaches a point worth posting there (a quick
 // scan's trends report, trends waiting for an OK, reports written, a stop): { type, key, identityId, conversationId, run,
 // report?, error?, attempt? } → { messageId } | null (src/main/ask-followups.js). It never fails a run.
-function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, getCallerChannel = () => '', trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates, measureLinkedInPublication, canMeasureLinkedIn = () => false, getPublicationPlans = () => [] } = {}) {
+function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, getCallerChannel = () => '', trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates, editorialTrends = false, measureLinkedInPublication, canMeasureLinkedIn = () => false, getPublicationPlans = () => [] } = {}) {
   if (!root || typeof runAI !== 'function') throw new Error('Studio storage and AI host are required.');
   // One workspace or several (src/main/workspace-policy.js). Single mode keeps one workspace of the package's edition,
   // shown as policy.name (Main); the others are hidden (archived), never deleted. See migrateWorkspacePolicy below.
@@ -562,7 +562,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const programs = scoped(state.programs).map(({ shareOfVoice, shareOfVoiceDraft: _shareOfVoiceDraft, ...program }) => ({ ...program, shareOfVoiceRevision: shareOfVoice?.revision || '', schedule: program.schedule || validateResearchSchedule() }));
     const officialProgramIds = programs.filter(program => program.officialSearchUpdates).map(program => program.id);
     const officialSearchUpdates = officialProgramIds.length && Array.isArray(state.officialSearchUpdates) ? state.officialSearchUpdates.map(row => ({ ...row, programIds: officialProgramIds })) : [];
-    return { activeWorkspaceId: currentWorkspaceId(), channelAssetTypes, customChannels: customChannels.customChannels(currentWorkspaceId()).map(({ id, name, short, formats }) => ({ id, name, short, formats: [...formats] })), channelFormats: channelFormats(state.workspaces.find(w => w.id === currentWorkspaceId())?.editionId || 'general'), workspaces: copy(state.workspaces.filter(w => !w.archived).map(w => w.id === currentWorkspaceId() ? activeView(w) : { id: w.id, name: w.name, editionId: w.editionId, createdAt: w.createdAt, updatedAt: w.updatedAt })), workspacePolicy: workspacePolicyView(), programs, researchRuns: state.researchRuns.filter(run => run.workspaceId === currentWorkspaceId()).map(publicRun), contentRuns: scoped(state.contentRuns), themes: scoped(state.themes), assets: scoped(state.assets), availableDatasets: datasets, availableReports: scoped(state.assets).filter(a => ['evidence-report', 'editorial-toolkit', 'scan-report'].includes(a.deliverableId)).map(a => ({ id: a.id, assetId: a.id, title: a.title, createdAt: a.createdAt })), capabilities: { imagesConfigured: !!generateImage, googleConfigured: false, googlePublishConfigured: !!publishCampaign, ...capabilities() }, promptChanges: recentPromptChanges(), ...(officialSearchUpdates.length ? { officialSearchUpdates } : {}) };
+    return { activeWorkspaceId: currentWorkspaceId(), channelAssetTypes, customChannels: customChannels.customChannels(currentWorkspaceId()).map(({ id, name, short, formats }) => ({ id, name, short, formats: [...formats] })), channelFormats: channelFormats(state.workspaces.find(w => w.id === currentWorkspaceId())?.editionId || 'general'), workspaces: copy(state.workspaces.filter(w => !w.archived).map(w => w.id === currentWorkspaceId() ? activeView(w) : { id: w.id, name: w.name, editionId: w.editionId, createdAt: w.createdAt, updatedAt: w.updatedAt })), workspacePolicy: workspacePolicyView(), programs, researchRuns: state.researchRuns.filter(run => run.workspaceId === currentWorkspaceId()).map(publicRun), contentRuns: scoped(state.contentRuns), themes: scoped(state.themes), assets: scoped(state.assets), availableDatasets: datasets, availableReports: scoped(state.assets).filter(a => ['evidence-report', 'editorial-toolkit', 'scan-report'].includes(a.deliverableId)).map(a => ({ id: a.id, assetId: a.id, title: a.title, createdAt: a.createdAt })), capabilities: { ...(editorialTrends ? { editorialTrends: true } : {}), imagesConfigured: !!generateImage, googleConfigured: false, googlePublishConfigured: !!publishCampaign, ...capabilities() }, promptChanges: recentPromptChanges(), ...(officialSearchUpdates.length ? { officialSearchUpdates } : {}) };
   }
   // `interrupted`: the process stopped under the run (a deploy, a restart), which says nothing about the program. Its
   // schedule stays on and moves to the next occurrence from now, so nothing is bought again the moment the server is
@@ -1404,6 +1404,37 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const input = read(file(run.id, 'input.json')); const program = runProgram(input);
     // A quick scan stops after synthesis: status 'succeeded', stage 'scan-complete', themes only in discoveredThemes.
     const quick = run.origin === 'quick-scan';
+    const adaptive = run.editorialFlow === true && !run.workflow;
+    if (!adaptive) delete run.editorialFlow;
+    const editorialWindow = adaptive ? {
+      cadence: run.scheduledFor ? program.schedule.frequency : 'on demand',
+      covered: run.analysisWindow || run.window,
+      previousCovered: state.researchRuns.find(row => row.id !== run.id && row.programId === run.programId && row.workspaceId === run.workspaceId
+        && !['quick-scan', 'official-search'].includes(row.origin) && row.createdAt < run.createdAt
+        && ['succeeded', 'awaiting-review'].includes(row.status) && row.analysisCoverageComplete !== false && row.collectionReceipt?.coverageComplete !== false)?.window || null,
+    } : null;
+    const settleEditorial = (themes) => {
+      const review = themes.filter(theme => theme.disposition === 'review');
+      const surfaced = themes.filter(theme => theme.disposition === 'surface');
+      run.themes = [...surfaced, ...review];
+      run.discoveredThemes = copy(themes);
+      run.decisions = Object.fromEntries(surfaced.map(theme => [theme.id, 'approved']));
+      run.decisionsBy = Object.fromEntries(surfaced.map(theme => [theme.id, { ...SYSTEM, at: stamp(), automatic: true }]));
+      run.stage = 'theme-review';
+      run.status = run.themes.length ? 'awaiting-review' : 'succeeded';
+      const watched = themes.length - surfaced.length - review.length;
+      const incomplete = run.analysisCoverageComplete === false || run.collectionReceipt?.coverageComplete === false;
+      run.editorialOutcome = { surfaced: surfaced.length, review: review.length, watched, incomplete };
+      run.message = [
+        surfaced.length ? `${surfaced.length} new or updated ${surfaced.length === 1 ? 'trend' : 'trends'}`
+          : !review.length && !incomplete ? 'No meaningful changes' : '',
+        review.length ? `${review.length} for editor review` : '',
+        watched ? `${watched} updated in trend history` : '',
+        incomplete ? 'Source coverage was incomplete' : '',
+      ].filter(Boolean).join(' · ') + '.';
+      save();
+      runEvent(run, run.themes.length ? 'trends-ready' : 'no-trends');
+    };
     const checkNews = !quick || run.quickScan?.breakingNews === true;
     // A scan started from Ask AI says so in that conversation (scan-empty: nothing to read or found; scan-finished: trends
     // found with the report turned off). A scan that writes its report posts once the report is done (settleScan).
@@ -1449,11 +1480,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (savedProgram) savedProgram.shareOfVoiceDataAt = stamp();
     }
     if (run.analysisWindow) run.analysisCoverageComplete = completeCohort(run, evidence);
-    const discovery = research.buildDiscoveryBatches({ runId: run.id, items: evidence.items, batchSize: program.discoveryBatchSize });
+    const discoveryItems = adaptive ? evidence.items.map(item => item.publishedAt && item.url && item.author && !item.isRepost
+      ? { ...item, eligible: { ...item.eligible, discovery: true } } : item) : evidence.items;
+    const discovery = research.buildDiscoveryBatches({ runId: run.id, items: discoveryItems, batchSize: program.discoveryBatchSize });
     const tagging = research.buildAssignmentBatches({ runId: run.id, items: evidence.items, batchSize: program.taggingBatchSize, batchSizes: program.taggingBatchSizes });
     run.counts = { retained: evidence.items.length, discoveryEligible: discovery.receipt.eligibleCount, taggingEligible: tagging.receipt.eligibleCount, platforms: evidence.receipt.platformCounts };
     // A quiet window is a real answer for a quick scan, not a failure.
     if (!discovery.batches.length && quick) return scanDone(evidence.items.length ? `None of the ${evidence.items.length} posts from ${scanWindow} had enough engagement to read yet. Try a longer window.` : `The chosen accounts posted nothing in ${scanWindow}. Try a longer window or more accounts.`);
+    if (!discovery.batches.length && adaptive) return settleEditorial([]);
     if (!discovery.batches.length && run.analysisWindow && run.collectionReceipt?.sourceCoverage?.length) {
       run.themes = []; run.discoveredThemes = []; run.stage = 'theme-review'; run.status = 'succeeded';
       run.message = run.collectionReceipt.coverageComplete ? 'No posts met the discovery thresholds in this window.' : 'Source coverage was incomplete and no retained posts met the discovery thresholds.';
@@ -1477,6 +1511,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const merged = research.mergeCandidates(candidates);
     run.candidateCount = { raw: candidates.length, merged: merged.length };
     if (!merged.length && quick) return scanDone(`The scan read ${evidence.items.length} posts from ${scanWindow} but found no specific, evidence-backed trends.`);
+    if (!merged.length && adaptive) return settleEditorial([]);
     if (!merged.length) { run.themes = []; run.discoveredThemes = []; run.stage = 'theme-review'; run.status = 'succeeded'; run.message = 'Discovery found no specific, evidence-backed trends in this window.'; save(); runEvent(run, 'no-trends'); return; }
     const taxonomy = edition.taxonomy;
     const synthesisCache = file(run.id, 'theme-synthesis.validated.json'); let synthesized;
@@ -1495,11 +1530,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       })
         .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 30)
         .map(({ id, author, text, platform, publishedAt }) => ({ id, candidate: evidenceCandidates.get(id), author, text: String(text || '').slice(0, 420), platform, publishedAt }));
-      const prompt = researchPrompts.synthesisPrompt({ candidates: merged, newsEvidence, newsAsOf: run.createdAt, totalPosts: discovery.receipt.plannedCount, sources, maxThemes: program.maxThemes, taxonomy, query: program.query, ...edition, notes: program.notes?.research || '', blocks: snapshotBlocks(input.prompts, 'research.synthesis') });
+      const prompt = researchPrompts.synthesisPrompt({ candidates: merged, newsEvidence, newsAsOf: run.createdAt, editorialWindow, totalPosts: discovery.receipt.plannedCount, sources, maxThemes: program.maxThemes, taxonomy, query: program.query, ...edition, notes: program.notes?.research || '', blocks: snapshotBlocks(input.prompts, 'research.synthesis') });
       if (prompt.length > 2500000) throw new Error('Theme synthesis exceeds the context budget. Use a shorter window or fewer sources; every completed discovery batch is saved.');
       run.stage = 'synthesis'; save();
-      const schema = newsEvidence ? research.NEWS_THEMES_SCHEMA : research.THEMES_SCHEMA;
-      try { synthesized = await aiValidated(run, 'theme-synthesis', { ...schema, properties: { themes: { ...schema.properties.themes, maxItems: program.maxThemes } } }, prompt, raw => research.validateThemes(raw, { runId: run.id, candidates: merged, maxThemes: program.maxThemes, taxonomy }), { ...synthesisSettings, estimateUsd: estimateCall(synthesisSettings, prompt, STAGE_OUTPUT_TOKENS.synthesis), message: 'Synthesizing the top themes' }); }
+      const baseSchema = newsEvidence ? research.NEWS_THEMES_SCHEMA : research.THEMES_SCHEMA;
+      const schema = adaptive ? research.EDITORIAL_THEMES_SCHEMA : { ...baseSchema, properties: { themes: { ...baseSchema.properties.themes, maxItems: program.maxThemes } } };
+      try { synthesized = await aiValidated(run, 'theme-synthesis', schema, prompt, raw => research.validateThemes(raw, { runId: run.id, candidates: merged, maxThemes: program.maxThemes, taxonomy, adaptive }), { ...synthesisSettings, estimateUsd: estimateCall(synthesisSettings, prompt, STAGE_OUTPUT_TOKENS.synthesis), message: 'Synthesizing the top themes' }); }
       catch (error) { throw unusableStep(run, error, 'Theme synthesis', `All ${discovery.batches.length} discovery batches are saved and won't be paid for again.`); }
       write(synthesisCache, synthesized);
     }
@@ -1545,6 +1581,16 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     }
     // n8n "Calculate Trend Velocity": count, velocity tier, taxonomy cross-reference, priority tier.
     themes = themes.map(theme => ({ ...theme, scoring: intel.scoreTheme({ theme, detectionCount: detectionCount(run.workspaceId, theme.id, run.id), taxonomy }) }));
+    if (adaptive) {
+      const rank = { surface: 0, review: 1, watch: 2 };
+      const admitted = themes.map(theme => ({ ...theme, disposition: recurring.editorialDisposition(theme, evidence.items, previousEvidence) }))
+        .filter(theme => theme.disposition !== 'discard')
+        .sort((a, b) => rank[a.disposition] - rank[b.disposition] || b.scoring.priorityScore - a.scoring.priorityScore);
+      const seen = new Set();
+      themes = admitted.filter(theme => { if (seen.has(theme.id)) return false; seen.add(theme.id); return true; });
+      recordDetections(run, themes);
+      return settleEditorial(themes);
+    }
     recordDetections(run, themes);
     if (quick) {
       const found = themes.length ? `Found ${themes.length} ${themes.length === 1 ? 'trend' : 'trends'} in ${evidence.items.length} posts from ${scanWindow}.` : `The scan read ${evidence.items.length} posts from ${scanWindow} but found no specific, evidence-backed trends.`;
@@ -1806,7 +1852,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     for (const batch of batches) assignments = research.applyAssignments(assignments, byBatch.get(batch.id) || []);
     write(file(run.id, 'assignments.json'), assignments); run.stage = 'reports';
     writeThemeStats(run, evidence.items, assignments); // the Trend tracker's per-theme numbers, kept beside the tags
-    const w = workspace(run.workspaceId, false); run.reportRunIds ||= [];
+    run.reportRunIds ||= [];
     const reportSettings = stageAi(run, 'reports'); const toolkitTask = runTask(run, 'reports.editorial-toolkit');
     const unmetered = reportSettings.task?.metered === false && toolkitTask?.metered === false;
     const period = run.analysisWindow || (run.window?.startDate ? { ...run.window, endDate: run.window.endDate || run.createdAt.slice(0, 10) } : program.window?.startDate && program.window?.endDate ? program.window : { startDate: run.createdAt.slice(0, 10), endDate: run.createdAt.slice(0, 10) });
@@ -1837,14 +1883,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         continue;
       }
       if (!selection.coverage.matchedCount) { run.warnings = [...new Set([...(run.warnings || []), `No posts were tagged to “${theme.name}”, so its reports were skipped.`])]; continue; }
-      const editorial = theme.editorial;
-      const payload = { ...(editorial ? { editorial } : {}), theme: { id: theme.id, name: theme.name, description: theme.description, matchingKeywords: theme.matchingKeywords, matchingCriteria: theme.matchingCriteria, negativeCriteria: theme.negativeCriteria, novelty: theme.novelty, taxonomyCategory: theme.taxonomyCategory }, selection, brandName: ownBrandOf(program.id) ? ownBrandOf(program.id).name : w.editionId === 'semrush' ? 'Semrush' : (w.knowledge?.name || w.name), analysisFocus: ownBrandOf(program.id) ? (program.query || ownBrandOf(program.id).audience || '') : w.editionId === 'semrush' ? 'SEO Trends' : (program.query || w.knowledge?.audience || ''), targetAudience: ownBrandOf(program.id) ? (ownBrandOf(program.id).audience || '') : w.editionId === 'semrush' ? 'SEO Professionals' : (w.knowledge?.audience || ''), ...(program.notes?.reports ? { notes: program.notes.reports } : {}) };
-      const source = { kind: 'research-theme', id: `${run.id}-${theme.id}`, title: theme.name, text: `${theme.name}: ${theme.description}`, evidence: selection.posts.map(post => ({ id: post.id, text: post.text, url: post.url, platform: post.platform, author: post.author, publishedAt: post.date || post.publishedAt || '' })), research: payload };
       const estimate = reportEstimate(reportSettings, selection);
       const allocation = unmetered ? 0 : unusedThemeShare(run, remainingThemes);
       if (!unmetered && allocation < Math.min(estimate, 1)) throw new Error(`Not enough AI budget remains for the paired reports (about $${estimate.toFixed(2)} each). Increase the run budget before retrying.`);
-      const reportRun = newContentRun({ source, maxBudgetUsd: Math.max(.01, allocation), researchRunId: run.id, themeId: theme.id, ai: { model: reportSettings.model, effort: reportSettings.effort, version: 2, routing: { 'reports.trends-report': reportSettings.task, 'reports.editorial-toolkit': toolkitTask } } }, w, run.createdBy || null, { parent: run, allocation });
-      launchReportAttempt(run, run.reportRunIds.find(entry => entry.runId === reportRun.id), reportRun);
+      const reportRun = startPairedReport(run, theme, selection, program, allocation);
       remainingThemes--;
       await active.get(reportRun.id);
     }
@@ -1859,6 +1901,39 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     // A run started from Ask AI posts its finished reports there: each trend's trends report (else its first document).
     const written = (run.reportRunIds || []).map(entry => ({ entry, child: state.contentRuns.find(r => r.id === entry.runId) })).filter(({ child }) => child?.status === 'succeeded');
     if (written.length) runEvent(run, 'reports-ready', { reports: written.map(({ entry, child }) => { const own = state.assets.filter(asset => asset.runId === child.id && asset.kind === 'text'); const asset = own.find(row => row.deliverableId === 'evidence-report') || own[0]; return asset ? { assetId: asset.id, title: asset.title, themeId: entry.themeId, themeName: (run.themes || []).find(theme => theme.id === entry.themeId)?.name || child.title || '', createdAt: asset.createdAt } : null; }).filter(Boolean) });
+  }
+  function startPairedReport(run, theme, selection, program, allocation, by) {
+    const w = workspace(run.workspaceId, false);
+    const reportSettings = stageAi(run, 'reports'); const toolkitTask = runTask(run, 'reports.editorial-toolkit');
+    const editorial = theme.editorial;
+    const payload = { ...(editorial ? { editorial } : {}), theme: { id: theme.id, name: theme.name, description: theme.description, matchingKeywords: theme.matchingKeywords, matchingCriteria: theme.matchingCriteria, negativeCriteria: theme.negativeCriteria, novelty: theme.novelty, taxonomyCategory: theme.taxonomyCategory }, selection, brandName: ownBrandOf(program.id) ? ownBrandOf(program.id).name : w.editionId === 'semrush' ? 'Semrush' : (w.knowledge?.name || w.name), analysisFocus: ownBrandOf(program.id) ? (program.query || ownBrandOf(program.id).audience || '') : w.editionId === 'semrush' ? 'SEO Trends' : (program.query || w.knowledge?.audience || ''), targetAudience: ownBrandOf(program.id) ? (ownBrandOf(program.id).audience || '') : w.editionId === 'semrush' ? 'SEO Professionals' : (w.knowledge?.audience || ''), ...(program.notes?.reports ? { notes: program.notes.reports } : {}) };
+    const source = { kind: 'research-theme', id: `${run.id}-${theme.id}`, title: theme.name, text: `${theme.name}: ${theme.description}`, evidence: selection.posts.map(post => ({ id: post.id, text: post.text, url: post.url, platform: post.platform, author: post.author, publishedAt: post.date || post.publishedAt || '' })), research: payload };
+    const reportRun = newContentRun({ source, maxBudgetUsd: Math.max(.01, allocation), researchRunId: run.id, themeId: theme.id, ai: { model: reportSettings.model, effort: reportSettings.effort, version: 2, routing: { 'reports.trends-report': reportSettings.task, 'reports.editorial-toolkit': toolkitTask } } }, w, by || run.createdBy || null, { parent: run, allocation });
+    launchReportAttempt(run, run.reportRunIds.find(entry => entry.runId === reportRun.id), reportRun);
+    return reportRun;
+  }
+  function writeEditorialReport(run, themeId) {
+    if (run.type !== 'research' || run.decisions?.[themeId] !== 'approved') throw new Error('This trend is still in editor review.');
+    const theme = run.themes.find(row => row.id === themeId);
+    if (!theme) throw new Error('This trend is unavailable.');
+    run.reportRunIds ||= [];
+    const link = findReportLink(run, themeId);
+    const existing = reportChild(run, link);
+    if (existing) return publicRun(existing);
+    const input = read(file(run.id, 'input.json'));
+    const items = read(file(run.id, 'evidence.json')).items || [];
+    const cited = new Set(theme.evidenceIds || []);
+    const assignments = items.filter(item => cited.has(item.id)).map(item => ({
+      itemId: item.id, themeId, status: 'accepted', reason: 'Cited in the saved trend evidence.',
+    }));
+    const selection = reports().selectThemeEvidence({ theme, items, assignments });
+    if (!selection.posts.length) throw new Error('This trend has no saved source evidence for a report.');
+    const reportSettings = stageAi(run, 'reports');
+    const unmetered = reportSettings.task?.metered === false && runTask(run, 'reports.editorial-toolkit')?.metered === false;
+    const estimate = reportEstimate(reportSettings, selection);
+    const allocation = unmetered ? 0 : Math.min(unspentReportBudget(run), Math.max(.01, cents(estimate * 2)));
+    if (!unmetered && allocation < Math.min(estimate, 1)) throw new Error('The research run has too little AI budget left to write this report.');
+    return publicRun(startPairedReport(run, theme, selection, runProgram(input), allocation, who()));
   }
   function reportEstimate(settings, selection) {
     const characters = (selection.posts || []).reduce((sum, post) => sum + String(post.text || '').length + 260, 0) + 12000;
@@ -2185,6 +2260,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       catch (error) { throw Object.assign(new Error(`${safeError(error)} Nothing was started.`), { field: error.field, status: 400 }); }
     }
     const run = { id: id('research'), workspaceId: program.workspaceId, type: 'research', collectionSource: datasetIds.length ? 'saved-datasets' : 'apify', title: scan && quickScan?.topic ? `Quick scan · ${quickScan.topic}` : program.name, programId: program.id, createdBy: { id: by.id, name: by.name }, status: 'queued', stage: 'collecting', createdAt: startedAt, maxBudgetUsd: program.budgets.aiUsd, reservedUsd: 0, costUsd: 0, receipts: [], themes: [], window, ai: { ...copy(validated.ai), ...(Object.values(routed).some((task) => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed }, estimate, warnings, ...(scheduledFor ? { scheduledFor } : {}), ...(origin ? { origin } : {}), ...(quickScan ? { quickScan: copy(quickScan) } : {}), ...(ask && !scan ? { ask: copy(ask) } : {}) };
+    if (editorialTrends && !origin && !workflow && !ask && !program.autoApproveThemes) run.editorialFlow = true;
     if (analysisWindow) run.analysisWindow = analysisWindow;
     // The prompts this run writes with, copied now so an edit made while it runs never changes it (a retry may opt in). A
     // quick scan stops after synthesis (and its trends report), so it keeps only those.
@@ -2460,6 +2536,15 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const existing = runs.find(run => run.origin === 'official-search' && run.officialUpdateId === update.id);
         const existingTheme = existing?.discoveredThemes?.[0];
         const source = officialTrendSource(update);
+        if (editorialTrends && existingTheme && existing.status === 'awaiting-review' && !existing.approvedAt && !existing.editorialFlow) {
+          existing.editorialFlow = true;
+          if (!existing.decisions?.[existingTheme.id]) {
+            existing.decisions = { [existingTheme.id]: 'approved' };
+            existing.decisionsBy = { [existingTheme.id]: { ...SYSTEM, at: stamp(), automatic: true } };
+          }
+          existing.message = 'Confirmed by Google. The trend is available to the team.';
+          changed = true;
+        }
         if (existing ? existingTheme?.breakingNews?.updatedAt === update.updatedAt && existingTheme.breakingNews.development === source.description
           : !freshOfficialTrend(update, now)) continue;
         const socialMatch = !existing && runs.some(run => (run.discoveredThemes || run.themes || []).some(theme => officialTrendMatch(theme, update)));
@@ -2495,9 +2580,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           scoring: intel.scoreTheme({ theme: { name: update.title, description: source.description, novelty: 'NEW TOPIC' } }), breakingNews: news };
         const run = { id: runId, workspaceId: program.workspaceId, programId: program.id, type: 'research', origin: 'official-search',
           officialUpdateId: update.id, collectionSource: 'official-search', title: `Official Google update · ${update.title}`,
-          status: 'awaiting-review', stage: 'theme-review', message: 'Confirmed by Google. Review this trend before writing reports.',
+          status: 'awaiting-review', stage: 'theme-review', message: editorialTrends ? 'Confirmed by Google. The trend is available to the team.' : 'Confirmed by Google. Review this trend before writing reports.',
           createdAt: detectedAt, updatedAt: now.toISOString(), createdBy: SYSTEM, window, maxBudgetUsd: snapshot.budgets.aiUsd,
-          reservedUsd: 0, costUsd: 0, receipts: [], themes: [theme], discoveredThemes: [copy(theme)], decisions: {}, decisionsBy: {},
+          reservedUsd: 0, costUsd: 0, receipts: [], themes: [theme], discoveredThemes: [copy(theme)],
+          ...(editorialTrends ? { editorialFlow: true, decisions: { [themeId]: 'approved' }, decisionsBy: { [themeId]: { ...SYSTEM, at: detectedAt, automatic: true } } } : { decisions: {}, decisionsBy: {} }),
           ai: { ...copy(snapshot.ai), ...(Object.values(routed).some(task => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed },
           prompts: promptRecord(promptCopy) };
         write(file(runId, 'input.json'), { program: { ...snapshot, workspaceId: program.workspaceId }, prompts: promptCopy, datasetIds: [] });
@@ -3218,11 +3304,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     checkResearchIdle({ programId, again = false } = {}) {
       if (again === true) return;
       const program = owned(state.programs, programId);
-      const pending = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && !['quick-scan', 'official-search'].includes(run.origin) && (active.has(run.id) || ['queued', 'running', 'awaiting-review'].includes(run.status)));
+      const pending = state.researchRuns.find(run => run.programId === program.id && run.workspaceId === program.workspaceId && !['quick-scan', 'official-search'].includes(run.origin) && (active.has(run.id) || (['queued', 'running'].includes(run.status) || (run.status === 'awaiting-review' && !run.editorialFlow))));
       if (pending) throw refusal('researchRunning', { name: pending.createdBy?.name || 'Someone', time: when(pending.createdAt) }, 409);
     },
     approveResearchThemes({ runId, themes }) {
       const by = who(); const run = runRecord(runId); if (run.type !== 'research' || run.status !== 'awaiting-review') throw new Error('This run is not awaiting theme review.');
+      if (run.editorialFlow) throw new Error('Review a single trend from Trends. Reports are requested separately.');
       if (!Array.isArray(themes) || !themes.length || themes.length > 6) throw new Error('Select one to six discovered themes.');
       const discovered = run.discoveredThemes || run.themes; // re-approval must still see themes passed over last time
       const selected = [...new Set(themes.map(t => typeof t === 'string' ? t : t.id))].map(key => { const t = discovered.find(row => row.id === key); if (!t) throw new Error('Only discovered themes can be approved.'); const edit = themes.find(row => row && typeof row === 'object' && row.id === key); if (!edit) return t; const name = String(edit.name ?? t.name).trim(); const description = String(edit.description ?? t.description).trim(); if (!name || name.length > 160 || !description || description.length > 5000) throw new Error('Theme name and description must be concise and non-empty.'); return { ...t, name, description }; });
@@ -3248,6 +3335,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (run.type !== 'research' || run.status !== 'awaiting-review') throw new Error('This trend is no longer waiting for a decision.');
       if (!['approved', 'passed', 'pending'].includes(decision)) throw new Error('Choose approve, pass, or undo.');
       if (!(run.discoveredThemes || run.themes).some(t => t.id === themeId)) throw new Error('Only discovered trends can be decided.');
+      if (run.editorialFlow && !run.themes.some(t => t.id === themeId)) throw new Error('This observation is already in trend history.');
+      if (run.editorialFlow && decision !== 'approved' && run.reportRunIds?.some(link => link.themeId === themeId)) throw new Error('This trend already has a report request.');
       const words = typeof note === 'string' ? note.replace(/\s+/g, ' ').trim() : '';
       if (words.length > 280) throw new Error('Keep the note for the channels under 280 characters.');
       const known = kit().kitFolders(state.workspaces.find(w => w.id === run.workspaceId)?.editionId || 'general').map(folder => folder.id);
@@ -3271,7 +3360,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (archived === false) delete next[themeId]; else next[themeId] = { at: stamp(), by: who() };
       run.archivedThemes = next; save(); return publicRun(run);
     },
-    continueResearchRun({ runId }) { acceptNewWork(); const run = runRecord(runId); if (!run.approvedAt || run.type !== 'research') throw new Error('Approve the research themes first.'); return launch(run, () => performClassification(run)); },
+    continueResearchRun({ runId, themeId }) { acceptNewWork(); const run = runRecord(runId); if (run.editorialFlow) return writeEditorialReport(run, themeId); if (!run.approvedAt || run.type !== 'research') throw new Error('Approve the research themes first.'); return launch(run, () => performClassification(run)); },
     createContentRun(payload) { acceptNewWork(); const by = who(); const run = newContentRun(payload, null, by); return launch(run, () => performContent(run)); },
     // Asset kits: what a kit from this source would make and cost, before anything is spent.
     planAssetKit(payload = {}) {
@@ -3438,12 +3527,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const current = clock();
       const cutoff = new Date(current.getTime() - 30 * 86400000).toISOString();
       const runs = state.researchRuns.filter(run => run.workspaceId === program.workspaceId && run.programId === program.id
-        && run.origin !== 'quick-scan' && run.createdAt >= cutoff).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12);
-      const report = await api.readShareOfVoice({ programId, days: 14 }, { aggregateOnly: true });
+        && run.origin !== 'quick-scan' && run.createdAt >= cutoff).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const report = program.shareOfVoice?.enabled ? await api.readShareOfVoice({ programId, days: 14 }, { aggregateOnly: true }) : null;
       const seen = new Set();
       const entries = [];
       for (const run of runs) {
-        const themes = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []).filter(theme => !seen.has(theme.id));
+        const themes = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []).filter(theme =>
+          !seen.has(theme.id) && theme.disposition !== 'watch' && run.decisions?.[theme.id] !== 'passed');
         let postIndex = new Map();
         try { postIndex = new Map((read(file(run.id, 'evidence.json')).items || []).map(item => [item.id, item])); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -3456,7 +3546,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         }
       }
       entries.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)) || a.name.localeCompare(b.name) || a.themeId.localeCompare(b.themeId));
-      return { entries, programId, start: report.start || '', end: report.end || '' };
+      return { entries, programId, start: report?.start || '', end: report?.end || '' };
     },
     readProgramInfluencers({ programId, runId } = {}) {
       const caps = callerCaps();
@@ -4007,13 +4097,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     // ---------- Model routing reads for the host (preflight before spending, Settings → Model routing tests) ----------
     routingPrograms,
     // The tasks a run will use when it continues or retries: its snapshot (or, for an older run, what its models resolve to).
-    runTasks(runId, retryOptions = null) {
+    runTasks(runId, retryOptions = null, themeId = '') {
       let run; try { run = runRecord(runId); } catch (_) { return []; }
       if (retryOptions) {
         if (run.status === 'succeeded') return [];
         acceptNewWork();
         planStudioRetry(run, retryOptions.maxBudgetUsd);
       }
+      if (themeId && run.editorialFlow) return ['reports.trends-report', 'reports.editorial-toolkit'].map(task => runTask(run, task));
       if (run.ai?.routing) return Object.values(run.ai.routing);
       if (run.type === 'research') return ['discovery', 'synthesis', 'matching', 'tagging', 'reports'].map(stage => runTask(run, stageTaskId(run, stage)));
       return [runTask(run, run.kit ? 'assets.default' : run.researchRunId ? 'reports.trends-report' : 'create.drafts')];

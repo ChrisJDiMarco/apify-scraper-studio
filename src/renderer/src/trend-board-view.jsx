@@ -82,7 +82,7 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
     for (const [key, decision] of own) { const themeId = splitKey(key)[1]; if (decision === 'pending') delete decisions[themeId]; else decisions[themeId] = decision; }
     return { ...run, decisions };
   }), [studio.researchRuns, pending]);
-  const board = useMemo(() => buildTrendBoard({ researchRuns, contentRuns: studio.contentRuns, assets: studio.assets, programs: studio.programs }), [researchRuns, studio.contentRuns, studio.assets, studio.programs]);
+  const board = useMemo(() => buildTrendBoard({ researchRuns, contentRuns: studio.contentRuns, assets: studio.assets, programs: studio.programs, editorialFlow: studio.capabilities?.editorialTrends }), [researchRuns, studio.contentRuns, studio.assets, studio.programs, studio.capabilities?.editorialTrends]);
   // Momentum across research runs (readTrendHistory), read again when a run moves on. Without it the cards show this
   // run's own facts, as before.
   const [history, setHistory] = useState(null);
@@ -131,9 +131,13 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
     setCheckingRunId(runId);
     let cost = [];
     try { cost = seeCosts ? [await reportCostLine({ api, run, program, count: approved.length })] : []; } finally { setCheckingRunId(''); }
-    const ok = await confirm({ title: `Write reports for ${plural(approved.length, 'approved trend')}?`, lines: [...cost, 'Each one gets a trends report and an editorial toolkit.', undecided.length ? `${plural(undecided.length, 'trend')} you haven’t decided on from the same run will be skipped.` : '', codex ? CODEX_UNCAPPED : ''], items: approved.map((card) => card.name).slice(0, 12), confirmLabel: 'Write reports' });
+    const ok = await confirm({ title: `Write reports for ${plural(approved.length, 'approved trend')}?`, lines: [...cost, 'Each one gets a trends report and an editorial toolkit.', !run?.editorialFlow && undecided.length ? `${plural(undecided.length, 'trend')} you haven’t decided on from the same run will be skipped.` : '', codex ? CODEX_UNCAPPED : ''], items: approved.map((card) => card.name).slice(0, 12), confirmLabel: 'Write reports' });
     if (!ok) return;
     await action('Starting reports', async () => {
+      if (run?.editorialFlow) {
+        for (const card of approved) await api.continueResearchRun({ runId, themeId: card.themeId });
+        return;
+      }
       await api.approveResearchThemes({ runId, themes: approved.map((card) => card.themeId) });
       return api.continueResearchRun({ runId });
     }, `Writing reports for ${plural(approved.length, 'trend')}. Cards move to Ready as each one finishes.`);
@@ -169,7 +173,9 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
   const runById = new Map(list(studio.researchRuns).map((run) => [run.id, run]));
   const Heading = pageHeading ? 'h1' : 'h2';
   const empty = !board.cards.length && !board.scouting.length;
-  const stages = showPassed ? [...TREND_STAGES, PASSED_STAGE] : TREND_STAGES;
+  const stages = (showPassed ? [...TREND_STAGES, PASSED_STAGE] : TREND_STAGES).map(stage => !board.editorialFlow ? stage :
+    stage.id === 'potential' ? { ...stage, label: 'Needs editor review', hint: 'Check ambiguous or sensitive stories.' }
+      : stage.id === 'approved' ? { ...stage, label: 'New & updated', hint: 'Available to the team.' } : stage);
 
   // Monday.com (monday-ui.jsx): the board's sync status, Sync now (a background job; the server builds the cards) and the
   // log. Connecting happens in Settings, so only a role with Settings (onSettings) sees Connect or Choose a board.
