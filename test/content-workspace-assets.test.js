@@ -60,6 +60,14 @@ describe('studio assets, budgets and source continuity', () => {
       'data:image/png;base64,' + sourceImage.toString('base64'),
     );
   });
+  it('previews authored text before the summary and evidence metadata', async () => {
+    const h = harness();
+    await completed(h, { deliverableIds: ['blogshort'] });
+    const assetId = h.api.publicState().assets[0].id;
+    const { excerpt } = h.api.readStudioAsset({ assetId, preview: true });
+    expect(excerpt).toMatch(/^The supplied source supports an editorial hypothesis\./);
+    expect(excerpt).not.toMatch(/Fixture proposal|Sources:|Draft for editorial/i);
+  });
   it('generates content pictures when their provider is ready and the kit provider is off', async () => {
     const generateImage = vi.fn(async () => images());
     const run = await completed(harness({ generateImage, capabilities: () => ({ imagesConfigured: false, contentImagesConfigured: true }) }));

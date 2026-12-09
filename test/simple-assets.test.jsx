@@ -30,7 +30,7 @@ async function openSimple({ askHelp } = {}) {
   const api = {
     appMeta: vi.fn(async () => ({ version: 'test' })), state: vi.fn(async () => state), onStateChanged: vi.fn(() => () => {}), readDataset: vi.fn(async () => ({ items: [] })),
     contentCatalog: vi.fn(async () => ({ editions: [], deliverables: [] })), listHelpImages: vi.fn(async () => []), readHelpImage: vi.fn(async () => ({})),
-    readStudioAsset: vi.fn(async ({ assetId }) => (assetId === 'kit-hero' ? { imageDataUrl: 'data:image/png;base64,AAAA' } : { markdown: `# Draft ${assetId}\n\nBody text for ${assetId}.` })),
+    readStudioAsset: vi.fn(async ({ assetId, preview }) => (assetId === 'kit-hero' ? { imageDataUrl: 'data:image/png;base64,AAAA' } : preview ? { excerpt: 'The draft connects AI citations to search rankings.' } : { markdown: `# Draft ${assetId}\n\nBody text for ${assetId}.` })),
     planAssetKit: vi.fn(async () => plan), createAssetKit: vi.fn(async () => kitRun), saveAssetKitFolder: vi.fn(async () => ({ savedTo: 'downloads' })), retryStudioRun: vi.fn(async () => kitRun), publishStudioRun: vi.fn(async () => ({ status: 'succeeded' })),
     askHelp: askHelp || vi.fn(async () => ({ answer: 'Sure.', pages: [], followUps: [], actions: [] })),
   };
@@ -62,6 +62,14 @@ describe('Assets: report folders of channel assets', () => {
     await waitFor(() => expect(api.retryStudioRun).toHaveBeenCalledWith({ runId: 'content-kit', maxBudgetUsd: 25 }));
     fireEvent.click(within(run).getByRole('button', { name: /Save folder/ }));
     await waitFor(() => expect(api.saveAssetKitFolder).toHaveBeenCalledWith({ runId: 'content-kit' }));
+  });
+
+  it('shows the format once and leaves the preview for the draft text', async () => {
+    await openSimple();
+    tab('Assets');
+    const card = await screen.findByRole('article', { name: 'AI citations are the new rankings' });
+    expect(await within(card).findByText('The draft connects AI citations to search rankings.')).toBeInTheDocument();
+    expect(within(card).getAllByText('Short News Update')).toHaveLength(1);
   });
 
   it('makes channel assets from a report: pick, check the cost, untick, then make', async () => {
