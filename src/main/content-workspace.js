@@ -16,6 +16,7 @@ const { summarizeInfluencers } = require('./program-influencers');
 const results = require('./publication-results');
 const recurring = require('../shared/recurring-trends');
 const { matchingOfficialUpdate, sameBreakingStory } = require('../shared/news-identity');
+const { thumbnail } = require('./asset-thumbnail');
 const { mergeOfficialSearchUpdates } = require('./official-search-updates');
 const { trendSimilarity } = require('../shared/trend-history');
 const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast, researchAnalysisWindow } = require('../shared/research-schedule');
@@ -3455,15 +3456,17 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const descriptor = fs.openSync(assetFile(asset, 'md'), 'r');
         try {
           const read = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
-          const text = buffer.toString('utf8', 0, read).split(/\r?\n/)
-            .map(line => line.trim()).find(line => /^[\p{L}\p{N}][^|]{30,}/u.test(line));
-          return { ...result, excerpt: text?.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').slice(0, 320) || '' };
+          const excerpt = buffer.toString('utf8', 0, read).split(/\r?\n/)
+            .map(line => line.trim().replace(/^(?:[-+]\s+|\d+\.\s+)/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, ''))
+            .filter(line => /^[\p{L}\p{N}][^|]*$/u.test(line))
+            .slice(0, 2).join(' ').slice(0, 320);
+          return { ...result, excerpt };
         } finally { fs.closeSync(descriptor); }
       }
       const filename = file(asset.runId, asset.kind === 'video' ? `${asset.id}.poster.png` : `${asset.id}.png`);
-      if ((fs.statSync(filename, { throwIfNoEntry: false })?.size || Infinity) > 1024 * 1024) return result;
-      const image = `data:image/png;base64,${fs.readFileSync(filename).toString('base64')}`;
-      return { ...result, [asset.kind === 'video' ? 'posterDataUrl' : 'imageDataUrl']: image };
+      return thumbnail(filename).then(image => image
+        ? { ...result, [asset.kind === 'video' ? 'posterDataUrl' : 'imageDataUrl']: image }
+        : result);
     },
     // Edits a written report or draft in place (D5): the edited Markdown and its page sit beside the generated files, and
     // everything made from the report afterwards uses them. baseEditedAt is the edit the person opened ('' for the

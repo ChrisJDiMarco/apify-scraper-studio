@@ -29,7 +29,7 @@ export function PublicationRecordForm({ api, viewer, assets, record, linkedinRef
   const { preset, details, candidates } = record;
   const [assetId, setAssetId] = useState(preset || '');
   const [search, setSearch] = useState('');
-  const [link, setLink] = useState(details?.url || '');
+  const [link, setLink] = useState(() => details?.url || assets.find(asset => asset.id === preset)?.review?.link || '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const live = useRef(false);
