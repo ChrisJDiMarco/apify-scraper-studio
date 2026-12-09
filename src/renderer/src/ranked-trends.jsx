@@ -35,8 +35,9 @@ export function RankedTrends({ cards, trendOf, entries, loading, scoreError, onR
   const select = (value) => { setMomentum(value); setLimit(PAGE); };
   function renderRow({ card, observed, entry, score, momentum }) {
     const stage = stageOf(card);
-    const latestPosts = observed?.latestPosts;
-    const share = observed?.latestSharePct;
+    const officialOnly = card.platforms?.length === 1 && card.platforms[0] === 'google';
+    const latestPosts = officialOnly ? null : observed?.latestPosts;
+    const share = officialOnly ? null : observed?.latestSharePct;
     const rank = ranks.get(card.key);
     const openSpace = score !== null && entry.mentions > 0 && entry.own * 5 <= entry.mentions;
     return <tr key={card.key}>
@@ -46,8 +47,8 @@ export function RankedTrends({ cards, trendOf, entries, loading, scoreError, onR
         <p title={card.editorial?.newInformation || card.judgement?.change || card.description}>{card.editorial?.newInformation || card.judgement?.change || card.description}</p>
         {entry?.action && <a className="ranked-conversation" href={entry.action.url} target="_blank" rel="noreferrer">{entry.action.platform === 'linkedin' ? 'Review LinkedIn discussion' : 'Review discussion'}<ArrowUpRight size={12} aria-hidden="true" /></a>}
       </th>
-      <td className="ranked-spark">{observed?.spark?.length ? <Sparkline points={observed.spark} width={66} height={24} label={`Posts by run, oldest first: ${observed.spark.join(', ')}`} /> : <span className="ranked-muted">—</span>}</td>
-      <td className="ranked-numeric" title={Number.isFinite(latestPosts) ? 'Posts in the latest observation' : 'Cited sources in this trend'}>{Number.isFinite(latestPosts) ? number(latestPosts) : card.evidenceCount && !card.breakingNews?.officialUpdateId ? number(card.evidenceCount) : '—'}</td>
+      <td className="ranked-spark">{!officialOnly && observed?.spark?.length ? <Sparkline points={observed.spark} width={66} height={24} label={`Posts by run, oldest first: ${observed.spark.join(', ')}`} /> : <span className="ranked-muted">—</span>}</td>
+      <td className="ranked-numeric" title={Number.isFinite(latestPosts) ? 'Posts in the latest observation' : 'Cited sources in this trend'}>{Number.isFinite(latestPosts) ? number(latestPosts) : card.evidenceCount && !officialOnly ? number(card.evidenceCount) : '—'}</td>
       <td className="ranked-numeric">{Number.isFinite(share) ? `${share.toLocaleString(undefined, { maximumFractionDigits: 2 })}%` : '—'}</td>
       <td className="ranked-opportunity" title={entry?.reason || 'A comparable Share of Voice sample is required for a score.'}>
         {score !== null ? <><strong aria-label={`Rank ${rank}, opportunity score ${score} out of 100`}>{score}<small> / 100</small><span className="ranked-place" aria-hidden="true">#{rank}</span></strong><span className={openSpace ? 'ranked-open-space' : 'ranked-muted'}>{openSpace ? 'Open space' : 'Contested'}</span></> : <span className="ranked-muted">{loading ? 'Checking…' : 'More data needed'}</span>}

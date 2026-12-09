@@ -26,3 +26,12 @@ it('ranks scored trends on the main list and keeps unscored and followed trends 
   fireEvent.click(within(table).getByRole('button', { name: 'First seen' }));
   expect(onOpen).toHaveBeenCalledWith(first);
 });
+
+it('does not present an official announcement as a measured share of social posts', () => {
+  const card = { key: 'official:google', themeId: 'theme-google', name: 'Official update', stage: 'approved', evidenceCount: 1, platforms: ['google'] };
+  render(<RankedTrends cards={[card]} trendOf={() => ({ latestSharePct: 100, latestPosts: 1, spark: [1] })}
+    entries={new Map()} filters={{ query: '' }} onFilters={() => {}} viewer={{}} onOpen={() => {}} />);
+  const row = screen.getByRole('row', { name: /Official update/ });
+  expect(within(row).queryByText('100%')).not.toBeInTheDocument();
+  expect(within(row).queryByRole('img', { name: /Posts by run/ })).not.toBeInTheDocument();
+});

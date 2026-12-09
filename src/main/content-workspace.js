@@ -4243,7 +4243,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   }
   function writeThemeStats(run, evidence, assignments) { try { themeStatsFor(run, { evidence, assignments }); } catch (_) { /* Counted again on the first read instead. */ } }
   function trendHistorySource(version, scope = null) {
-    const workspaceId = currentWorkspaceId(); const runs = trendRunList(scope); const themeStats = {};
+    const workspaceId = currentWorkspaceId();
+    // A first-party announcement is a trend source, not a social observation or a comparable listening run.
+    const runs = trendRunList(scope).filter(run => run.origin !== 'official-search');
+    const themeStats = {};
     const keptRuns = scope ? new Set(runs.map((run) => run.id)) : null;
     for (const run of runs) {
       if (!trendObserved(run)) continue;
