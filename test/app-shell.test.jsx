@@ -282,7 +282,14 @@ describe('Simple mode', () => {
   const findReport = async () => {
     fireEvent.click(nav('Assets'));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search assets' }), { target: { value: 'Evidence' } });
-    fireEvent.click(await screen.findByRole('button', { name: /^Evidence report: AI search/ }));
+    const dialog = window.HTMLDialogElement.prototype;
+    const { showModal, close } = dialog;
+    dialog.showModal = function () { this.open = true; };
+    dialog.close = function () { this.open = false; };
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: /^Preview Evidence report: AI search/ }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Asset preview' })).getByRole('button', { name: 'Open file' }));
+    } finally { dialog.showModal = showModal; dialog.close = close; }
   };
 
   it('reads a report and decides a trend in one tap', async () => {

@@ -67,6 +67,7 @@ describe('Assets: report folders of channel assets', () => {
   it('makes channel assets from a report: pick, check the cost, untick, then make', async () => {
     const api = await openSimple();
     tab('Assets');
+    fireEvent.click(await screen.findByText('Create asset', { exact: true }));
     fireEvent.click(await screen.findByRole('button', { name: 'Make channel assets' }));
     const dialog = await screen.findByRole('dialog', { name: 'Which report should the assets come from?' });
     const trend = within(dialog).getByRole('radio', { name: new RegExp(TREND) });
@@ -91,6 +92,7 @@ describe('Assets: report folders of channel assets', () => {
     api.planAssetKit.mockResolvedValue(withReferences);
     Object.assign(api, { addBrandImage: vi.fn(), readBrandImage: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA' })), setBrandImageRole: vi.fn(), removeBrandImage: vi.fn() });
     tab('Assets');
+    fireEvent.click(await screen.findByText('Create asset', { exact: true }));
     fireEvent.click(await screen.findByRole('button', { name: 'Make channel assets' }));
     const dialog = await screen.findByRole('dialog', { name: 'Which report should the assets come from?' });
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(TREND) }));
