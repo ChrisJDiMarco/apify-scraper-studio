@@ -97,14 +97,7 @@ describe('A report opens as its page when you come back to it', () => {
   const openDraft = async () => {
     side('assets');
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search assets' }), { target: { value: 'My draft' } });
-    const dialog = window.HTMLDialogElement.prototype;
-    const { showModal, close } = dialog;
-    dialog.showModal = function () { this.open = true; };
-    dialog.close = function () { this.open = false; };
-    try {
-      fireEvent.click(await screen.findByRole('button', { name: /^Preview My draft/ }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Open file' }));
-    } finally { dialog.showModal = showModal; dialog.close = close; }
+    fireEvent.click(await screen.findByRole('button', { name: /^My draft/ }));
     await waitFor(() => expect(document.querySelector('.simple-reader')).not.toBeNull());
   };
   const expectPage = async (name) => { expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument(); expect(document.querySelector('.simple-reader')).toBeNull(); };

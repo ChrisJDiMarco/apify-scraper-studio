@@ -23,7 +23,6 @@ contextBridge.exposeInMainWorld('apifyStudio', {
   retryStudioRun: (payload) => invoke('studio:retryStudioRun', payload),
   readStudioRun: (payload) => invoke('studio:readStudioRun', payload),
   readProgramInfluencers: (payload) => invoke('studio:readProgramInfluencers', payload),
-  decideProgramInfluencer: (payload) => invoke('studio:decideProgramInfluencer', payload),
   exportStudioRun: (payload) => invoke('studio:exportStudioRun', payload),
   readStudioAsset: (payload) => invoke('studio:readStudioAsset', payload),
   openStudioAsset: (payload) => invoke('studio:openStudioAsset', payload),

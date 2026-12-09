@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
 import imageProvider from '../src/main/image-provider.js';
 import workspaceModule from '../src/main/content-workspace.js';
@@ -40,33 +39,6 @@ describe('studio assets, budgets and source continuity', () => {
     const exported = h.api.exportStudioRun({ runId: run.id }); expect(exported.assetCount).toBe(3);
     const filenames = fs.readdirSync(path.join(exported.path, 'Design')); expect(filenames.filter(name => name.endsWith('.svg'))).toHaveLength(3);
     const svg = fs.readFileSync(path.join(exported.path, 'Design', filenames.find(name => name.endsWith('.svg'))), 'utf8'); expect(svg).toContain('pixels are not editable vectors'); expect(svg).toContain('data:image/png;base64,');
-  });
-  it('previews a large saved image without altering the original', async () => {
-    const sharp = createRequire(import.meta.url)('sharp');
-    const sourceImage = await sharp({
-      create: { width: 1200, height: 800, channels: 3, background: '#663399' },
-    }).png({ compressionLevel: 0 }).toBuffer();
-    expect(sourceImage.length).toBeGreaterThan(1024 * 1024);
-    const h = harness({ generateImage: async () => images().map(fixture => ({ ...fixture, png: sourceImage })) });
-    await completed(h);
-    const assetId = h.api.publicState().assets[0].id;
-    const { imageDataUrl } = await h.api.readStudioAsset({ assetId, preview: true });
-    expect(imageDataUrl).toMatch(/^data:image\/webp;base64,/);
-    const thumbnail = Buffer.from(imageDataUrl.split(',')[1], 'base64');
-    expect(thumbnail.length).toBeLessThan(160 * 1024);
-    const dimensions = await sharp(thumbnail).metadata();
-    expect(dimensions).toMatchObject({ width: 600, height: 400 });
-    expect(h.api.readStudioAsset({ assetId }).imageDataUrl).toBe(
-      'data:image/png;base64,' + sourceImage.toString('base64'),
-    );
-  });
-  it('previews authored text before the summary and evidence metadata', async () => {
-    const h = harness();
-    await completed(h, { deliverableIds: ['blogshort'] });
-    const assetId = h.api.publicState().assets[0].id;
-    const { excerpt } = h.api.readStudioAsset({ assetId, preview: true });
-    expect(excerpt).toMatch(/^The supplied source supports an editorial hypothesis\./);
-    expect(excerpt).not.toMatch(/Fixture proposal|Sources:|Draft for editorial/i);
   });
   it('generates content pictures when their provider is ready and the kit provider is off', async () => {
     const generateImage = vi.fn(async () => images());

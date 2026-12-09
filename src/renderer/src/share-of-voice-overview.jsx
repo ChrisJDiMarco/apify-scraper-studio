@@ -124,7 +124,7 @@ export function ShareOfVoiceDashboard({ api, programs = [], viewer, overview, on
     {!program && data?.rows.length > 0 && <section className="voice-roll-card wb-card" aria-labelledby="voice-compare-title">
       <h2 id="voice-compare-title">Research program comparison</h2>
       <div className="voice-roll-table-wrap" role="region" aria-label="Research program comparison table" tabIndex={0}><table className="voice-roll-table">
-        <thead><tr><th scope="col">Program</th><th scope="col">Head-to-head index</th><th scope="col">Competitive share</th><th scope="col">Share of conversation</th><th scope="col">Strongest competitor</th></tr></thead>
+        <thead><tr><th scope="col">Program</th><th scope="col">Index</th><th scope="col">Competitive share</th><th scope="col">Share of conversation</th><th scope="col">Strongest competitor</th></tr></thead>
         <tbody>{data.rows.map((entry) => <tr key={entry.id}>
           <th scope="row"><button type="button" className="studio-link voice-roll-drill" onClick={() => showProgram(entry.id)} aria-label={`View details for ${entry.name}`}>{entry.name} <ArrowRight size={14} aria-hidden="true" /></button>{entry.partial && <small>Partial coverage</small>}</th>
           <td>{entry.status === 'measured' ? `${Math.round(entry.score)} / 100` : statusLabel[entry.status]}</td>

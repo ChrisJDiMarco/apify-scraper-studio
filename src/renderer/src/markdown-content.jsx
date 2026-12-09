@@ -33,7 +33,7 @@ const noImage = () => null;
 
 // `linksOff` renders every link as its words (nothing is clickable while an Ask AI answer is still being written);
 // `bare` renders the Markdown without the wrapper, for a caller that supplies its own.
-export function MarkdownContent({ children, className = '', onOpenSourceUrl, allowedSourceUrls, linksOff = false, bare = false, components = {} }) {
+export function MarkdownContent({ children, className = '', onOpenSourceUrl, allowedSourceUrls, linksOff = false, bare = false }) {
   const allowed = Array.isArray(allowedSourceUrls) ? new Set(allowedSourceUrls.map(safeMarkdownUrl).filter(Boolean)) : null;
   function transformUrl(url, key) {
     const safe = key === 'href' ? safeMarkdownUrl(url) : '';
@@ -43,7 +43,6 @@ export function MarkdownContent({ children, className = '', onOpenSourceUrl, all
     a: ({ href, children: label }) => (linksOff ? <span>{label}</span> : <MarkdownLink href={href} onOpenSourceUrl={onOpenSourceUrl}>{label}</MarkdownLink>),
     img: noImage,
     table,
-    ...components,
   }}>{typeof children === 'string' ? children : ''}</ReactMarkdown>;
   return bare ? body : <div className={`markdown-content ${className}`.trim()}>{body}</div>;
 }

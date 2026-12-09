@@ -225,7 +225,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     createAssetKit: { channel: channelKit(true) },
     // A picture for the set they are about to make, in the workspace they are in; nothing of the request is kept.
     stageKitReference: { channel: () => ({}) },
-    readStudioAsset: { channel: (payload, viewer) => ({ ...channelFile(payload, viewer), ...(payload.preview === true ? { preview: true } : {}) }) },
+    readStudioAsset: { channel: channelFile },
     readPublicationResults: { channel: (payload, viewer) => ({ ...payload, channelId: viewer.channelId }) },
     savePublicationReminder: { channel: (payload) => ({ publicationId: text(payload.publicationId), checkpoint: text(payload.checkpoint), planId: text(payload.planId), action: text(payload.action) }) },
     openStudioAsset: { channel: channelFile },
@@ -365,8 +365,6 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
   function channelAssetResult(result) {
     const value = record(result); const asset = record(value.asset);
     const shaped = { id: asset.id, title: asset.title || '', deliverableId: asset.deliverableId, kind: asset.kind || 'text', format: asset.format || '', createdAt: asset.createdAt || '', edited: asset.edited?.at ? { at: asset.edited.at, byName: asset.edited.by?.name || '' } : null };
-    if (typeof value.excerpt === 'string') return { asset: shaped, excerpt: value.excerpt };
-    if (typeof value.posterDataUrl === 'string' && !value.video && !value.tooLarge) return { asset: shaped, posterDataUrl: value.posterDataUrl };
     return typeof value.imageDataUrl === 'string' ? { asset: shaped, imageDataUrl: value.imageDataUrl } : { asset: shaped, markdown: text(value.markdown) };
   }
   // A channel owner's channel settings: the prompts' editable text, versions and who changed them, never a model, a

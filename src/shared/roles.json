@@ -64,7 +64,7 @@
     { "id": "seeCosts", "group": "studio", "label": "See costs and budgets", "description": "Costs, budgets and estimates. Anyone who can start paid work has this too.", "projection": "money", "defaults": ["admin", "editor"], "bases": ["editor"],
       "methods": [] },
     { "id": "managePrograms", "group": "studio", "label": "Manage research programs", "description": "Create and edit research programs, with their sources, budgets and schedules; set up playbooks and approve what workflows may spend.", "requires": ["readResearch", "seeCosts"], "defaults": ["admin"], "bases": ["editor"],
-      "methods": ["listAiModels", "saveResearchProgram", "decideProgramInfluencer", "configureShareOfVoice", "saveShareOfVoice", "importShareOfVoice", "approveWorkflowBudget", "applyPlaybook", "savePlaybook", "deletePlaybook", "estimateProgramSetup", "suggestProgramSetup"] },
+      "methods": ["listAiModels", "saveResearchProgram", "configureShareOfVoice", "saveShareOfVoice", "importShareOfVoice", "approveWorkflowBudget", "applyPlaybook", "savePlaybook", "deletePlaybook", "estimateProgramSetup", "suggestProgramSetup"] },
     { "id": "editBrand", "group": "studio", "label": "Edit brand knowledge", "description": "Voice, rules, reference documents, brand images and the product list.", "defaults": ["admin"], "bases": ["editor"],
       "methods": ["saveWorkspaceTaxonomy", "saveReferenceDoc", "deleteReferenceDoc", "addBrandImage", "readBrandImage", "setBrandImageRole", "removeBrandImage", "importProductRegistry", "deleteBrandProfile"] },
     { "id": "manageWorkspaces", "group": "studio", "label": "Switch workspaces", "description": "Switch or create workspaces. Switching moves everyone using the studio.", "defaults": ["admin"], "bases": ["editor"],

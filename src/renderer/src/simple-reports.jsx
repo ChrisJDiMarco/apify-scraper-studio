@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, CloudCheck, CloudUpload, Download, ExternalLink, FileText, FolderOpen, Images, Link2, ListOrdered, LoaderCircle, Megaphone, MessageSquareText, PenLine, Presentation, ScrollText, Search, Share2, Sparkles, SquarePen, X } from 'lucide-react';
-import { CitedMarkdown, ClaimSources, reportClaims } from './report-claims.jsx';
+import { MarkdownContent } from './markdown-content.jsx';
 import { studioRefDragProps } from './ask-slash.js';
 import { AssetEditor, AssetStatusMenu, canEditAsset, statusLabel, statusOf, useUnsavedGuard } from './asset-editor.jsx';
 import { ReportDocument } from './report-editor/ReportDocument.jsx';
@@ -303,8 +303,6 @@ export function SimpleReports({ api, web, reports, selectedId, onSelect, backLab
   const setKind = (value) => { setKindState(value); remember({ kind: value }); };
   const setStatus = (value) => { setStatusState(value); remember({ status: value }); };
   const [payload, setPayload] = useState(null);
-  const [claimId, setClaimId] = useState('');
-  const claims = useMemo(() => payload?.edited ? [] : reportClaims(payload?.output), [payload?.edited, payload?.output]);
   const [loading, setLoading] = useState(false);
   const [readError, setReadError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -355,7 +353,7 @@ export function SimpleReports({ api, web, reports, selectedId, onSelect, backLab
   // The trend this document belongs to (even when the filter hides its row), for the switch, the path and the assets link.
   const pair = selected ? trendRows.find((row) => row.reportId === selected.id || row.toolkitId === selected.id) || null : null;
   const scanRow = selected && !pair ? scanRows.find((row) => row.reportId === selected.id) || null : null;
-  useEffect(() => { setEditing(false); setClaimId(''); }, [selected?.id]);
+  useEffect(() => { setEditing(false); }, [selected?.id]);
   useEffect(() => {
     if (!selected) { setPayload(null); return undefined; }
     let cancelled = false;
@@ -467,13 +465,12 @@ export function SimpleReports({ api, web, reports, selectedId, onSelect, backLab
           <p className="simple-doc-metaline"><span>{[docLabel(selected), when(selected.createdAt)].filter(Boolean).join(' · ')}</span>{!gone && <AssetStatusMenu api={api} asset={selected} onNotice={(text) => showToast(text)} />}{edited && <span><PenLine size={13} aria-hidden="true" />Edited by {edited.byName || 'someone'}{edited.at ? ` · ${formatDay(edited.at)}` : ''}</span>}{uses.length > 0 && <span><Megaphone size={13} aria-hidden="true" />Used by {uses.map((use) => use.name).join(', ')}</span>}</p>
           {loading ? <div className="simple-doc-skeleton" role="status" aria-label="Opening the report"><span /><span /><span /><span /><span /></div>
             : readError ? <p className="simple-error" role="alert">{readError}</p>
-            : live && (markdown || canEditLive) ? <ReportDocument key={selected.id} api={api} asset={selected} markdown={markdown} web={web} editable={canEditLive && !gone} edited={edited} baseEditedAt={loadedEdit?.at || ''} variant="reader" claims={claims} onClaim={setClaimId}
+            : live && (markdown || canEditLive) ? <ReportDocument key={selected.id} api={api} asset={selected} markdown={markdown} web={web} editable={canEditLive && !gone} edited={edited} baseEditedAt={loadedEdit?.at || ''} variant="reader"
               onMarkdown={(text) => setPayload((current) => (current ? { ...current, markdown: text } : current))}
               onSaved={(result) => { if (result?.restored) setPayload((current) => ({ ...(current || {}), edited: null })); }}
               onUnsaved={(value) => guard.set(guardKey, value)} />
-            : markdown ? <CitedMarkdown claims={claims} onClaim={setClaimId}>{embedded ? withoutRepeatedTitle(markdown, trendTitle) : markdown}</CitedMarkdown>
+            : markdown ? <MarkdownContent>{embedded ? withoutRepeatedTitle(markdown, trendTitle) : markdown}</MarkdownContent>
             : <p className="simple-error">This report has no readable text. Try Open file.</p>}
-          <ClaimSources claim={claims.find(row => row.id === claimId)} onClose={() => setClaimId('')} />
           {!loading && !readError && studio && <HowItWasMade asset={selected} studio={studio} api={api} onOpenPrompt={onOpenPrompt} />}
         </article>}
       {!editing && uses.length > 0 && <section className="simple-uses" aria-labelledby="simple-uses-title">

@@ -16,7 +16,6 @@ const { summarizeInfluencers } = require('./program-influencers');
 const results = require('./publication-results');
 const recurring = require('../shared/recurring-trends');
 const { matchingOfficialUpdate, sameBreakingStory } = require('../shared/news-identity');
-const { thumbnail } = require('./asset-thumbnail');
 const { mergeOfficialSearchUpdates } = require('./official-search-updates');
 const { trendSimilarity } = require('../shared/trend-history');
 const { validateResearchSchedule, nextResearchScheduleAt, latestResearchScheduleAt, researchScheduleWindow, researchScheduleForecast, researchAnalysisWindow } = require('../shared/research-schedule');
@@ -2950,7 +2949,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       }
       return { start: range.start, end: range.end, rows, ...voice.indexSummary(rows), ...(defaultReport && { defaultReport }) };
     },
-    async readShareOfVoice({ programId, ...query } = {}, { candidate, overview = false, aggregateOnly = false, collectionSample = false } = {}) {
+    async readShareOfVoice({ programId, ...query } = {}, { candidate, overview = false, aggregateOnly = false, collectionSample = false, verifyComparison = false } = {}) {
       const program = scopedProgram(programId);
       const config = collectionSample ? { enabled: true, source: 'program' } : candidate || program.shareOfVoice || { ...voice.validateTracking(), revision: '' };
       const caps = callerCaps();
@@ -3035,11 +3034,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         return { sample };
       }
       const summary = voice.trackingSummary(config, posts.values(), query, now, dates, { overview, includePosts,
-        comparisonCoverage: (start, end) => {
+        comparisonCoverage: verifyComparison ? (start, end) => {
           const period = dailyCoverage(runs, program, start, end, query.platform);
           if (!period.some(day => Object.values(day.platforms).some(status => status !== 'unknown'))) return undefined;
           return singleCompleteRoster(period) ? Object.keys(period[0].platforms) : [];
-        },
+        } : undefined,
       });
       const relevant = coverage.filter((entry) => overlaps(entry.window, summary));
       const failedRunsIn = (range) => runs.filter((run) => !run.collectionReceipt && run.stage === 'collecting' && ['failed', 'partial', 'cancelled'].includes(run.status) && overlaps(windowOf(run, run.finishedAt || run.updatedAt || run.createdAt), range));
@@ -3052,10 +3051,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const incomplete = coverage.some((entry) => (entry.failed || entry.partial) && (!entry.platform || !query.platform || query.platform === entry.platform) && overlaps(entry.window, both));
         if (incomplete || failedRunsIn(both).length || selected.some((platform) => !comparison.platforms.includes(platform))) summary.comparison = null;
       }
-      const days = overview ? [] : dailyCoverage(runs, program, summary.start, summary.end, query.platform);
       return { settings, ...detailAccess, ...summary, publicationMarkers: publicationMarkers(summary), refreshedAt, coverage: {
-        days,
-
         platforms: [...new Set(relevant.map((entry) => entry.platform).filter(Boolean))],
         expected, failed: relevant.filter((entry) => entry.failed).length + failedRuns.length,
         partial: relevant.filter((entry) => entry.partial).length, datasets: relevant.length,
@@ -3369,7 +3365,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const cutoff = new Date(current.getTime() - 30 * 86400000).toISOString();
       const runs = state.researchRuns.filter(run => run.workspaceId === program.workspaceId && run.programId === program.id
         && run.origin !== 'quick-scan' && run.createdAt >= cutoff).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12);
-      const report = await api.readShareOfVoice({ programId, days: 14 }, { aggregateOnly: true });
+      const report = await api.readShareOfVoice({ programId, days: 14 }, { aggregateOnly: true, verifyComparison: true });
       const seen = new Set();
       const entries = [];
       for (const run of runs) {
@@ -3394,9 +3390,6 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const program = scopedProgram(programId);
       let collected = state.researchRuns.filter((run) => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan')
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-      const until = stamp();
-      const since = new Date(Date.parse(until) - 30 * 86400000).toISOString();
-      if (!runId) collected = collected.filter(run => run.createdAt >= since && ['succeeded', 'awaiting-review', 'partial'].includes(run.status)).slice(0, 35);
       if (runId !== undefined) {
         const run = collected.find((entry) => entry.id === runId && ['succeeded', 'partial'].includes(entry.status));
         if (!run) throw refusal('outOfScope', {}, 404);
@@ -3411,75 +3404,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           if (!Array.isArray(items) || !items.length) continue;
           included.push(run.createdAt || '');
           yield items;
+          if (included.length === 5) return;
         }
       }
-      const result = summarizeInfluencers(batches(), runId ? {} : { since, until });
-      const watchlist = state.influencerWatchlists?.[program.id] || {};
-      const followed = new Set(program.sourceGroups.filter(group => group.enabled && ['x', 'linkedin-profile'].includes(group.sourceId)).flatMap(group => group.targets.map(target => target.toLowerCase())));
-      return { ...result, candidates: result.candidates.map(row => ({ ...row, decision: followed.has(row.target.toLowerCase()) ? 'following' : watchlist[row.key]?.decision || '', canFollow: Boolean(row.qualified && row.target) })),
-        watchlist: Object.values(watchlist).map(copy), programUpdatedAt: program.updatedAt || '', runCount: included.length, firstRunAt: included.at(-1) || '', lastRunAt: included[0] || '' };
+      const result = summarizeInfluencers(batches());
+      return { ...result, runCount: included.length, firstRunAt: included.at(-1) || '', lastRunAt: included[0] || '' };
     },
-    decideProgramInfluencer({ programId, candidateKey, decision, baseUpdatedAt } = {}) {
-      const program = scopedProgram(programId);
-      const candidate = api.readProgramInfluencers({ programId }).candidates.find(row => row.key === candidateKey);
-      if (!candidate || !['shortlist', 'dismiss', 'follow', 'estimate'].includes(decision)) throw refusal('outOfScope', {}, 404);
-      if (candidate.decision === 'following') return { decision: 'following' };
-      if (decision === 'follow' || decision === 'estimate') {
-        if (!candidate.canFollow) throw new Error('Following needs a verified profile and original posts on at least two days.');
-        const sourceId = candidate.platform === 'linkedin' ? 'linkedin-profile' : 'x';
-        const group = program.sourceGroups.find(row => row.enabled && row.sourceId === sourceId);
-        const sourceGroups = group ? program.sourceGroups.map(row => row.id === group.id ? { ...row, targets: [...row.targets, candidate.target] } : row)
-          : [...program.sourceGroups, { name: 'Influencer watchlist', sourceId, platform: candidate.platform, targets: [candidate.target], enabled: true }];
-        const proposed = { ...program, sourceGroups, baseUpdatedAt };
-        const { buildCollectionPlan } = require('../shared/research-collection');
-        const now = new Date(clock());
-        const current = buildCollectionPlan(program, { now });
-        const revised = buildCollectionPlan(proposed, { now });
-        if (decision === 'estimate') return { decision, addedJobs: revised.jobs.length - current.jobs.length, increaseUsd: Math.max(0, revised.receipt.worstCaseUsd - current.receipt.worstCaseUsd), capUsd: program.budgets.collectionUsd };
-        api.saveResearchProgram(proposed);
-      }
-      state.influencerWatchlists ||= {};
-      const rows = state.influencerWatchlists[program.id] ||= {};
-      rows[candidate.key] = { key: candidate.key, name: candidate.name, platform: candidate.platform, target: candidate.target,
-        sourceUrl: candidate.example.url, decision: decision === 'follow' ? 'following' : decision, at: stamp(), by: who() };
-      const old = Object.values(rows).sort((a, b) => b.at.localeCompare(a.at)).slice(250);
-      for (const entry of old) delete rows[entry.key];
-      save();
-      return { decision: rows[candidate.key]?.decision || decision };
-    },
-    readStudioAsset({ assetId, preview = false }) {
-      const asset = owned(state.assets, assetId);
-      if (preview !== true) return assetResult(asset);
-      const result = { asset: copy(asset) };
-      if (asset.kind === 'text') {
-        const buffer = Buffer.alloc(8192);
-        const descriptor = fs.openSync(assetFile(asset, 'md'), 'r');
-        try {
-          const read = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
-          const markdown = buffer.toString('utf8', 0, read);
-          const sections = markdown.split(/^##\s+/m);
-          const body = [];
-          for (const section of sections.slice(1)) {
-            const end = section.indexOf('\n');
-            if (end < 0 || /^(?:Evidence register|Approved product links|Limitations)\s*$/i.test(section.slice(0, end))) break;
-            body.push(section.slice(end + 1));
-          }
-          const title = String(asset.title || '').trim().toLowerCase();
-          const linesOf = value => value.split(/\r?\n/)
-            .map(line => line.trim().replace(/^(?:[-*+]\s+|\d+\.\s+)/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, ''))
-            .filter(line => /^[\p{L}\p{N}][^|]*$/u.test(line) && !/^Sources?:\s/i.test(line)
-              && line.toLowerCase().replace(/(?: summary)?[.!?]*$/, '') !== title);
-          const content = linesOf(body.join('\n'));
-          const excerpt = [...new Set(content.length ? content : linesOf(sections[0]))]
-            .slice(0, 2).join(' ').slice(0, 320);
-          return { ...result, excerpt };
-        } finally { fs.closeSync(descriptor); }
-      }
-      const filename = file(asset.runId, asset.kind === 'video' ? `${asset.id}.poster.png` : `${asset.id}.png`);
-      return thumbnail(filename).then(image => image
-        ? { ...result, [asset.kind === 'video' ? 'posterDataUrl' : 'imageDataUrl']: image }
-        : result);
-    },
+    readStudioAsset({ assetId }) { return assetResult(owned(state.assets, assetId)); },
     // Edits a written report or draft in place (D5): the edited Markdown and its page sit beside the generated files, and
     // everything made from the report afterwards uses them. baseEditedAt is the edit the person opened ('' for the
     // generated text); if someone saved or restored since, nothing is written and they're told who and when.
@@ -3568,7 +3499,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const after = new Date(boundary + 7 * 86400000).toISOString().slice(0, 10);
         if (after <= now.slice(0, 10)) {
           try {
-            const report = await api.readShareOfVoice({ programId: linkedProgram.id, start: before, end: after }, { aggregateOnly: true });
+            const report = await api.readShareOfVoice({ programId: linkedProgram.id, start: before, end: after }, { aggregateOnly: true, verifyComparison: true });
             market = results.marketMovement(report, day);
           } catch { market = { status: 'unavailable' }; }
         } else market = { status: 'waiting' };

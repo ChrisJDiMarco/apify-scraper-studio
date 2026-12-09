@@ -2,7 +2,7 @@ import { Extension, InputRule } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
-import { findQuote, resolveAnchor } from './ydoc.js';
+import { resolveAnchor } from './ydoc.js';
 import { safeHref } from './markdown.js';
 
 // The report editor's own plugins: note highlights, the Markdown link shortcut and the Add note shortcut.
@@ -84,54 +84,3 @@ export const NoteShortcut = Extension.create({
   addOptions() { return { onAddNote: () => false }; },
   addKeyboardShortcuts() { return { 'Mod-Alt-m': () => Boolean(this.options.onAddNote()) }; },
 });
-
-const claimsKey = new PluginKey('reportClaimSources');
-
-export const ClaimHighlights = Extension.create({
-  name: 'reportClaimSources',
-  addOptions() { return { getClaims: () => [], onOpen: () => {} }; },
-  addProseMirrorPlugins() {
-    const { getClaims, onOpen } = this.options;
-    const build = (doc) => {
-      const marks = [];
-      const ranges = [];
-      for (const claim of getClaims()) {
-        const span = findQuote(doc, claim.text, { whole: true });
-        if (!span || ranges.some(range => span.from < range.to && span.to > range.from)) continue;
-        ranges.push(span);
-        marks.push(Decoration.inline(span.from, span.to, { class: 'rd-claim-mark', 'data-claim-id': claim.id }));
-        marks.push(Decoration.widget(span.to, () => {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'report-claim-ref';
-          button.dataset.claimId = claim.id;
-          button.textContent = `[${claim.id}]`;
-          button.setAttribute('aria-label', `Open sources for claim ${claim.id}`);
-          button.addEventListener('click', event => { event.stopPropagation(); onOpen(claim.id); });
-          return button;
-        }, { key: claim.id, side: 1, stopEvent: () => true }));
-      }
-      return DecorationSet.create(doc, marks);
-    };
-    return [new Plugin({
-      key: claimsKey,
-      state: {
-        init: (_, state) => build(state.doc),
-        apply(tr, previous) { return tr.docChanged || tr.getMeta(claimsKey) ? build(tr.doc) : previous; },
-      },
-      props: {
-        decorations: state => claimsKey.getState(state),
-        handleClick(view, _pos, event) {
-          const mark = event.target?.closest?.('.rd-claim-mark[data-claim-id]');
-          if (view.editable || event.target?.closest?.('a') || !mark || !view.state.selection.empty) return false;
-          onOpen(mark.dataset.claimId);
-          return true;
-        },
-      },
-    })];
-  },
-});
-
-export function refreshClaimHighlights(editor) {
-  if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(claimsKey, true).setMeta('addToHistory', false));
-}

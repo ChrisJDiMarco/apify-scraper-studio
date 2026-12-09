@@ -16,7 +16,6 @@
     "retryStudioRun": "studio:retryStudioRun",
     "readStudioRun": "studio:readStudioRun",
     "readProgramInfluencers": "studio:readProgramInfluencers",
-    "decideProgramInfluencer": "studio:decideProgramInfluencer",
     "exportStudioRun": "studio:exportStudioRun",
     "readStudioAsset": "studio:readStudioAsset",
     "openStudioAsset": "studio:openStudioAsset",

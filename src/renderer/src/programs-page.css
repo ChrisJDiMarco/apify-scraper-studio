@@ -16,7 +16,3 @@
 .program-influencer-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .program-influencer-list li { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-card); overflow-wrap: anywhere; }
 .studio-frame .program-influencers a.simple-link { color: var(--s-accent); }
-
-.influencer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block-start: 6px; }
-.influencer-follow-review { flex-basis: 100%; }
-.influencer-follow-review button + button { margin-inline-start: 6px; }

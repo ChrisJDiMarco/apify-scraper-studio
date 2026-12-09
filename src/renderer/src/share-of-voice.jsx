@@ -75,18 +75,6 @@ function DailyChart({ data, brands, rank, markers = [], voice, competitive = tru
   </figure>;
 }
 
-const coverageLabels = { collected: 'Collected', partial: 'Partial', missing: 'Missing', unknown: 'Unknown' };
-function CoverageStrip({ days = [], networks }) {
-  if (!days.length) return null;
-  return <details className="voice-coverage">
-    <summary>Collection coverage · {days.filter(day => Object.values(day.platforms).length && Object.values(day.platforms).every(status => status === 'collected')).length} of {days.length} complete days</summary>
-    {networks.filter(([id]) => days.some(day => day.platforms[id])).map(([id, label]) => <div key={id} className="voice-coverage-row"><strong>{label}</strong><ul aria-label={`${label} coverage by day`}>
-      {days.map(({ day, platforms }) => <li key={day} data-coverage={platforms[id] || 'unknown'} title={`${dateLabel(day)} · ${coverageLabels[platforms[id] || 'unknown']}`}><span className="sr-only">{dateLabel(day)} · {coverageLabels[platforms[id] || 'unknown']}</span></li>)}
-    </ul></div>)}
-    <p>Collected · Partial · Missing · Unknown</p>
-  </details>;
-}
-
 function BrandShareChart({ brands, rank, total }) {
   const mentioned = rank.filter(({ count }) => count > 0);
   const top = mentioned.slice(0, 5);
@@ -193,7 +181,7 @@ function TopicSignals({ result, pending, onDrill, sectionRef }) {
     return { ...row, index, before, change: row.posts - before };
   }).filter(({ before, change }) => Math.abs(change) >= Math.max(3, before / 2)).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 6);
   return <section ref={sectionRef} className="voice-breakdown" aria-label="Volume signals" tabIndex={-1}>
-    <header className="voice-section-head"><div><h3>Volume signals</h3><p>{previous ? `Topic activity compared with ${windowLabel(previous.start, previous.end)} UTC.` : 'Comparison needs comparable collection coverage across both periods.'}</p></div></header>
+    <header className="voice-section-head"><div><h3>Volume signals</h3><p>{previous ? `Topic activity compared with ${windowLabel(previous.start, previous.end)} UTC.` : 'Comparison needs daily posts on the same platforms across both periods.'}</p></div></header>
     {signals.length ? <div className="voice-signal-grid">{signals.map(({ term, posts, index, before, change }) => <article className="voice-signal" key={term}>
       <div><strong>{term}</strong><span className="voice-signal-badge">{change > 0 ? 'Rose' : 'Fell'} by {number(Math.abs(change))}</span></div>
       <p>{plural(posts, 'post')} in this period · {number(before)} in the prior period</p>
@@ -449,15 +437,6 @@ export function ShareOfVoice({ api, program, viewer, editable = false, brand = '
         {settings.source === 'import' && canEdit && !showingSavedReport && <label className="simple-quiet voice-upload"><Upload size={15} aria-hidden="true" />{pending ? 'Importing…' : 'Import tracker CSV'}<input type="file" accept=".csv,text/csv" disabled={pending} aria-label="Import tracker CSV" onChange={importFile} /></label>}
       </div>
       {settings.source === 'import' && canEdit && <details className="voice-import-help"><summary>CSV format</summary><p>Include every on-topic post, including posts that name no tracked brand. CSV columns are platform, published_at, text, and optionally post_id, url, author, and type.</p></details>}
-      {result.postsCount > 0 && <div className="voice-notice voice-takeaway">
-        <strong>{!competitive ? `${own} appears in ${number(brandCount)} of ${number(result.postsCount)} on-topic posts`
-          : !totalMentions ? 'No tracked brand mentions in this sample'
-          : rank[0]?.index === 0 && (rank[1]?.count ?? 0) < brandCount ? `${own} leads with ${percent(ratio(brandCount, totalMentions))} of tracked mentions`
-          : rank[0]?.count === brandCount ? `${own} is tied for the lead in this sample`
-          : `${brands[rank[0].index].name} leads with ${percent(ratio(rank[0].count, totalMentions))} of tracked mentions`}</strong>
-        <span>{number(result.postsCount)} on-topic posts · {number(totalMentions)} tracked mentions · {windowLabel(result.start, result.end)}</span>
-      </div>}
-      <CoverageStrip days={result.coverage?.days} networks={networks} />
       {Boolean(coverage) && <p className="voice-warning">{interrupted ? `${number(interrupted)} source collections were incomplete or unavailable. ` : ''}{missing.length ? `No saved coverage for ${missing.map(networkName).join(', ')}. ` : ''}Shares use the posts available in this sample.</p>}
       {result.publicationMarkers?.length > 0 && (!competitive || !totalMentions) && <DailyChart data={result.series} brands={brands} rank={rank} markers={result.publicationMarkers} voice={{ start: result.start, end: result.end, platform: settledQuery?.platform }} competitive={false} />}
       {!result.postsCount ? <div className="voice-empty"><ChartNoAxesCombined size={26} aria-hidden="true" /><h3>{scannedPosts === 0 && interrupted ? 'Source coverage is unavailable' : scannedPosts === 0 && result.lastDate ? 'No saved coverage in this view' : result.lastDate ? 'No on-topic posts in this view' : 'Waiting for the first posts'}</h3><p>{scannedPosts === 0 && interrupted ? 'Refresh to try reading the saved posts again.' : result.lastDate ? scannedPosts === 0 ? 'Try a wider date range or a different platform.' : 'Try a wider date range, a different platform, or review your topic keywords.' : settings.source === 'import' ? 'Import the tracker’s on-topic posts to populate this dashboard.' : 'Saved collections from this program will populate the dashboard as they arrive.'}</p></div> : <>

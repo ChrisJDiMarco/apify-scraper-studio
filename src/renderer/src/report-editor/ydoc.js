@@ -1,4 +1,3 @@
-import { claimStarts } from './claim-text.js';
 import * as Y from 'yjs';
 import { absolutePositionToRelativePosition, prosemirrorJSONToYXmlFragment, relativePositionToAbsolutePosition, ySyncPluginKey } from '@tiptap/y-tiptap';
 import { CONVERTER_VERSION, markdownToJSON, reportSchema } from './markdown.js';
@@ -87,13 +86,12 @@ export function anchorFromSelection(editor) {
 }
 
 // Where the quote sits in the document now (the first match inside one block), or null.
-export function findQuote(doc, quote, { whole = false } = {}) {
+export function findQuote(doc, quote) {
   const wanted = String(quote || '').replace(/\s+/g, ' ').trim();
   if (!wanted) return null;
   let found = null;
-  let count = 0;
   doc.descendants((node, pos) => {
-    if (found && !whole) return false;
+    if (found) return false;
     if (!node.isTextblock) return true;
     // The block's text with runs of whitespace collapsed, and the document position of each character kept.
     let text = ''; const at = [];
@@ -105,15 +103,11 @@ export function findQuote(doc, quote, { whole = false } = {}) {
         text += space ? ' ' : chars[index]; at.push(pos + 1 + offset + (child.isText ? index : 0));
       }
     });
-    const hits = whole ? claimStarts(text, wanted) : [text.indexOf(wanted)].filter(index => index >= 0);
-    count += hits.length;
-    if (hits.length) {
-      const index = hits[0];
-      found = { from: at[index], to: at[index + wanted.length - 1] + 1 };
-    }
+    const index = text.indexOf(wanted);
+    if (index >= 0) found = { from: at[index], to: at[index + wanted.length - 1] + 1 };
     return false;
   });
-  return whole && count !== 1 ? null : found;
+  return found;
 }
 
 // A note's place in the document now: its relative positions, else its quote; `changed` when neither is there.
