@@ -3456,9 +3456,21 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const descriptor = fs.openSync(assetFile(asset, 'md'), 'r');
         try {
           const read = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
-          const excerpt = buffer.toString('utf8', 0, read).split(/\r?\n/)
-            .map(line => line.trim().replace(/^(?:[-+]\s+|\d+\.\s+)/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, ''))
-            .filter(line => /^[\p{L}\p{N}][^|]*$/u.test(line))
+          const markdown = buffer.toString('utf8', 0, read);
+          const sections = markdown.split(/^##\s+/m);
+          const body = [];
+          for (const section of sections.slice(1)) {
+            const end = section.indexOf('\n');
+            if (end < 0 || /^(?:Evidence register|Approved product links|Limitations)\s*$/i.test(section.slice(0, end))) break;
+            body.push(section.slice(end + 1));
+          }
+          const title = String(asset.title || '').trim().toLowerCase();
+          const linesOf = value => value.split(/\r?\n/)
+            .map(line => line.trim().replace(/^(?:[-*+]\s+|\d+\.\s+)/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, ''))
+            .filter(line => /^[\p{L}\p{N}][^|]*$/u.test(line) && !/^Sources?:\s/i.test(line)
+              && line.toLowerCase().replace(/(?: summary)?[.!?]*$/, '') !== title);
+          const content = linesOf(body.join('\n'));
+          const excerpt = [...new Set(content.length ? content : linesOf(sections[0]))]
             .slice(0, 2).join(' ').slice(0, 320);
           return { ...result, excerpt };
         } finally { fs.closeSync(descriptor); }

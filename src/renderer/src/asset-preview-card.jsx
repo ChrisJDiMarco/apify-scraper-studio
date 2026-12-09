@@ -9,8 +9,14 @@ import './asset-preview-card.css';
 const isImage = value => /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value || '');
 const reference = item => ['trend-report', 'toolkit', 'scan-report'].includes(item.type);
 const itemIcon = item => item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.channelId === 'social' ? MessageSquareText : FileText;
-const itemType = item => reference(item) ? TYPE_LABEL[item.type]
-  : item.kind === 'video' ? 'Video' : item.kind === 'image' ? 'Image' : item.label && item.label !== item.channelName ? item.label : TYPE_LABEL[item.type] || 'Document';
+const itemType = item => {
+  if (reference(item)) return TYPE_LABEL[item.type];
+  if (item.kind === 'video') return 'Video';
+  if (item.kind === 'image') return 'Image';
+  const label = item.type === 'channel-asset' && item.label?.includes(' — ')
+    ? item.label.slice(item.label.indexOf(' — ') + 3) : item.label;
+  return label && label !== item.channelName ? label : TYPE_LABEL[item.type] || 'Document';
+};
 const itemTitle = item => reference(item) ? cleanTitle(item.title) || item.title : item.title;
 const itemMeta = item => [item.channelName, item.createdAt && formatDate(item.createdAt)].filter(Boolean).join(' · ');
 
@@ -53,7 +59,6 @@ function AssetPreview({ api, item, full = false }) {
   return <span ref={node} className={`asset-preview-body is-${item.kind}${full ? ' is-full' : ''}`}>
     {isImage(image) ? <img src={image} alt="" loading="lazy" />
       : excerpt ? <span className="asset-preview-paper">
-        <span className="asset-paper-type"><Icon size={13} aria-hidden="true" />{itemType(item)}</span>
         <span className="asset-preview-excerpt">{excerpt}</span>
       </span> : <span className="asset-preview-placeholder">
         <Icon size={23} aria-hidden="true" />{unavailable && <small>Preview unavailable</small>}
@@ -70,19 +75,21 @@ export function AssetPreviewStatus({ item, asset = item.asset }) {
 
 export function AssetPreviewCard({ api, item, onPreview, action }) {
   const label = itemTitle(item);
+  const type = itemType(item);
+  const accessibleLabel = reference(item) ? label + ' · ' + type : label;
   const Icon = itemIcon(item);
-  return <article className="asset-preview-card" aria-label={label}>
-    <button type="button" className="asset-preview-open" data-spot="assets.result" data-spot-item={label} aria-label={`Preview ${label}`} onClick={onPreview}>
+  return <article className="asset-preview-card" aria-label={accessibleLabel}>
+    <button type="button" className="asset-preview-open" data-spot="assets.result" data-spot-item={label} aria-label={`Preview ${accessibleLabel}`} onClick={onPreview}>
       <AssetPreview api={api} item={item} />
       <span className="asset-preview-label">
-        <span className="asset-preview-type"><Icon size={13} aria-hidden="true" />{itemType(item)}</span>
+        <span className="asset-preview-type"><Icon size={13} aria-hidden="true" />{type}</span>
         <strong>{label}</strong>
         <small>{itemMeta(item)}</small>
       </span>
     </button>
     <div className="asset-preview-footer">
       <AssetPreviewStatus item={item} />
-      <button type="button" className="simple-link asset-next-action" {...action.props} aria-label={`${action.label} for ${label}`} onClick={action.onClick}>
+      <button type="button" className="simple-link asset-next-action" {...action.props} aria-label={`${action.label} for ${accessibleLabel}`} onClick={action.onClick}>
         {action.label}<ArrowRight size={14} aria-hidden="true" />
       </button>
     </div>
@@ -94,7 +101,7 @@ export function AssetPreviewDrawer({ api, item, source, busy, problem, onClose, 
     <div className="asset-drawer-title"><AssetPreviewStatus item={item} /><h3>{itemTitle(item)}</h3><p className="results-meta">{[itemType(item), itemMeta(item)].filter(Boolean).join(' · ')}</p></div>
     <AssetPreview api={api} item={item} full />
     {source && <div className="asset-drawer-source">
-      <strong>{source.title}</strong>
+      {source.title !== itemTitle(item) && <strong>{source.title}</strong>}
       {onSource && <button type="button" className="simple-link asset-source-link" disabled={busy} onClick={onSource}>{source.label}<ArrowRight size={14} aria-hidden="true" /></button>}
     </div>}
     {problem && <p className="results-error" role="alert">{problem}</p>}

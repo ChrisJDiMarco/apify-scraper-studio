@@ -514,7 +514,8 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
         {filesView && results.length > 0 && <div className="simple-file-table-wrap" data-spot="assets.files"><table className="simple-file-table">
           <thead><tr><th scope="col">File</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Status</th><th scope="col">Trend</th><th scope="col">Made</th></tr></thead>
           <tbody>{results.slice(0, FILE_ROWS).map((item) => { const trend = library.nodes[item.trendNodeId]; const live = assetsById.get(item.id) || item.asset; return <tr key={item.key}>
-            <th scope="row"><button type="button" className="simple-file-open" onClick={() => inspectItem(item)}>{cleanTitle(item.title) || 'Untitled'}</button></th>
+            <th scope="row"><button type="button" className="simple-file-open" onClick={() => inspectItem(item)}>{cleanTitle(item.title) || 'Untitled'}</button>
+              <small className="asset-file-type-mobile">{TYPE_LABEL[item.type] || item.label}</small></th>
             <td>{TYPE_LABEL[item.type] || item.label || ''}</td>
             <td>{item.channelName || ''}</td>
             <td><AssetPreviewStatus item={item} asset={live} /></td>
