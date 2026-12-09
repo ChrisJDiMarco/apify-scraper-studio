@@ -218,7 +218,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
       }));
       return Object.keys(next).length === Object.keys(current).length ? current : next;
     });
-  }, [studio.researchRuns]);
+  }, [studio.researchRuns, pending]);
 
   // A missing way somewhere (a layout without that page) says so rather than doing nothing.
   function go(name, ...args) {
@@ -329,10 +329,13 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
     if (!card?.canDecide || !canRun('decideResearchTheme')) return Promise.resolve(false);
     const key = `${card.runId}:${card.themeId}`;
     const note = String(extra?.note || '').trim(); const routed = list(extra?.channels).map(String).filter(Boolean);
-    withViewTransition(() => setPending((current) => ({ ...current, [key]: decision })));
+    const update = () => setPending((current) => ({ ...current, [key]: decision }));
+    const waitForApproval = extra && decision === 'approved';
+    if (!waitForApproval) withViewTransition(update);
     const undo = () => setPending((current) => { const next = { ...current }; delete next[key]; return next; });
     let sent; // sent at once (not on a later tick), so the choice leaves with the click
     try { sent = Promise.resolve(api.decideResearchTheme({ runId: card.runId, themeId: card.themeId, decision, ...(note ? { note } : {}), ...(routed.length && decision === 'approved' ? { channels: routed } : {}) })); } catch (failure) { sent = Promise.reject(failure); }
+    if (waitForApproval) return sent.then(() => { update(); return true; });
     if (extra) return sent.then(() => true, (failure) => { undo(); throw failure; });
     return sent.then(() => true, (failure) => {
       undo();

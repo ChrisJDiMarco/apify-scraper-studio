@@ -117,10 +117,10 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
   }
   // "Yes, with a note…": saved before the card moves, so a refusal stays in the sheet with the note still typed.
   async function decideWithNote(card, { note, channels: routed }) {
-    if (!card?.canDecide) return;
+    if (!card?.canDecide) return false;
     setBoardError('');
     await api.decideResearchTheme({ runId: card.runId, themeId: card.themeId, decision: 'approved', note, channels: routed });
-    withViewTransition(() => setPending((current) => ({ ...current, [card.key]: 'approved' })), ['trend-move']);
+    setPending((current) => ({ ...current, [card.key]: 'approved' }));
   }
   // Write reports: the estimate against what's left of the run's AI budget, in the same dialog and words as Simple and
   // Ask AI (cost-lines.js), before anything is approved or spent.

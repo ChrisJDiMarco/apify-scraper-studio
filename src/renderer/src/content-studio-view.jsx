@@ -10,7 +10,7 @@ import { adminNames, can as canCall, hasCapability, useViewer, writeProps } from
 import { TrendBoardView } from './trend-board-view.jsx';
 import { buildTrendBoard } from '../../shared/trend-board.js';
 import { WeeklyBriefing } from './weekly-briefing.jsx';
-import { CODEX_UNCAPPED, newerPromptsFor } from './studio-actions.js';
+import { CODEX_UNCAPPED, newerPromptsFor, researchCostLinesFrom } from './studio-actions.js';
 import { newestPromptsQuestion, reportCostLine, researchCostLines } from './cost-lines.js';
 import { useConfirm } from './confirm-dialog.jsx';
 import { AssetEditor, AssetStatusMenu, canEditAsset, statusLabel, statusOf, useUnsavedGuard } from './asset-editor.jsx';
@@ -424,6 +424,15 @@ function ResearchPrograms({ workflows = [], workspace, capabilities = {}, gates 
     if (!workspace?.id) { setFormError('Create a workspace in Brand knowledge first.'); return; }
     if (!draft.name.trim()) { setFormError('Name this research program.'); return; }
     if (draft.window.startDate && draft.window.endDate && draft.window.startDate > draft.window.endDate) { setFormError('Choose an end date on or after the start date.'); return; }
+    const savedSchedule = programs.find((program) => program.id === draft.id)?.schedule;
+    if (draft.schedule.enabled && draft.schedule.frequency !== 'manual' && !savedSchedule?.enabled) {
+      const ok = await confirm({
+        title: `Turn on scheduled runs for “${draft.name}”?`,
+        lines: [`${scheduleSummary(draft.schedule)}.`, ...researchCostLinesFrom(null, draft, { codex: capabilities.aiProvider === 'codex' })],
+        confirmLabel: 'Turn on schedule',
+      });
+      if (!ok) return;
+    }
     const payload = programPayload(draft, workspace.id, { baseUpdatedAt: draft.id ? baseUpdatedAt.current : '' });
     const result = await action('Saving research program', () => api.saveResearchProgram(payload), 'Research program saved.');
     const program = result?.program || result;

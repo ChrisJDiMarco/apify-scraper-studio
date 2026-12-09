@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { createRequire } from 'node:module';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../src/renderer/src/App.jsx';
 
 // Wave 2 as App wires it (SPEC-2): the Inbox, Calendar and Prompts pages in both layouts, share links opened after the
@@ -153,17 +153,46 @@ describe('the New menu', () => {
 });
 
 describe('Yes, with a note, on Simple’s trend cards', () => {
-  it('sends the note and the chosen channels with the decision', async () => {
-    const api = await openStudio();
+  const dialog = HTMLDialogElement.prototype;
+  const { showModal, close } = dialog;
+  beforeAll(() => {
+    dialog.showModal = function () { this.open = true; };
+    dialog.close = function () { this.open = false; };
+  });
+  afterAll(() => { dialog.showModal = showModal; dialog.close = close; });
+
+  async function openApproval() {
     fireEvent.click(navButton('Trends'));
     await screen.findByRole('heading', { level: 1, name: 'Trends' });
     fireEvent.click(screen.getByRole('button', { name: 'More ways to say yes to AI search visibility' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Yes, with a note/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'AI search visibility' });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Social' }));
+    return screen.findByRole('dialog', { name: 'AI search visibility' });
+  }
+
+  it('sends the note and the chosen channels with the decision', async () => {
+    const api = await openStudio();
+    const sheet = await openApproval();
+    expect(within(sheet).getByRole('radio', { name: 'All channels' })).toBeChecked();
+    fireEvent.click(within(sheet).getByRole('radio', { name: 'Choose channels' }));
+    expect(within(sheet).getByRole('button', { name: 'Approve' })).toBeDisabled();
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: /Semrush Social Team/ }));
     fireEvent.change(within(sheet).getByRole('textbox', { name: /Note for the channels/ }), { target: { value: 'Lead with the CTR data.' } });
-    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Say yes' })); });
+    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Approve' })); });
     await waitFor(() => expect(api.decideResearchTheme).toHaveBeenCalledWith({ runId: 'run-1', themeId: 't1', decision: 'approved', note: 'Lead with the CTR data.', channels: ['social'] }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'AI search visibility' })).not.toBeInTheDocument());
+  });
+
+  it('keeps a note and channel selection available when approval fails', async () => {
+    await openStudio({ api: { decideResearchTheme: vi.fn().mockRejectedValue(new Error('Please try again.')) } });
+    const sheet = await openApproval();
+    fireEvent.click(within(sheet).getByRole('radio', { name: 'Choose channels' }));
+    const social = within(sheet).getByRole('checkbox', { name: /Semrush Social Team/ });
+    fireEvent.click(social);
+    const note = within(sheet).getByRole('textbox', { name: /Note for the channels/ });
+    fireEvent.change(note, { target: { value: 'Lead with the CTR data.' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Approve' }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('Please try again.');
+    expect(note).toHaveValue('Lead with the CTR data.');
+    expect(social).toBeChecked();
   });
 });

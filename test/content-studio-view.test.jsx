@@ -255,16 +255,15 @@ describe('research and content studio workspace', () => {
     ['daily', 1, null],
     ['weekly', 7, 'Day of the week'],
     ['monthly', 30, 'Day of the month'],
-  ])('configures %s research without enabling paid runs implicitly', async (frequency, days, extraField) => {
+  ])('configures %s research and confirms scheduled runs on save', async (frequency, days, extraField) => {
     const handlers = props(); render(<ContentStudioView {...handlers} initialView="research" />);
     fill('Program name', 'Recurring research');
     fireEvent.click(screen.getByRole('checkbox', { name: /Reddit communities/ })); fill('Subreddits', 'SEO');
     fireEvent.click(screen.getByRole('radio', { name: /Custom dates/ }));
     fill('Start date', '2026-09-01'); fill('End date', '2026-09-27');
-    fill('Repeat', frequency);
+    fill('Run mode', frequency);
     expect(screen.queryByLabelText('Start date')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Look back (days)')).toHaveValue(days);
-    expect(screen.getByRole('checkbox', { name: /Enable scheduled runs/ })).not.toBeChecked();
     if (extraField) expect(screen.getByLabelText(extraField)).toBeVisible();
     expect(screen.queryByLabelText(frequency === 'weekly' ? 'Day of the month' : 'Day of the week')).not.toBeInTheDocument();
     fill('Run time', '08:30'); fill('Time zone', 'America/New_York');
@@ -273,7 +272,7 @@ describe('research and content studio workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save research program' }));
     await waitFor(() => expect(handlers.api.saveResearchProgram).toHaveBeenCalledOnce());
     expect(handlers.api.saveResearchProgram.mock.calls[0][0]).toMatchObject({
-      schedule: { frequency, enabled: false, time: '08:30', timeZone: 'America/New_York', lookbackDays: days, weekday: frequency === 'weekly' ? 3 : 1, dayOfMonth: frequency === 'monthly' ? 31 : 1 },
+      schedule: { frequency, enabled: true, time: '08:30', timeZone: 'America/New_York', lookbackDays: days, weekday: frequency === 'weekly' ? 3 : 1, dayOfMonth: frequency === 'monthly' ? 31 : 1 },
       window: { startDate: '2026-09-01', endDate: '2026-09-27' },
     });
     expect(handlers.api.startResearchRun).not.toHaveBeenCalled();
@@ -312,17 +311,20 @@ describe('research and content studio workspace', () => {
     expect(estimateResearchProgram.mock.calls[0][0]).toMatchObject({ lookbackDays: 14, sourceGroups: [{ targets: ['apify'] }] });
   });
 
-  it('only enables a schedule through the explicit checkbox and preserves per-run limits', async () => {
+  it('can pause and resume a schedule without losing its settings', async () => {
     const handlers = props(); render(<ContentStudioView {...handlers} initialView="research" />);
-    fill('Program name', 'Daily listening'); fill('Repeat', 'daily'); fill('Look back (days)', '3');
+    fill('Program name', 'Daily listening'); fill('Run mode', 'daily'); fill('Look back (days)', '3');
     fill('Collection budget (USD)', '1.50'); fill('AI budget (USD)', '2.00');
-    const enable = screen.getByRole('checkbox', { name: /Enable scheduled runs/ });
-    expect(enable.closest('label')).toHaveTextContent('Each run can use up to $1.50 for collection and $2.00 for AI.');
-    fireEvent.click(enable);
+    fill('Run time', '08:45');
+    fill('Run mode', 'paused');
+    expect(screen.getByLabelText('Run mode')).toHaveDisplayValue('Scheduled runs paused');
+    expect(screen.getByLabelText('Run time')).toHaveValue('08:45');
+    expect(screen.getByLabelText('Look back (days)')).toHaveValue(3);
+    fill('Run mode', 'daily');
     expect(screen.getByText(/Saving enables future runs with the limits above/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save research program' }));
     await waitFor(() => expect(handlers.api.saveResearchProgram).toHaveBeenCalledOnce());
-    expect(handlers.api.saveResearchProgram.mock.calls[0][0]).toMatchObject({ schedule: { frequency: 'daily', enabled: true, lookbackDays: 3 }, budgets: { collectionUsd: 1.5, aiUsd: 2 } });
+    expect(handlers.api.saveResearchProgram.mock.calls[0][0]).toMatchObject({ schedule: { frequency: 'daily', enabled: true, lookbackDays: 3, time: '08:45' }, budgets: { collectionUsd: 1.5, aiUsd: 2 } });
     expect(handlers.api.startResearchRun).not.toHaveBeenCalled();
   });
 
@@ -358,7 +360,7 @@ describe('research and content studio workspace', () => {
     const scheduledProgram = { ...program, schedule: { frequency: 'weekly', enabled: true, time: '09:00', timeZone: 'UTC', weekday: 1, dayOfMonth: 1, lookbackDays: 7 } };
     const handlers = props({ state: { contentStudio: fresh({ programs: [scheduledProgram] }) } });
     render(<ContentStudioView {...handlers} initialView="research" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit program' })); fill('Repeat', 'manual');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit program' })); fill('Run mode', 'manual');
     expect(screen.getByLabelText('Start date')).toHaveValue('2026-09-01');
     expect(screen.getByLabelText('End date')).toHaveValue('2026-09-27');
     expect(screen.queryByRole('checkbox', { name: /Enable scheduled runs/ })).not.toBeInTheDocument();
