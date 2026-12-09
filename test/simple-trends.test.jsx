@@ -20,13 +20,42 @@ function api(extra = {}) {
   return { decideResearchTheme: vi.fn(async () => ({})), retryStudioRun: vi.fn(async () => ({ id: 'broken' })), readTrendHistory: vi.fn(async () => null), ...extra };
 }
 const admin = { id: 'member-alex', name: 'Alex', role: 'admin', base: 'admin', allowed: null, prefs: {} };
-function trends({ runs, services = api(), viewer = admin } = {}) {
+function trends({ runs, services = api(), viewer = admin, capabilities } = {}) {
   const action = vi.fn(async (work) => work());
-  const view = render(<ViewerContext.Provider value={viewer}><SimpleMode api={services} state={{ keys: { APIFY_API_TOKEN: true }, contentStudio: studio(runs) }} action={action} tab="trends" onTab={vi.fn()} tabs={['home', 'trends', 'reports', 'assets']} /></ViewerContext.Provider>);
+  const view = render(<ViewerContext.Provider value={viewer}><SimpleMode api={services} state={{ keys: { APIFY_API_TOKEN: true }, contentStudio: { ...studio(runs), capabilities } }} action={action} tab="trends" onTab={vi.fn()} tabs={['home', 'trends', 'reports', 'assets']} /></ViewerContext.Provider>);
   return { services, view };
 }
 
 describe('Simple Trends', () => {
+  it('shows confirmed news in List independently of Share of Voice rankings', async () => {
+    const google = { ...theme('official', 'Google announces a rollout'), platforms: ['google'], breakingNews: { officialUpdateId: 'google' } };
+    const stronger = theme('stronger', 'Larger opening');
+    const weaker = theme('weaker', 'Smaller opening');
+    const pending = theme('pending', 'Unverified claim');
+    const programRun = { workspaceId: 'ws', programId: 'p', status: 'awaiting-review', editorialFlow: true };
+    const readTrendOpportunities = vi.fn(async () => ({ entries: [
+      { runId: 'social', themeId: pending.id, name: pending.name, score: 99 },
+      { runId: 'social', themeId: stronger.id, name: stronger.name, score: 82, action: { platform: 'linkedin', url: 'https://www.linkedin.com/posts/example' } },
+      { runId: 'social', themeId: weaker.id, name: weaker.name, score: 61 },
+      { runId: 'google', themeId: google.id, name: google.name, score: null, reason: 'More comparable data is needed.' },
+    ] }));
+    trends({ services: api({ readTrendOpportunities }), capabilities: { editorialTrends: true }, runs: [
+      { ...programRun, id: 'google', createdAt: '2026-12-09T14:00:00Z', discoveredThemes: [google], decisions: { official: 'approved' } },
+      { ...programRun, id: 'social', createdAt: '2026-12-08T14:00:00Z', discoveredThemes: [weaker, stronger, pending], decisions: { weaker: 'approved', stronger: 'approved' } },
+    ] });
+    const list = screen.getByRole('table');
+    expect(within(list).getAllByRole('rowheader').filter(cell => cell.scope === 'row')[0]).toHaveTextContent(google.name);
+    expect(within(list).getByRole('row', { name: /Google announces a rollout/ })).toHaveTextContent('Available to the team');
+    expect(readTrendOpportunities).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Opportunities' }));
+    const ranked = await screen.findByRole('region', { name: 'Share of Voice opportunity' });
+    await within(ranked).findByRole('heading', { name: stronger.name });
+    fireEvent.click(within(ranked).getByText('Needs more evidence (1)'));
+    expect(within(ranked).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([stronger.name, weaker.name, google.name]);
+    expect(within(ranked).getByRole('link', { name: 'Review LinkedIn post to comment' })).toHaveAttribute('href', 'https://www.linkedin.com/posts/example');
+  });
+
   it('says a research run stopped, with Try again, instead of “all caught up”', async () => {
     const broken = { id: 'broken', workspaceId: 'ws', programId: 'p', title: 'AI search pulse', status: 'failed', message: 'The app stopped during this run.', createdAt: '2026-10-15T10:00:00Z', maxBudgetUsd: 25 };
     const { services } = trends({ runs: [broken] });

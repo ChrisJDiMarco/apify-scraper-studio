@@ -64,6 +64,8 @@ describe('persistent content workspace orchestration', () => {
     const board = buildTrendBoard(h.api.publicState());
     expect(board.columns.approved).toHaveLength(7);
     expect(board.columns.potential).toHaveLength(1);
+    const { entries } = await h.api.readTrendOpportunities({ programId: run.programId });
+    expect(new Set(entries.map(entry => entry.themeId))).toEqual(new Set(board.columns.approved.map(card => card.themeId)));
     const visible = channelView.buildChannelView({ contentStudio: h.api.publicState(), channelId: 'blog' });
     expect(visible.trends).toHaveLength(7);
     expect(visible.trends.every(trend => !trend.primaryReportId)).toBe(true);

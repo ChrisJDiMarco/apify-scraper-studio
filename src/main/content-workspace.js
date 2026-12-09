@@ -3533,13 +3533,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const entries = [];
       for (const run of runs) {
         const themes = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []).filter(theme =>
-          !seen.has(theme.id) && theme.disposition !== 'watch' && run.decisions?.[theme.id] !== 'passed');
+          !seen.has(theme.id) && theme.disposition !== 'watch' &&
+          (run.editorialFlow ? run.decisions?.[theme.id] === 'approved' : run.decisions?.[theme.id] !== 'passed'));
         let postIndex = new Map();
         try { postIndex = new Map((read(file(run.id, 'evidence.json')).items || []).map(item => [item.id, item])); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         for (const theme of themes) {
           seen.add(theme.id);
-          if (run.decisions?.[theme.id] === 'passed' || run.archivedThemes?.[theme.id]) continue;
+          if (run.archivedThemes?.[theme.id]) continue;
           const posts = (theme.evidenceIds || []).flatMap(key => postIndex.has(key) ? [postIndex.get(key)] : []);
           entries.push({ themeId: theme.id, runId: run.id, name: theme.name,
             ...trendOpportunity({ theme, report, posts, program, now: current.getTime() }) });

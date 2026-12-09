@@ -22,7 +22,7 @@ import { copyText, useToast } from './role-screens.jsx';
 import { useAnnouncingApi } from './help-images.js';
 import { defaultProgram, lastProgramId, readChoice, readJsonChoice, rememberProgram, saveChoice, saveJsonChoice } from './choices.js';
 import { ShowMore, TrendKanban, TrendsToolbar, useTrendMove } from './trend-kanban.jsx';
-import { RankedTrends } from './ranked-trends.jsx';
+import { EditorialTrends } from './editorial-trends.jsx';
 import { PAGE, activeCount, cleanFilters, filterBoard, filterChoices } from './trend-filters.js';
 import { canWriteReports, useStudioActions } from './studio-actions.js';
 import { adminNames, useCan, useViewer, writeProps } from './viewer.js';
@@ -474,12 +474,13 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   // List or Board, remembered for this person on this device (the older shared key still counts until they choose).
   const layoutPreference = board.editorialFlow ? 'trends.ranked-layout' : 'trends.layout';
   const [layout, setLayout] = useState(() => { const saved = readChoice(viewer, layoutPreference, ''); if (saved) return saved === 'board' ? 'board' : 'list'; if (board.editorialFlow) return 'list'; try { return localStorage.getItem('simple.trends.layout') === 'board' ? 'board' : 'list'; } catch { return 'list'; } });
-  const rankedList = Boolean(board.editorialFlow && layout === 'list');
+  const editorialList = Boolean(board.editorialFlow && layout === 'list');
   const chooseLayout = (next) => { setLayout(next); if (next !== 'opportunities') saveChoice(viewer, layoutPreference, next); };
   const supportsOpportunities = typeof mondayApi?.readTrendOpportunities === 'function' && can('readTrendOpportunities');
   const opportunityProgram = programFilter ? programs.find(row => row.id === programFilter) : programs.length === 1 ? programs[0] : null;
   const opportunityKey = [opportunityProgram?.shareOfVoiceRevision, opportunityProgram?.shareOfVoiceDataAt, researchRuns.map(run => run.id + ':' + run.updatedAt).join(',')].join('|');
-  const opportunitiesRead = useTrendOpportunities({ api: supportsOpportunities && layout !== 'board' ? mondayApi : null, program: opportunityProgram, programs: rankedList ? programs : [], workspaceKey, cardsKey: opportunityKey });
+  const opportunitiesRead = useTrendOpportunities({ api: supportsOpportunities && (layout === 'opportunities' || (layout === 'list' && !editorialList)) ? mondayApi : null,
+    program: opportunityProgram, workspaceKey, cardsKey: opportunityKey });
   const opportunityEntries = new Map((opportunitiesRead.result?.entries || []).map(row => [row.runId + ':' + row.themeId, row]));
   const skipped = (view.columns.passed || []).filter((card) => card.canDecide);
   // The List's Archive and Bring back go through the same rules (and the same questions) as a drag on the Board.
@@ -507,8 +508,13 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const why = (card) => <WhyItMatters card={card} trend={trendOf(card)} fits={fitsOf(byOf(card))} api={postsApi} onAsk={onAsk} className="simple-why" />;
   const decided = (card) => <DecidedBy by={byOf(card)} decision={card.decision} channelName={(id) => channelLabel(channels, id)} className="simple-decided" />;
   const yes = (card, size) => card.editorialFlow ? <button type="button" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'approved')}>Surface trend</button> : <TrendYesButton card={card} channels={channels} className="simple-yes" size={size} spot="trends.yes" disabled={busy} onDecide={onDecide} onDecideWithNote={onDecideWithNote} />;
-  return <div className={`simple-page${layout === 'board' ? ' simple-page-wide' : ''}${rankedList ? ' ranked-page' : ''}`}>
-    <div className="simple-page-head"><div><h1>Trends</h1><p>{board.editorialFlow ? 'See what changed and where your brand has room to join the conversation.' : canDecide ? 'Research finds them. You decide which ones become reports.' : 'Research finds them. Editors decide which ones become reports.'}</p></div>
+  const editorialDescription = {
+    list: 'See the latest stories and meaningful updates found by research.',
+    board: 'Track trends from editorial review through reports and assets.',
+    opportunities: 'See where your brand has room to grow its Share of Voice.',
+  };
+  return <div className={`simple-page${layout === 'board' ? ' simple-page-wide' : ''}${editorialList ? ' editorial-page' : ''}`}>
+    <div className="simple-page-head"><div><h1>Trends</h1><p>{board.editorialFlow ? editorialDescription[layout] : canDecide ? 'Research finds them. You decide which ones become reports.' : 'Research finds them. Editors decide which ones become reports.'}</p></div>
       <div className="simple-head-actions"><div className="simple-segment simple-layout-switch" role="tablist" aria-label="Show trends as">{[['list', 'List', LayoutList], ['board', 'Board', SquareKanban], ...(supportsOpportunities ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button type="button" role="tab" key={id} data-spot={`trends.layout-${id}`} aria-selected={layout === id} onClick={() => chooseLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div>
         {programs.length > 1 && <select className="simple-program-pick" data-spot="trends.program" aria-label="Research program" title={canResearch && !programFilter && program ? `Find new trends runs “${program.name}”` : undefined} value={programFilter} onChange={(event) => onProgramFilter(event.target.value)}><option value="">All programs</option>{programs.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select>}
         {onOpenTracker && <button type="button" className="simple-quiet" onClick={onOpenTracker}><TrendingUp size={15} aria-hidden="true" />Trend tracker</button>}
@@ -544,19 +550,19 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
       </section>;
     })}
 
-    {rankedList && !empty && <RankedTrends cards={filterBoard(board, { query: filters.query }).cards} trendOf={trendOf} entries={opportunityEntries}
-      loading={supportsOpportunities && !opportunitiesRead.result} scoreError={opportunitiesRead.result?.error} onRetryScores={opportunitiesRead.retry}
+    {editorialList && !empty && <EditorialTrends cards={filterBoard(board, { query: filters.query }).cards} trendOf={trendOf}
       filters={filters} onFilters={setFilters} onOpen={onOpenTrend} onWrite={card => onWriteReports({ picks: [card] })}
       onReview={onOpenTrend} viewer={viewer} busy={busy} />}
-    {!rankedList && board.cards.length > 0 && <TrendsToolbar filters={filters} onChange={setFilters} choices={choices} shown={view.cards.length} total={board.cards.length} />}
-    {!rankedList && narrowed && board.cards.length > 0 && !view.cards.length && <div className="simple-empty"><p>No trends match these filters.</p><button type="button" className="simple-quiet" onClick={() => setFilters({ sort: filters.sort })}>Clear filters</button></div>}
+    {!editorialList && board.cards.length > 0 && <TrendsToolbar filters={filters} onChange={setFilters} choices={choices} shown={view.cards.length} total={board.cards.length} />}
+    {!editorialList && narrowed && board.cards.length > 0 && !view.cards.length && <div className="simple-empty"><p>No trends match these filters.</p><button type="button" className="simple-quiet" onClick={() => setFilters({ sort: filters.sort })}>Clear filters</button></div>}
     {layout === 'list' && moveNote && <p className="trend-move-note" role="status"><span>{moveNote}</span><button type="button" aria-label="Dismiss" onClick={() => setMoveNote('')}><X size={14} aria-hidden="true" /></button></p>}
     {layout === 'board' && !empty && <TrendKanban board={{ ...view, columns: { ...view.columns, production } }} approved={allApproved} busy={busy} canDecide={canDecide} canWrite={canWrite} viewer={viewer} can={can} meta={meta} why={why} decided={decided} yes={yes} onDecide={onDecide} onWriteReports={onWriteReports} onArchive={onArchive} onOpenReport={onOpenReport} onOpenTrend={onOpenTrend} onOpenClassic={onOpenClassic} />}
     {layout === 'list' && !empty && !narrowed && !allWaiting.length && !allApproved.length && !stopped.length && !board.editorialFlow && !stoppedReports.size && !(board.columns.production || []).length && !board.scouting.some((scout) => ACTIVE.has(scout.status)) && <div className="simple-caught-up"><CircleCheck size={20} aria-hidden="true" /><span><strong>You’re all caught up</strong><small>Every trend has been decided. Find new ones whenever you like.</small></span></div>}
     {empty && <div className="simple-empty big"><TrendingUp size={30} aria-hidden="true" /><h2>No trends yet</h2><p>{board.editorialFlow ? 'New stories and meaningful updates appear here when research finds them.' : 'A research run reads the posts your program follows and brings every trend it finds here for a simple yes or skip. Nothing is written or spent on reports until you say yes.'}</p>{emptyAction}</div>}
 
-    {layout === 'opportunities' && supportsOpportunities && <TrendOpportunities program={opportunityProgram} {...opportunitiesRead} cards={view.cards} onOpen={onOpenTrend} />}
-    {layout === 'list' && !rankedList && shownWaiting.length > 0 && <section className="simple-section" aria-labelledby="simple-waiting" data-spot="trends.waiting">
+    {layout === 'opportunities' && supportsOpportunities && <TrendOpportunities program={opportunityProgram} {...opportunitiesRead}
+      cards={board.editorialFlow ? view.cards.filter(card => ['approved', 'production', 'ready'].includes(card.stage)) : view.cards} onOpen={onOpenTrend} />}
+    {layout === 'list' && !editorialList && shownWaiting.length > 0 && <section className="simple-section" aria-labelledby="simple-waiting" data-spot="trends.waiting">
       <h2 id="simple-waiting">{board.editorialFlow ? 'Needs editor review' : 'Needs your OK'} <span className="simple-pill">{shownWaiting.length}</span></h2>
       <div className="simple-trend-grid">{cut('waiting', shownWaiting, 12).map((card) => <article className="simple-trend" key={card.key} data-spot="trends.card" data-spot-item={card.name} style={{ viewTransitionName: `simple-${card.key.replace(/[^a-zA-Z0-9_-]/g, '-')}` }}>
         {meta(card)}
@@ -569,16 +575,16 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
       {more('waiting', shownWaiting, 12)}
     </section>}
 
-    {layout === 'list' && !rankedList && canDecide && shownApproved.length > 0 && <ul className="simple-decided-list" aria-label="Approved trends" data-spot="trends.approved">{shownApproved.map((card) => <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{card.name}</span>{programLabel(card)}{mondayChip(card)}<button type="button" className="simple-link" aria-label={`Undo the yes for ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}><Undo2 size={14} aria-hidden="true" />Undo</button></li>)}</ul>}
-    {layout === 'list' && !rankedList && legacyApproved.length > 0 && <div className="simple-ready-bar"><span><strong>{plural(legacyApproved.length, 'trend')} approved</strong>{!canDecide && <small>{legacyApproved.map((card) => card.name).slice(0, 3).join(' · ')}{legacyApproved.length > 3 ? ' …' : ''}</small>}{canDecide && <small>Take one back with Undo until the reports are written.</small>}</span>{canWrite && <button type="button" data-spot="trends.write" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onWriteReports({ picks: legacyApproved })}>Write reports<ArrowRight size={15} aria-hidden="true" /></button>}</div>}
+    {layout === 'list' && !editorialList && canDecide && shownApproved.length > 0 && <ul className="simple-decided-list" aria-label="Approved trends" data-spot="trends.approved">{shownApproved.map((card) => <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{card.name}</span>{programLabel(card)}{mondayChip(card)}<button type="button" className="simple-link" aria-label={`Undo the yes for ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}><Undo2 size={14} aria-hidden="true" />Undo</button></li>)}</ul>}
+    {layout === 'list' && !editorialList && legacyApproved.length > 0 && <div className="simple-ready-bar"><span><strong>{plural(legacyApproved.length, 'trend')} approved</strong>{!canDecide && <small>{legacyApproved.map((card) => card.name).slice(0, 3).join(' · ')}{legacyApproved.length > 3 ? ' …' : ''}</small>}{canDecide && <small>Take one back with Undo until the reports are written.</small>}</span>{canWrite && <button type="button" data-spot="trends.write" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onWriteReports({ picks: legacyApproved })}>Write reports<ArrowRight size={15} aria-hidden="true" /></button>}</div>}
 
     {/* Skipped trends stay reachable while their run still takes decisions, "in case you change your mind". */}
-    {layout === 'list' && !rankedList && canDecide && skipped.length > 0 && <details className="simple-skipped" data-spot="trends.skipped"><summary>Skipped <span className="simple-pill">{skipped.length}</span></summary>
+    {layout === 'list' && !editorialList && canDecide && skipped.length > 0 && <details className="simple-skipped" data-spot="trends.skipped"><summary>Skipped <span className="simple-pill">{skipped.length}</span></summary>
       <ul className="simple-decided-list">{cut('skipped', skipped).map((card) => <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{card.name}</span>{programLabel(card)}{decided(card)}{mondayChip(card)}<button type="button" className="simple-link" aria-label={`Reconsider ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}><RotateCcw size={14} aria-hidden="true" />Reconsider</button></li>)}</ul>
       {more('skipped', skipped)}
     </details>}
 
-    {layout === 'list' && !rankedList && production.length > 0 && <section className="simple-section" aria-labelledby="simple-writing" data-spot="trends.writing">
+    {layout === 'list' && !editorialList && production.length > 0 && <section className="simple-section" aria-labelledby="simple-writing" data-spot="trends.writing">
       <h2 id="simple-writing">Being written</h2>
       <ul className="simple-live">{cut('production', production, 12).map((card) => { const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report') || card.reportAssets?.[0]; return <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><LoaderCircle className="spin" size={16} aria-hidden="true" /><span><strong>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</strong><small>{[showProgram ? card.programName : '', card.activity || 'Writing'].filter(Boolean).join(' · ')}</small></span>
         {/* Reports already written (channel assets are what's being made) open here, as Ready's do. */}
@@ -587,7 +593,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
       {more('production', production, 12)}
     </section>}
 
-    {layout === 'list' && !rankedList && ready.length > 0 && <section className="simple-section" aria-labelledby="simple-done" data-spot="trends.ready">
+    {layout === 'list' && !editorialList && ready.length > 0 && <section className="simple-section" aria-labelledby="simple-done" data-spot="trends.ready">
       <h2 id="simple-done">Ready <span className="simple-pill">{ready.length}</span></h2>
       <div className="simple-report-cards">{cut('ready', ready, 9).map((card) => { const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report') || card.reportAssets?.[0]; const trend = trendOf(card); return <div className="simple-report-card" key={card.key}><button type="button" data-spot="trends.ready-card" data-spot-item={card.name} disabled={!report} onClick={() => report && onOpenReport(report.id)}><span className="simple-doc-icon done"><Check size={18} aria-hidden="true" /></span><strong>{card.name}</strong><small>{[showProgram ? card.programName : '', editorialStatus(card) || MOMENTUM_COPY[trend?.momentum]?.label, card.reportAssets?.length === 2 ? 'Trends report + editorial toolkit' : plural(card.reportAssets?.length || 0, 'report')].filter(Boolean).join(' · ')}</small>{mondayChip(card, false)}<span className="simple-read">Read<ArrowRight size={14} aria-hidden="true" /></span></button>
         {canArchive && <button type="button" className="trend-file" aria-label={`Archive ${card.name}`} title="Archive: done with this trend" {...writeProps(viewer, busy)} onClick={() => move(card, 'archived')}><Archive size={15} aria-hidden="true" /></button>}</div>; })}</div>
@@ -595,7 +601,7 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
     </section>}
 
     {/* Filed away: out of Ready and Skipped, still one click from coming back. */}
-    {layout === 'list' && !rankedList && archived.length > 0 && <details className="simple-skipped" data-spot="trends.archived"><summary>Archived <span className="simple-pill">{archived.length}</span></summary>
+    {layout === 'list' && !editorialList && archived.length > 0 && <details className="simple-skipped" data-spot="trends.archived"><summary>Archived <span className="simple-pill">{archived.length}</span></summary>
       <ul className="simple-decided-list">{cut('archived', archived).map((card) => { const report = card.reportAssets?.find((asset) => asset.deliverableId === 'evidence-report') || card.reportAssets?.[0]; return <li key={card.key} data-spot="trends.ready-card" data-spot-item={card.name}><span>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</span>
         {report && <button type="button" className="simple-link" aria-label={`${card.name}: read the report`} onClick={() => onOpenReport(report.id)}>Read<ArrowRight size={14} aria-hidden="true" /></button>}
         {canArchive && <button type="button" className="simple-link" aria-label={`Bring back ${card.name}`} {...writeProps(viewer, busy)} onClick={() => move(card, card.homeStage)}><ArchiveRestore size={14} aria-hidden="true" />Bring back</button>}</li>; })}</ul>

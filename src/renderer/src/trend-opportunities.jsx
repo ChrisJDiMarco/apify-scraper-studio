@@ -2,22 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Clock3 } from 'lucide-react';
 import { friendlyMessage } from './ui.jsx';
 
-export function useTrendOpportunities({ api, program, programs = [], workspaceKey, cardsKey }) {
+export function useTrendOpportunities({ api, program, workspaceKey, cardsKey }) {
   const [read, setRead] = useState(null);
   const [retry, setRetry] = useState(0);
-  const programKey = (program ? [program.id] : programs.map(row => row.id)).join(',');
-  const scope = JSON.stringify([workspaceKey, programKey, cardsKey]);
+  const programId = program?.id;
+  const scope = JSON.stringify([workspaceKey, programId, cardsKey]);
   useEffect(() => {
-    if (!programKey || typeof api?.readTrendOpportunities !== 'function') return undefined;
+    if (!programId || typeof api?.readTrendOpportunities !== 'function') return undefined;
     let alive = true;
-    Promise.allSettled(programKey.split(',').map(programId => api.readTrendOpportunities({ programId }))).then(results => {
-      if (!alive) return;
-      const entries = results.flatMap(row => row.status === 'fulfilled' ? row.value.entries || [] : []);
-      const failed = results.find(row => row.status === 'rejected');
-      setRead({ scope, entries, ...(failed && results.every(row => row.status === 'rejected') ? { error: friendlyMessage(failed.reason?.message || '') } : {}) });
-    });
+    api.readTrendOpportunities({ programId }).then(
+      result => { if (alive) setRead({ scope, entries: result.entries || [] }); },
+      error => { if (alive) setRead({ scope, error: friendlyMessage(error?.message || '') }); },
+    );
     return () => { alive = false; };
-  }, [api, programKey, retry, scope]);
+  }, [api, programId, retry, scope]);
   return { result: read?.scope === scope ? read : null, retry: () => setRetry(value => value + 1) };
 }
 
