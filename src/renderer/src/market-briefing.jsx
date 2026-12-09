@@ -102,8 +102,8 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
   const platforms = [...new Set(live.map(post => post.platform))];
   const selectedPlatform = platforms.includes(platform) ? platform : '';
   const matches = live.filter(post => !selectedPlatform || post.platform === selectedPlatform);
-  const slice = compact && !expanded ? 3 : 12;
-  const visible = expanded ? matches : matches.slice(0, slice);
+  const limit = compact ? 3 : 12;
+  const visible = expanded ? matches : matches.slice(0, limit);
   const ranked = (data?.ranked || []).filter(row => !programId || row.programId === programId);
   return <section className="market-opportunities" aria-labelledby={titleId}>
     <header className="market-section-head">
@@ -138,7 +138,7 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
       <div><strong>{error ? 'Opportunities are temporarily unavailable' : !data ? 'Checking recent conversations…' : 'No active opportunities right now'}</strong>
         {data && <p>{data.hasRecentSocialEvidence ? 'No recent posts in the collected sample matched a surfaced trend.' : 'Opportunities will appear when recent social evidence is available.'}</p>}</div>
     </div>}
-    {matches.length > slice && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}
+    {matches.length > limit && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}
       onClick={() => setExpanded(value => !value)}>{expanded ? 'Show fewer opportunities' : `Show all ${number(matches.length)} opportunities`} <ArrowRight size={15} aria-hidden="true" /></button>}
     {showRanks && ranked.length > 0 && <div className="market-ranks">
       <h3>Top Share of Voice opportunities by trend</h3>

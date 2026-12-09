@@ -478,9 +478,10 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const editorialList = Boolean(board.editorialFlow && layout === 'list');
   const chooseLayout = (next) => { setLayout(next); if (next !== 'opportunities') saveChoice(viewer, layoutPreference, next); };
   const supportsOpportunities = typeof mondayApi?.readTrendOpportunities === 'function' && can('readTrendOpportunities');
+  const sampleBriefing = marketBriefing?.data?.sample === true;
   const opportunityProgram = programFilter ? programs.find(row => row.id === programFilter) : programs.length === 1 ? programs[0] : null;
   const opportunityKey = [opportunityProgram?.shareOfVoiceRevision, opportunityProgram?.shareOfVoiceDataAt, researchRuns.map(run => run.id + ':' + run.updatedAt).join(',')].join('|');
-  const opportunitiesRead = useTrendOpportunities({ api: supportsOpportunities && (layout === 'opportunities' || (layout === 'list' && !editorialList)) ? mondayApi : null,
+  const opportunitiesRead = useTrendOpportunities({ api: supportsOpportunities && !sampleBriefing && (layout === 'opportunities' || (layout === 'list' && !editorialList)) ? mondayApi : null,
     program: opportunityProgram, workspaceKey, cardsKey: opportunityKey });
   const opportunityEntries = new Map((opportunitiesRead.result?.entries || []).map(row => [row.runId + ':' + row.themeId, row]));
   const skipped = (view.columns.passed || []).filter((card) => card.canDecide);
@@ -563,8 +564,8 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
     {layout === 'list' && !empty && !narrowed && !allWaiting.length && !allApproved.length && !stopped.length && !board.editorialFlow && !stoppedReports.size && !(board.columns.production || []).length && !board.scouting.some((scout) => ACTIVE.has(scout.status)) && <div className="simple-caught-up"><CircleCheck size={20} aria-hidden="true" /><span><strong>You’re all caught up</strong><small>Every trend has been decided. Find new ones whenever you like.</small></span></div>}
     {empty && <div className="simple-empty big"><TrendingUp size={30} aria-hidden="true" /><h2>No trends yet</h2><p>{board.editorialFlow ? 'New stories and meaningful updates appear here when research finds them.' : 'A research run reads the posts your program follows and brings every trend it finds here for a simple yes or skip. Nothing is written or spent on reports until you say yes.'}</p>{emptyAction}</div>}
 
-    {layout === 'opportunities' && <ConversationOpportunities briefing={marketBriefing} programId={programFilter} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} />}
-    {layout === 'opportunities' && supportsOpportunities && <TrendOpportunities showConversations={!marketBriefing} program={opportunityProgram} {...opportunitiesRead}
+    {layout === 'opportunities' && <ConversationOpportunities briefing={marketBriefing} programId={programFilter} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} onOpenResults={onOpenResults} showRanks={sampleBriefing} />}
+    {layout === 'opportunities' && supportsOpportunities && !sampleBriefing && <TrendOpportunities showConversations={!marketBriefing} program={opportunityProgram} {...opportunitiesRead}
       cards={board.editorialFlow ? view.cards.filter(card => ['approved', 'production', 'ready'].includes(card.stage)) : view.cards} onOpen={onOpenTrend} />}
     {layout === 'list' && !editorialList && shownWaiting.length > 0 && <section className="simple-section" aria-labelledby="simple-waiting" data-spot="trends.waiting">
       <h2 id="simple-waiting">{board.editorialFlow ? 'Needs editor review' : 'Needs your OK'} <span className="simple-pill">{shownWaiting.length}</span></h2>
