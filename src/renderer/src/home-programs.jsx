@@ -29,7 +29,7 @@ function statusChip(row) {
     return { tone: 'review', label: ready ? 'Ready to write reports' : 'Needs your OK' };
   }
   if (row.activeRun) return { tone: 'active', label: 'Running' };
-  if (row.schedule.problem) return { tone: 'problem', label: 'Schedule paused' };
+  if (row.schedule.problem) return { tone: 'problem', label: row.schedule.enabled ? 'Last run stopped' : 'Schedule paused' };
   if (row.lastRun?.status === 'failed') return { tone: 'problem', label: 'Stopped' };
   return null;
 }
@@ -139,7 +139,7 @@ export function ProgramsPanel({ state = {}, viewer: viewerIn, api = {}, busy = f
             <dd className="hp-value">Up to {money(row.budgets.collectionUsd + row.budgets.aiUsd)}</dd>
             <dd className="hp-sub">{money(row.budgets.collectionUsd)} collection + {money(row.budgets.aiUsd)} AI</dd></div>}
         </dl>
-        {row.schedule.problem && <p className="hp-problem">Schedule paused: {row.schedule.problem}</p>}
+        {row.schedule.problem && <p className="hp-problem">{row.schedule.enabled ? 'Last run' : 'Schedule paused'}: {row.schedule.problem}</p>}
         {!row.schedule.problem && row.schedule.skipped && <p className="hp-meta">{row.schedule.skipped}</p>}
       </li>;
     })}</ul> : <p className="wb-empty">No research programs yet. A program is the accounts and communities research follows, with its schedule and budgets.</p>}

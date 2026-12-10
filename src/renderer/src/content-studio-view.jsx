@@ -456,7 +456,7 @@ function ProgramSchedule({ program, disabled, seeCosts = true, onToggle, automat
   const nextRun = schedule.enabled ? scheduledDate(schedule.nextRunAt, schedule.timeZone) : '';
   return <section className={`cs-program-schedule ${schedule.enabled ? 'enabled' : ''}`} aria-label="Program schedule">
     <div className="cs-schedule-summary"><CalendarClock size={19} aria-hidden="true" /><div><strong>{recurring ? schedule.enabled ? 'Schedule is on' : 'Schedule is paused' : 'Run on demand'}</strong><p>{scheduleSummary(schedule)}</p>{recurring && <small>{programWindowLabel(program)}{seeCosts ? ` · Collection ${money(program.budgets?.collectionUsd)} + AI ${money(program.budgets?.aiUsd)} per run` : ''}</small>}</div>{recurring && onToggle && <Button type="button" className="cs-quiet" disabled={disabled} onClick={onToggle}>{schedule.enabled ? 'Pause schedule' : 'Resume schedule'}</Button>}</div>
-    {recurring && <div className="cs-schedule-status">{nextRun && <p><strong>Next run:</strong> {nextRun}</p>}{schedule.lastError && <p className="cs-schedule-error" role="alert">Schedule paused: {schedule.lastError}</p>}{schedule.skippedReason && <p>{schedule.skippedReason}</p>}<p>Keep the app or server running. Themes still need your review before reports are created.</p></div>}
+    {recurring && <div className="cs-schedule-status">{nextRun && <p><strong>Next run:</strong> {nextRun}</p>}{schedule.lastError && <p className="cs-schedule-error" role="alert">{schedule.enabled ? 'Last run' : 'Schedule paused'}: {schedule.lastError}</p>}{schedule.skippedReason && <p>{schedule.skippedReason}</p>}<p>Keep the app or server running. Themes still need your review before reports are created.</p></div>}
   </section>;
 }
 
