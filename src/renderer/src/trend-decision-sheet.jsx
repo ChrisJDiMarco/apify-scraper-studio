@@ -1,7 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, LoaderCircle, MessageSquarePlus } from 'lucide-react';
-import { Dialog, DialogClose } from './role-screens.jsx';
+import { Dialog, DialogClose, useUnclippedMenu } from './role-screens.jsx';
 import { useViewer, writeProps } from './viewer.js';
 import { libraryChannels } from '../../shared/library-tree.js';
 import KIT from '../../shared/channel-table.js'; // built-in channels plus the ones added to this workspace
@@ -122,7 +122,9 @@ export function TrendYesButton({ card, channels = [], disabled = false, classNam
   const viewer = useViewer();
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(false);
-  const caret = useRef(null); const item = useRef(null);
+  const caret = useRef(null); const item = useRef(null); const list = useRef(null);
+  // A board column scrolls, which would cut the menu off at the column's edge: lift it out when that happens.
+  const floating = useUnclippedMenu(menu, caret, list, { align: 'start', onScrollAway: () => setMenu(false) });
   const write = writeProps(viewer, disabled);
   const yes = <button type="button" className={className} data-spot={spot} data-spot-item={spot ? card.name : undefined} aria-label={ariaLabel || `Yes, use it: ${card.name}`} {...write} onClick={() => onDecide?.(card, 'approved')}><Check size={size} aria-hidden="true" />{label}</button>;
   if (!onDecideWithNote) return yes;
@@ -136,7 +138,7 @@ export function TrendYesButton({ card, channels = [], disabled = false, classNam
     {yes}
     <span className="td-caret-wrap" onBlur={(event) => { if (menu && !event.currentTarget.contains(event.relatedTarget)) setMenu(false); }}>
       <button ref={caret} type="button" className={`td-caret ${className}`.trim()} aria-label={`More ways to say yes to ${card.name}`} aria-haspopup="menu" aria-expanded={menu} {...write} onClick={() => (menu ? closeMenu(false) : openMenu())} onKeyDown={(event) => { if (event.key === 'ArrowDown' && !menu) { event.preventDefault(); openMenu(); } }}><ChevronDown size={size - 1} aria-hidden="true" /></button>
-      {menu && <span className="studio-menu td-menu" role="menu" aria-label={`Yes to ${card.name}`} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); } else if (event.key === 'Tab') setMenu(false); }}>
+      {menu && <span ref={list} className="studio-menu td-menu" style={floating || undefined} role="menu" aria-label={`Yes to ${card.name}`} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); } else if (event.key === 'Tab') setMenu(false); }}>
         <button ref={item} type="button" role="menuitem" onClick={() => { setMenu(false); setSheet(true); }}><MessageSquarePlus size={15} aria-hidden="true" />Yes, with a note…</button>
       </span>}
     </span>

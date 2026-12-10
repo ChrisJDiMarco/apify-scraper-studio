@@ -97,7 +97,11 @@ export function useUnclippedMenu(open, button, menu, { align = 'end', placement 
   useLayoutEffect(() => {
     if (!open) { setStyle(null); return; }
     const node = menu.current; const anchor = button.current; if (!node || !anchor) return;
-    const box = node.getBoundingClientRect(); if (!box.width || !box.height) return;
+    const drawn = node.getBoundingClientRect(); if (!drawn.width || !drawn.height) return;
+    // The menu opens with a scale animation, so its drawn box is a little smaller than the box it settles into.
+    const width = node.offsetWidth || drawn.width; const height = node.offsetHeight || drawn.height;
+    const box = { left: drawn.left - (width - drawn.width) / 2, top: drawn.top - (height - drawn.height) / 2, width, height };
+    box.right = box.left + width; box.bottom = box.top + height;
     const edge = 6;
     let cut = box.bottom > window.innerHeight - edge || box.top < edge || box.right > window.innerWidth - edge || box.left < edge;
     for (let parent = node.parentElement; parent && !cut; parent = parent.parentElement) {
@@ -116,8 +120,9 @@ export function useUnclippedMenu(open, button, menu, { align = 'end', placement 
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (!style || !menu.current) return undefined;
-    const box = menu.current.getBoundingClientRect();
-    if (Math.abs(box.top - style.top) > 2 || Math.abs(box.left - style.left) > 2) { setStyle(null); return undefined; }
+    // Compare centres: the opening scale animation moves the edges but not the centre.
+    const box = menu.current.getBoundingClientRect(); const node = menu.current;
+    if (Math.abs(box.top + box.height / 2 - (style.top + node.offsetHeight / 2)) > 2 || Math.abs(box.left + box.width / 2 - (style.left + node.offsetWidth / 2)) > 2) { setStyle(null); return undefined; }
     // It no longer follows its button once the page scrolls, so scrolling anything but the menu itself closes it.
     const scrolled = (event) => { if (!menu.current?.contains(event.target)) onScrollAway?.(); };
     window.addEventListener('scroll', scrolled, true); window.addEventListener('resize', scrolled);
