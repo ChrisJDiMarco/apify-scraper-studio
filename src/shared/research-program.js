@@ -571,13 +571,13 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
   const ranked = adaptive ? intel.rankThemes(themes) : intel.rankThemes(themes).slice(0, maxThemes);
   return { themes: ranked, receipt: { runId, candidateCount: candidates.length, themeCount: ranked.length, returnedCount: themes.length, droppedRefs, droppedThemes: dropped.length, ...(dropped.length || notes.length ? { notes: [...dropped.map((d) => d.message), ...notes].slice(0, 10) } : {}), citedCount: new Set(ranked.flatMap((t) => t.evidenceIds)).size, ...(adaptive ? {} : { maximumThemes: maxThemes }), nameIssues: ranked.filter((t) => t.nameIssues.length).map((t) => ({ name: t.name, issues: t.nameIssues })) } };
 }
-// The theme matching agent's answer, checked: every new theme once, existing IDs only, one new
-// theme per existing theme, and the NAME QUALITY OVERRIDE enforced deterministically.
-function validateThemeMatches(output, { themes = [], existing = [] } = {}) {
+// The editorial flow requires an explicit answer for every candidate and can consolidate several
+// candidates on the same tracked theme. Legacy runs retain their original one-to-one behavior.
+function validateThemeMatches(output, { themes = [], existing = [], requireComplete = false } = {}) {
   object(output, 'matching'); if (!Array.isArray(output.matches)) fail('matches', 'matches must be a list.');
   const themeMap = new Map(themes.map((t) => [t.id, t])); const existingMap = new Map(existing.map((t) => [t.id, t]));
   const matches = new Map(); const claimed = new Set(); const dropped = []; const notes = [];
-  const returned = output.matches.slice(0, 12);
+  const returned = requireComplete ? output.matches : output.matches.slice(0, 12);
   // The new theme's ID decides which theme an entry is about: an entry for an unknown theme (or a repeat) is dropped, and
   // its theme is treated as new below. A match to a tracked theme that doesn't exist is treated as no match. Names and
   // reasons are enrichment, and the NAME QUALITY OVERRIDE is enforced deterministically either way.
@@ -588,8 +588,13 @@ function validateThemeMatches(output, { themes = [], existing = [] } = {}) {
       if (!themeMap.has(themeId)) fail(`${at}.themeId`, `${at}.themeId "${themeId.slice(0, 60)}" is not one of the supplied new theme IDs.`);
       if (matches.has(themeId)) { notes.push(`${at} repeated theme ${themeId}; the first answer was kept.`); return; }
       let matchedId = typeof entry.matchedExistingId === 'string' ? text(entry.matchedExistingId) : '';
-      if (matchedId && !existingMap.has(matchedId)) { notes.push(`${at}.matchedExistingId "${matchedId.slice(0, 60)}" is not a tracked theme; treated as new.`); matchedId = ''; }
-      const usable = matchedId && !claimed.has(matchedId) ? matchedId : null; if (usable) claimed.add(usable);
+      if (matchedId && !existingMap.has(matchedId)) {
+        if (requireComplete) fail(`${at}.matchedExistingId`, 'Select a supplied tracked theme ID or return null.');
+        notes.push(`${at}.matchedExistingId "${matchedId.slice(0, 60)}" is not a tracked theme; treated as new.`);
+        matchedId = '';
+      }
+      const usable = matchedId && (requireComplete || !claimed.has(matchedId)) ? matchedId : null;
+      if (usable) claimed.add(usable);
       const theme = themeMap.get(themeId); const previous = usable ? existingMap.get(usable) : null;
       const nameSource = oneOf(entry.nameSource, ['new', 'existing', 'rewritten'], 'new');
       const proposed = lenientText(entry.finalName, 160).replace(/[.!?;:,]+$/, '') || theme.name;
@@ -603,6 +608,10 @@ function validateThemeMatches(output, { themes = [], existing = [] } = {}) {
     } catch (error) { if (error.field === undefined) throw error; dropped.push({ field: error.field, message: error.message }); }
   });
   if (returned.length && themes.length && !matches.size) noneUsable('matches', dropped, 'Return each new theme ID exactly as supplied.');
+  if (requireComplete) {
+    const missing = themes.filter(theme => !matches.has(theme.id));
+    if (missing.length) fail('matches', `Return an explicit match decision for every supplied theme. Missing: ${missing.map(theme => theme.id).join(', ')}.${dropped.length ? ' ' + dropped[0].message : ''}`);
+  }
   for (const theme of themes) if (!matches.has(theme.id)) matches.set(theme.id, { themeId: theme.id, matchedExistingId: null, existingName: '', finalName: theme.name, nameSource: 'new', reason: 'Not returned by the matching step; treated as a new topic.' });
   return { matches: [...matches.values()], receipt: { themeCount: themes.length, existingCount: existing.length, matchedCount: [...matches.values()].filter((m) => m.matchedExistingId).length, ...(dropped.length || notes.length ? { notes: [...dropped.map((d) => d.message), ...notes].slice(0, 10) } : {}) } };
 }

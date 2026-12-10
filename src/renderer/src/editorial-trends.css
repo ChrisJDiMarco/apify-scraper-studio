@@ -39,3 +39,28 @@
   .editorial-search-tools { width: 100%; }
   .editorial-search { flex: 1; width: auto; }
 }
+.recommended-trends { display: grid; gap: 14px; }
+.recommended-heading, .recommended-meta, .recommended-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; }
+.recommended-heading { justify-content: space-between; }
+.recommended-heading h2, .recommended-item h3 { margin: 0; color: var(--s-ink); letter-spacing: -.018em; }
+.recommended-heading h2 { font-size: 20px; }
+.recommended-heading p, .recommended-status p { margin: 3px 0 0; color: var(--s-muted); font-size: 13px; }
+.recommended-list { display: grid; gap: 10px; list-style: none; padding: 0; margin: 0; }
+.recommended-item, .recommended-status { border: 1px solid var(--s-line); border-radius: 12px; background: var(--s-card); padding: 16px 18px; min-width: 0; overflow-wrap: anywhere; }
+.recommended-item[data-urgent] { border-inline-start: 3px solid var(--s-warn-ink); }
+.recommended-meta { color: var(--s-muted); font-size: 12px; }
+.recommended-meta strong { color: var(--s-soft-ink); font-size: 11px; background: var(--s-soft); border-radius: 6px; padding: 2px 7px; }
+.recommended-item[data-urgent] .recommended-meta strong { background: var(--s-warn); color: var(--s-warn-ink); }
+.recommended-item h3 { margin-block: 5px 3px; font-size: 17px; }
+.recommended-item h3 .simple-trend-open { font-size: inherit; }
+.recommended-item > p { margin: 0; color: var(--s-ink); font-size: 14px; }
+.recommended-item > .recommended-reason { margin-top: 4px; color: var(--s-muted); font-size: 13px; }
+.recommended-actions { margin-top: 9px; }
+.recommended-actions .simple-quiet { min-height: 36px; }
+.recommended-status { display: flex; align-items: flex-start; gap: 9px; color: var(--s-ink); }
+.recommended-warning { background: var(--s-warn); color: var(--s-warn-ink); }
+.recommended-warning svg { flex: none; }
+@media (max-width: 680px) {
+  .recommended-item, .recommended-status { padding: 13px; }
+  .recommended-actions .simple-quiet, .studio-frame .recommended-actions .market-text-button { min-height: 44px; }
+}

@@ -1,15 +1,80 @@
-import React, { useState } from 'react';
-import { ArrowRight, Bell, Search } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { ArrowRight, ArrowUpRight, Bell, Search, TriangleAlert } from 'lucide-react';
 import { MomentumBadge, MOMENTUM_COPY, Sparkline } from './trend-pulse.jsx';
 import { stageOf } from './trend-stage.js';
 import { can, writeProps } from './viewer.js';
 import { number } from './ui.jsx';
 import { ShowMore } from './trend-kanban.jsx';
 import { PAGE } from './trend-filters.js';
-import { TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
+import { ConversationSourceLink, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
+import { FollowTrendButton } from './trend-page.jsx';
 import './editorial-trends.css';
 
 const FILTERS = ['new', 'rising', 'steady', 'fading'];
+
+const RECOMMENDATION_LABELS = {
+  official: 'Confirmed by Google', breaking: 'Breaking news', development: 'New development',
+  resurfacing: 'Renewed discussion', new: 'New trend',
+};
+const SCAN_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll, onReview, reviewCount = 0, api }) {
+  const titleId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const data = briefing?.data;
+  const inProgram = row => !programId || row.programId === programId;
+  const visible = (data?.recommendations || []).filter(row => inProgram(row) && canOpen(row.target));
+  const rows = expanded ? visible : visible.slice(0, PAGE);
+  const scans = (data?.editorialScans || []).filter(inProgram);
+  const incomplete = scans.filter(scan => scan.incomplete);
+  const watched = scans.reduce((count, scan) => count + scan.watched, 0);
+  const postByTrend = new Map();
+  for (const post of data?.conversations || []) {
+    const key = JSON.stringify([post.programId, post.target.id]);
+    if (inProgram(post) && Date.parse(post.expiresAt) > briefing.now && (!data.sample || post.publicExample) && !postByTrend.has(key)) postByTrend.set(key, post);
+  }
+  return <section className="recommended-trends" aria-labelledby={titleId}>
+    <header className="recommended-heading">
+      <div><h2 id={titleId}>Recommended trends</h2>
+        {scans.length > 0 && <p>{scans.length === 1 ? 'Latest research scan' : `Latest scans across ${number(scans.length)} programs`} · <time dateTime={scans[0].at}>{SCAN_DATE.format(Date.parse(scans[0].at))}</time>{data.sample && ' · Sample data'}</p>}
+      </div>
+      {onReview && reviewCount > 0 && <button className="market-text-button" type="button" onClick={onReview}>Needs editor review <span className="simple-pill">{number(reviewCount)}</span><ArrowRight size={14} aria-hidden="true" /></button>}
+    </header>
+    {incomplete.length > 0 && <div className="recommended-status recommended-warning" role="status">
+      <TriangleAlert size={17} aria-hidden="true" /><div><strong>Coverage incomplete</strong>
+        <p>{incomplete.map(scan => scan.program).join(', ')} · Some sources were unavailable for this scan.</p></div>
+    </div>}
+    {rows.length > 0 ? <ul className="recommended-list">
+      {rows.map(row => {
+        const post = postByTrend.get(JSON.stringify([row.programId, row.target.id]));
+        const urgent = row.kind === 'official' || row.kind === 'breaking';
+        return <li key={`${row.programId}:${row.target.id}`} className="recommended-item" data-urgent={urgent || undefined}>
+          <div className="recommended-meta"><strong>{RECOMMENDATION_LABELS[row.kind]}</strong>{!programId && <span>{row.program}</span>}</div>
+          <h3><button type="button" className="simple-trend-open" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
+          {row.change && <p>{row.change}</p>}
+          {row.reason && row.reason.trim().replace(/[.!?]+$/, '') !== row.change?.trim().replace(/[.!?]+$/, '') && <p className="recommended-reason"><strong>Why it matters</strong> {row.reason}</p>}
+          <div className="recommended-actions">
+            {post && <ConversationSourceLink post={post} sample={data.sample} primary join />}
+            {row.evidence && row.evidence.url !== post?.url && <a className="market-text-button" href={row.evidence.url} target="_blank" rel="noopener noreferrer">
+              {row.kind === 'official' ? 'Read announcement' : 'Read evidence'} <ArrowUpRight size={14} aria-hidden="true" />
+            </a>}
+            {!post && !row.evidence && <button type="button" className="market-text-button" onClick={() => onOpen(row.target)}>View trend <ArrowRight size={14} aria-hidden="true" /></button>}
+            <FollowTrendButton api={api} themeId={row.target.id} />
+          </div>
+        </li>;
+      })}
+    </ul> : <div className="recommended-status" role="status"><div>
+      <strong>{briefing?.error ? 'Recommendations are temporarily unavailable' : briefing && !data ? 'Checking the latest scan…'
+        : incomplete.length ? 'No recommendations from the available sources' : scans.length ? 'No meaningful changes' : 'Waiting for a research scan'}</strong>
+      {scans.length > 0 && !incomplete.length && <p>{watched > 0 ? `New discussion was saved to ${number(watched)} tracked ${watched === 1 ? 'trend' : 'trends'}.` : 'Supported stories and material updates will appear here.'}</p>}
+      {onAll && <button type="button" className="market-text-button" onClick={onAll}>Browse all trends <ArrowRight size={14} aria-hidden="true" /></button>}
+    </div></div>}
+    {visible.length > PAGE && <button type="button" className="market-text-button market-show-all" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      {expanded ? 'Show fewer' : `Show ${number(visible.length - PAGE)} more recommendations`} <ArrowRight size={14} aria-hidden="true" />
+    </button>}
+  </section>;
+}
+
 
 // The caller provides the editorial feed order from the trend board, newest first.
 export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, onWrite, onReview, viewer, busy, marketBriefing, onOpenResults }) {

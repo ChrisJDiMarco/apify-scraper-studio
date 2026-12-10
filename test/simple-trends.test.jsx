@@ -20,9 +20,9 @@ function api(extra = {}) {
   return { decideResearchTheme: vi.fn(async () => ({})), retryStudioRun: vi.fn(async () => ({ id: 'broken' })), readTrendHistory: vi.fn(async () => null), ...extra };
 }
 const admin = { id: 'member-alex', name: 'Alex', role: 'admin', base: 'admin', allowed: null, prefs: {} };
-function trends({ runs, services = api(), viewer = admin, capabilities } = {}) {
+function trends({ runs, services = api(), viewer = admin, capabilities, marketBriefing } = {}) {
   const action = vi.fn(async (work) => work());
-  const view = render(<ViewerContext.Provider value={viewer}><SimpleMode api={services} state={{ keys: { APIFY_API_TOKEN: true }, contentStudio: { ...studio(runs), capabilities } }} action={action} tab="trends" onTab={vi.fn()} tabs={['home', 'trends', 'reports', 'assets']} /></ViewerContext.Provider>);
+  const view = render(<ViewerContext.Provider value={viewer}><SimpleMode api={services} state={{ keys: { APIFY_API_TOKEN: true }, contentStudio: { ...studio(runs), capabilities } }} action={action} tab="trends" marketBriefing={marketBriefing} onTab={vi.fn()} tabs={['home', 'trends', 'reports', 'assets']} /></ViewerContext.Provider>);
   return { services, view };
 }
 
@@ -43,6 +43,7 @@ describe('Simple Trends', () => {
       { ...programRun, id: 'google', createdAt: '2026-12-09T14:00:00Z', discoveredThemes: [google], decisions: { official: 'approved' } },
       { ...programRun, id: 'social', createdAt: '2026-12-08T14:00:00Z', discoveredThemes: [weaker, stronger, pending], decisions: { weaker: 'approved', stronger: 'approved' } },
     ] });
+    fireEvent.click(screen.getByRole('tab', { name: 'All trends' }));
     const list = screen.getByRole('table');
     expect(within(list).getAllByRole('rowheader').filter(cell => cell.scope === 'row')[0]).toHaveTextContent(google.name);
     expect(within(list).getByRole('row', { name: /Google announces a rollout/ })).toHaveTextContent('Available to the team');
@@ -54,6 +55,34 @@ describe('Simple Trends', () => {
     fireEvent.click(within(ranked).getByText('Needs more evidence (1)'));
     expect(within(ranked).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([stronger.name, weaker.name, google.name]);
     expect(within(ranked).getByRole('link', { name: 'Review LinkedIn post to comment' })).toHaveAttribute('href', 'https://www.linkedin.com/posts/example');
+  });
+
+  it('opens Recommended first with fresh actions and keeps the full trend history available', () => {
+    const at = '2026-12-10T18:00:00Z';
+    const current = theme('current', 'API gets new reporting fields');
+    const historical = theme('older', 'Last week’s trend');
+    const target = { id: current.id, runId: 'latest' };
+    const readable = 'https://developers.google.com/search/blog/example';
+    const url = 'https://x.com/search/status/3';
+    const run = { workspaceId: 'ws', programId: 'p', status: 'awaiting-review', editorialFlow: true };
+    trends({ capabilities: { editorialTrends: true }, runs: [
+      { ...run, id: 'latest', createdAt: at, discoveredThemes: [current], decisions: { current: 'approved' } },
+      { ...run, id: 'old', createdAt: '2026-12-01T18:00:00Z', discoveredThemes: [historical], decisions: { older: 'approved' } },
+    ], marketBriefing: { now: Date.parse(at), data: {
+      news: [], recommendations: [{ target, title: current.name, programId: 'p', kind: 'official', reason: 'Teams can update their dashboards.', evidence: { url: readable } }],
+      editorialScans: [{ programId: 'p', program: 'AI search pulse', at, incomplete: true, watched: 0 }],
+      conversations: [{ key: 'old', target, programId: 'p', platform: 'x', url: 'https://x.com/search/status/1', expiresAt: at },
+        { key: 'fresh', target, programId: 'p', platform: 'x', url, expiresAt: '2026-12-11T18:00:00Z' }],
+    } } });
+    expect(screen.getByRole('tab', { name: 'Recommended' })).toHaveAttribute('aria-selected', 'true');
+    const recommended = screen.getByRole('region', { name: 'Recommended trends' });
+    expect(within(recommended).getByText('Coverage incomplete')).toBeVisible();
+    expect(within(recommended).getByText('Teams can update their dashboards.')).toBeVisible();
+    expect(within(recommended).getByRole('link', { name: 'Read announcement' })).toHaveAttribute('href', readable);
+    expect(within(recommended).getByRole('link', { name: 'Join on X' })).toHaveAttribute('href', url);
+    expect(screen.queryByText(historical.name)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'All trends' }));
+    expect(within(screen.getByRole('table')).getByText(historical.name)).toBeVisible();
   });
 
   it('says a research run stopped, with Try again, instead of “all caught up”', async () => {

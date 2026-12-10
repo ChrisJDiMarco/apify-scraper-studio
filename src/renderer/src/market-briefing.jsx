@@ -94,10 +94,10 @@ export function trendMarketSignals(briefing) {
   return signals;
 }
 
-function ConversationSourceLink({ post, sample, primary = false }) {
+export function ConversationSourceLink({ post, sample, primary = false, join = false }) {
   if (sample && !post.publicExample) return <span className="market-sample-link">Sample post</span>;
   return <a className={primary ? 'market-source-button' : 'market-text-button'} href={post.url} target="_blank" rel="noopener noreferrer">
-    {NETWORKS[post.platform]?.action || 'Open original post'} <ArrowUpRight size={15} aria-hidden="true" />
+    {join && NETWORKS[post.platform] ? `Join on ${NETWORKS[post.platform].name}` : NETWORKS[post.platform]?.action || 'Open original post'} <ArrowUpRight size={15} aria-hidden="true" />
   </a>;
 }
 

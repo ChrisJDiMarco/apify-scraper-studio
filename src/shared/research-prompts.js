@@ -52,7 +52,8 @@ function synthesisPrompt({ candidates, totalPosts, sources = {}, maxThemes = 6, 
     JSON.stringify(editorialWindow),
     'Distinguish a concrete change, substantial renewed discussion, and a routine mention. In a longer scan, consolidate each story’s milestones. On a quiet run return no new stories; return a recurring topic only when its fresh evidence is worth tracking.',
     'Include editorialJudgement for every returned theme. Set disposition to surface for a materially useful, supported story; review for ambiguity, possible duplicates, an unconfirmed claim, or sensitive allegations; watch for a known topic with routine new evidence; discard for irrelevant material.',
-    'Use risk none, unconfirmed, sensitive, or duplicate. Explain why the story matters in reason, and state the evidence-supported delta in change. Different posts repeating the same original claim count as one line of evidence. Engagement is a signal for attention, not proof of a claim.',
+    'Use risk none, unconfirmed, sensitive, or duplicate. In reason, give a channel owner a specific consequence for the program’s audience, workflow, or decisions. In change, give one factual sentence explaining what is new. Different posts repeating the same original claim count as one line of evidence. Engagement is a signal for attention, not proof of a claim.',
+    'Put related observations about the same announcement or change in one story. Surface distinct stories with a meaningful practical consequence. Refer uncertain candidates for review only when resolving the uncertainty could change a coverage decision.',
     'Avoid sensationalizing names. Prefer the actual event or specific problem. Keep the brief factual and qualify claims the evidence cannot establish.',
   ].join('\n') : '';
   return `SYSTEM INSTRUCTIONS\n${system}\n\nTASK\n${user}${news ? `\n\n${news}` : ''}${editorial ? `\n\n${editorial}` : ''}`;

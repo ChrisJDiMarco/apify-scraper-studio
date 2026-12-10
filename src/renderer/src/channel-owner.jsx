@@ -13,6 +13,7 @@ import { LINK_COPIED, linkFor } from './deep-links.js';
 import { FollowTrendButton } from './trend-page.jsx';
 import { decidedLine } from './trend-pulse.jsx';
 import { ConversationOpportunities, MarketAttention, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
+import { RecommendedTrends } from './editorial-trends.jsx';
 import './channel-owner.css';
 
 // The channel owner's whole studio: Trends (read the brief, Generate for my channel, say whether it was used) and
@@ -466,7 +467,8 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const notify = (text) => (onToast ? onToast(text) : showToast(text));
   const answers = useAnswers({ api, viewer, trends, onError: (text) => showToast(text, { tone: 'error' }) });
   const [filter, setFilter] = useState(null);
-  const [layout, setLayout] = useState(viewer.prefs?.channelTrendView === 'list' ? 'list' : 'board');
+  const [layoutChoice, setLayout] = useState('');
+  const layout = layoutChoice || (marketBriefing ? 'recommended' : viewer.prefs?.channelTrendView === 'list' ? 'list' : 'board');
   const [earlierOpen, setEarlierOpen] = useState(false);
   const [welcomed, setWelcomed] = useState(false);
   const [reading, setReading] = useState(null);
@@ -590,11 +592,13 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
     <div className="studio-page-head"><div>
       <h1 ref={titleRef} tabIndex={-1}>Trends for {channel.name || 'your channel'}</h1>
       <p>{marketBriefing ? 'See what’s changing and find conversations to join for your channel.' : mayMake ? `New trends the team approved, each with a brief. Generate drafts for your channel${mayAnswer ? ', then tell us if you used it' : ''}.` : `New trends the team approved, each with a brief. ${mayAnswer ? 'Read it, then tell us if you used it.' : 'Read it to see what fits your channel.'}`}</p>
-    </div><div className="studio-filters channel-view-toggle" role="group" aria-label="Trends view">{[['board', 'Board', SquareKanban], ['list', 'List', LayoutList], ...(marketBriefing ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div></div>
+    </div><div className="studio-filters channel-view-toggle" role="group" aria-label="Trends view">{[...(marketBriefing ? [['recommended', 'Recommended', TrendingUp]] : []), ['board', 'Board', SquareKanban], ['list', marketBriefing ? 'All trends' : 'List', LayoutList], ...(marketBriefing ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div></div>
 
-    <MarketAttention briefing={marketBriefing} onOpen={openMarketTrend} />
+    {layout !== 'recommended' && <MarketAttention briefing={marketBriefing} onOpen={openMarketTrend} />}
+    {layout === 'recommended' && <RecommendedTrends briefing={marketBriefing} api={api} canOpen={({ id }) => trends.some(row => row.themeId === id)}
+      onOpen={openMarketTrend} onAll={() => { setFilter('all'); setLayout('list'); }} />}
     {layout === 'opportunities' && <ConversationOpportunities briefing={marketBriefing} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} onOpenResults={onOpenResults} showRanks />}
-    {showWelcome && layout !== 'opportunities' && <section className="channel-welcome" aria-labelledby="channel-welcome-title">
+    {showWelcome && ['board', 'list'].includes(layout) && <section className="channel-welcome" aria-labelledby="channel-welcome-title">
       <div className="channel-welcome-copy">
         <h2 id="channel-welcome-title">Welcome{firstName(viewer.name) ? `, ${firstName(viewer.name)}` : ''}. This is where trends for {channel.name || 'your channel'} land.</h2>
         <ol className="channel-steps">{[['Read the brief.', true], ['Generate drafts for your channel if it fits.', mayMake], ['Tell us if you used it, and add the link when it’s live.', mayAnswer]].filter(([, shown]) => shown).map(([step], index) => <li key={step}><span>{index + 1}</span>{step}</li>)}</ol>

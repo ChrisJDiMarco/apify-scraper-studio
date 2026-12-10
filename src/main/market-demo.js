@@ -3,7 +3,7 @@
 const WORKSPACE = 'market-briefing-demo';
 const PROGRAM = 'program-market-briefing-demo';
 const RUN = 'research-market-briefing-demo';
-const VERSION = 3;
+const VERSION = 4;
 const HOUR = 3600000;
 const PLATFORMS = ['linkedin', 'x', 'reddit'];
 const BRANDS = ['Example Search', 'Query Harbor', 'Field Metrics'];
@@ -41,6 +41,14 @@ const TOPICS = [
   ['AI search performance', 'Search teams are comparing AI impressions and clicks by page type.', 'Measurement', []],
   ['AI visibility measurement', 'Practitioners are separating branded prompts from visibility benchmarks.', 'AI visibility', []],
 ];
+const LATEST_REASONS = {
+  0: 'Teams can use the comparison to check which visits are currently being reported as direct.',
+  2: 'Teams that rely on local search reports can check whether the new fields change their client dashboards.',
+  3: 'Reporting teams can decide which API fields they need before changing their scheduled exports.',
+  5: 'Retail teams testing shopping assistants can validate inventory and product IDs before rewriting copy.',
+  10: 'Search teams can compare reporting by page type and choose where to investigate low click-through.',
+  11: 'Benchmark owners can check whether their prompt set is overstating brand visibility.',
+};
 const PUBLIC_POSTS = [
   {
     topic: 10, platform: 'reddit', author: 'u/filipelinsduartee', channel: 'r/AIVisibilityMarketing', at: '2026-12-10',
@@ -93,9 +101,11 @@ const link = (platform, number) => ({
 })[platform];
 
 function demoAssets(at, research, channels) {
-  const [latest, , , previous] = research;
-  const make = ({ key, index, title, deliverableId, channel, age, published, parent = latest }) => {
-    const theme = parent.run.themes.find(row => row.id === `theme-market-demo-${index}`);
+  const [latest, prior, , previous] = research;
+  const themeOf = (entry, index) => entry.run.themes.find(row => row.id === `theme-market-demo-${index}`);
+  const currentOf = index => themeOf(latest, index) ? latest : prior;
+  const make = ({ key, index, title, deliverableId, channel, age, published, parent = currentOf(index) }) => {
+    const theme = themeOf(parent, index);
     const runId = `content-demo-${key}`;
     const evidence = parent.items.filter(post => theme.evidenceIds.includes(post.id)).slice(0, 3);
     const source = { kind: 'report', id: runId, title: theme.name, text: theme.description, evidence };
@@ -119,7 +129,7 @@ function demoAssets(at, research, channels) {
   const reports = [0, 2, 3, 4, 6].map(index => {
     const value = make({ key: `brief-${index}`, index, title: `Sample report · ${TOPICS[index][0]}`,
       deliverableId: 'evidence-report', channel: 'Research', age: 0.25 });
-    latest.run.reportRunIds.push({ themeId: value.run.themeId, runId: value.run.id });
+    currentOf(index).run.reportRunIds.push({ themeId: value.run.themeId, runId: value.run.id });
     return value;
   });
   const publication = (key, index, title, age, { dayOne, daySeven, platform = 'linkedin', parent = latest } = {}) => make({
@@ -184,25 +194,27 @@ function marketDemo(now, channels) {
       }
       items.push(...posts);
       const evidenceIds = posts.map(post => post.id);
-      const review = !runIndex && [7, 8].includes(index);
+      const disposition = runIndex ? 'surface' : [7, 8].includes(index) ? 'review' : [1, 4, 6].includes(index) ? 'watch' : 'surface';
       return { id: themeId(index), name, description, taxonomyCategory, evidenceIds, evidenceCount: evidenceIds.length,
-        matchingKeywords: [name], platforms: PLATFORMS, disposition: review ? 'review' : 'surface',
-        editorialJudgement: { change: description }, ...(index === 0 && !runIndex ? {
+        matchingKeywords: [name], platforms: PLATFORMS, disposition,
+        editorialJudgement: { change: description, ...(!runIndex && LATEST_REASONS[index] ? { reason: LATEST_REASONS[index] } : {}) }, ...(index === 0 && !runIndex ? {
           editorial: { kind: 'development', newInformation: 'Two teams shared reproducible ways to validate assistant referral traffic.' },
         } : {}), ...(index === 2 && !runIndex ? { breakingNews: { key: 'market-demo-headline',
           headline: 'Local search reporting changes reach pilot accounts', development: description, eventAt: at(5),
           detectedAt: at(age), evidenceIds: evidenceIds.slice(0, 3) } } : {}) };
     });
     const approved = themes.filter(theme => theme.disposition === 'surface');
+    const review = themes.filter(theme => theme.disposition === 'review');
+    const watched = themes.length - approved.length - review.length;
     const platformCounts = Object.fromEntries(PLATFORMS.map(platform => [platform, items.filter(row => row.platform === platform).length]));
     const window = { startDate: at(age + 24).slice(0, 10), endDate: at(age).slice(0, 10), startAt: at(age + 24), endAt: at(age) };
     return { items, run: { id: runId, workspaceId: WORKSPACE, programId: PROGRAM, type: 'research', title,
       status: runIndex ? 'succeeded' : 'awaiting-review', stage: runIndex ? 'complete' : 'theme-review',
       createdAt: at(age), updatedAt: at(age), createdBy: ACTOR, editorialFlow: true, window, analysisWindow: window,
       costUsd: 0, reservedUsd: 0, receipts: [], counts: { retained: items.length }, coverage: { platformCounts },
-      themes, discoveredThemes: themes, reportRunIds: [], decisions: Object.fromEntries(approved.map(theme => [theme.id, 'approved'])),
+      themes: [...approved, ...review], discoveredThemes: themes, reportRunIds: [], decisions: Object.fromEntries(approved.map(theme => [theme.id, 'approved'])),
       decisionsBy: Object.fromEntries(approved.map(theme => [theme.id, { ...ACTOR, automatic: true, at: at(age) }])),
-      editorialOutcome: { surfaced: approved.length, review: themes.length - approved.length, watched: 0, incomplete: false },
+      editorialOutcome: { surfaced: approved.length, review: review.length, watched, incomplete: false },
       message: `${items.length} sample posts and replies · ${approved.length} trends surfaced` } };
   });
   const workspace = { id: WORKSPACE, name: 'Market Briefing Demo · Sample data', editionId: 'semrush', knowledge: { name: BRANDS[0] },

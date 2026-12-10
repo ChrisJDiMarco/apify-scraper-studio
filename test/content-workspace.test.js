@@ -47,6 +47,10 @@ describe('persistent content workspace orchestration', () => {
       const briefing = await h.api.readMarketBriefing();
       expect(briefing.sample).toBe(true);
       expect(briefing.news).toHaveLength(1);
+      expect(briefing.editorialScans).toMatchObject([{ incomplete: false, watched: 3 }]);
+      expect(briefing.recommendations.map(row => row.kind)).toEqual(['breaking', 'development', 'new', 'new', 'new', 'new']);
+      expect(briefing.recommendations.find(row => row.title === 'Search Console API reporting')).toMatchObject({ evidence: { platform: 'linkedin' }, reason: expect.any(String) });
+      expect(briefing.recommendations.every(row => row.target.runId === 'research-market-briefing-demo')).toBe(true);
       expect(briefing.conversations.length).toBeGreaterThan(12);
       expect(briefing.conversations.slice(0, 3).map(({ platform, publicExample }) => [platform, publicExample?.order]))
         .toEqual([['reddit', 0], ['linkedin', 1], ['x', 2]]);
@@ -110,6 +114,9 @@ describe('persistent content workspace orchestration', () => {
     expect(visible.trends.every(trend => !trend.primaryReportId)).toBe(true);
     expect(() => h.api.continueResearchRun({ runId: run.id, themeId: board.columns.potential[0].themeId })).toThrow('editor review');
     expect(h.calls.filter(c => stageOf(c) === 'trend-report')).toHaveLength(0);
+    const initialBriefing = await h.api.readMarketBriefing({ programId: run.programId });
+    expect(initialBriefing.recommendations).toHaveLength(7);
+    expect(initialBriefing.editorialScans).toMatchObject([{ programId: run.programId, incomplete: false }]);
     const { themeId } = board.columns.approved[0];
     const first = h.api.continueResearchRun({ runId: run.id, themeId });
     expect(h.api.continueResearchRun({ runId: run.id, themeId }).id).toBe(first.id);
@@ -122,6 +129,46 @@ describe('persistent content workspace orchestration', () => {
     expect(() => h.api.checkResearchIdle({ programId: run.programId })).not.toThrow();
   });
 
+  it('requires a match decision for every candidate on a busy follow-up and repairs omitted candidates', async () => {
+    let day = 21;
+    let matchCalls = 0;
+    const h = harness({ count: 16, editorialTrends: true, clock: () => new Date(`2026-09-${day}T18:00:00Z`),
+      runAI: (request, _calls, original) => {
+        const output = original(request);
+        if (stageOf(request) === 'discovery') {
+          const posts = fixture.discoveryPosts(request);
+          output.candidates = Array.from({ length: 8 }, (_, index) => ({
+            ...output.candidates[0], name: `Distinct search workflow ${index + 1}`, evidenceIds: posts.slice(index * 2, index * 2 + 2).map(post => post.id),
+          }));
+        }
+        if (stageOf(request) === 'synthesis') {
+          output.themes = fixture.synthesisCandidates(request).map((candidate, index) => ({
+            ...output.themes[0], name: `Search Workflow Change ${index + 1}`, candidateIds: [candidate.id], breakingNews: null,
+            editorialJudgement: { disposition: 'surface', reason: 'Two examples show a workflow change.', change: 'Reporting workflows changed.', risk: 'none' },
+          }));
+        }
+        if (stageOf(request) === 'matching') {
+          expect(request.schema.properties.matches.maxItems).toBe(8);
+          expect(output.matches).toHaveLength(8);
+          for (const item of output.matches) item.editorial = { kind: 'watch', relatedThemeIds: [], evidenceIds: [], reason: 'Same issue.', newInformation: '' };
+          if (++matchCalls === 1) output.matches = output.matches.slice(0, 6);
+        }
+        return output;
+      },
+    });
+    const first = await discover(h);
+    expect(first.themes).toHaveLength(8);
+    day += 1;
+    const next = h.api.startResearchRun({ programId: first.programId, datasetIds: ['dataset-a'] });
+    await h.api.waitForIdle();
+    const finished = h.api.readStudioRun({ runId: next.id });
+    expect(finished.status, finished.message).toBe('succeeded');
+    expect(finished.editorialOutcome).toMatchObject({ surfaced: 0, review: 0, watched: 8 });
+    expect(finished.discoveredThemes.map(row => row.id).sort()).toEqual(first.themes.map(row => row.id).sort());
+    expect(matchCalls).toBe(2);
+    expect(await h.api.readMarketBriefing()).toMatchObject({ recommendations: [], editorialScans: [{ watched: 8 }] });
+  });
+
   it('can finish an editorial run with no meaningful changes and no report calls', async () => {
     const h = harness({ editorialTrends: true, runAI: (request, _calls, original) =>
       stageOf(request) === 'synthesis' ? { themes: [] } : original(request),
@@ -129,6 +176,7 @@ describe('persistent content workspace orchestration', () => {
     const run = await discover(h);
     expect(run).toMatchObject({ status: 'succeeded', message: 'No meaningful changes.', editorialOutcome: { surfaced: 0, review: 0, watched: 0, incomplete: false } });
     expect(h.calls.some(c => stageOf(c) === 'trend-report')).toBe(false);
+    expect(await h.api.readMarketBriefing()).toMatchObject({ recommendations: [], editorialScans: [{ incomplete: false, watched: 0 }] });
   });
 
   it('serves collected program evidence only in its workspace and program scope', async () => {

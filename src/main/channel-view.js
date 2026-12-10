@@ -89,7 +89,7 @@ function publicKitRun(run, channelId, editionId = 'general') {
 // cancelled before any report, shows nothing ready; an approved theme is ready when the report run its research run lists
 // first for it succeeded. Across runs a theme is ready if any of those succeeded, and the newest one supplies readyAt
 // (its newest report file) and the report assets.
-function readyTrends(contentStudio = {}, { includeSurfaced = false } = {}) {
+function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram = false } = {}) {
   const contentRuns = new Map(list(contentStudio.contentRuns).map((run) => [run.id, run]));
   // Report files grouped by run once, so finding a theme's brief is a lookup, not a scan of every asset.
   const reportFiles = new Map();
@@ -114,7 +114,8 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false } = {}) {
       const newestFile = [...files].sort(newestFirst('createdAt'))[0];
       const trendAt = original.breakingNews?.updatedAt || run.createdAt || '';
       const readyAt = includeSurfaced && run.editorialFlow ? trendAt : newestFile?.createdAt || report?.updatedAt || report?.createdAt || trendAt;
-      const previous = ready.get(theme.id);
+      const key = perProgram ? JSON.stringify([run.programId, theme.id]) : theme.id;
+      const previous = ready.get(key);
       if (previous && !(time(readyAt) > time(previous.readyAt))) continue;
       const primary = files.find((asset) => asset.deliverableId === 'editorial-toolkit') || files.find((asset) => asset.deliverableId === 'evidence-report') || null;
       const tracked = repository.get(theme.id) || {};
@@ -123,7 +124,7 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false } = {}) {
       // (autoApproveThemes) is said as such, not as a person.
       const by = run.decisionsBy?.[theme.id];
       const decidedBy = by ? { name: String(by.name || ''), at: by.at || null, auto: by.id === 'system', note: typeof by.note === 'string' ? by.note : '', channels: list(by.channels).filter((id) => typeof id === 'string') } : null;
-      ready.set(theme.id, {
+      ready.set(key, {
         themeId: theme.id, name: theme.name || tracked.name || 'Untitled trend', description: theme.description || tracked.description || '',
         category: theme.scoring?.taxonomy?.category && theme.scoring.taxonomy.category !== 'UNMAPPED' ? theme.scoring.taxonomy.category : theme.taxonomyCategory || '',
         priorityTier: tier, priority: PRIORITY[tier] || null, evidenceCount: Number(theme.evidenceCount ?? list(theme.evidenceIds).length) || 0,

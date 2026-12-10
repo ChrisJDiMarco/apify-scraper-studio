@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { OpportunityScore, TrendOpportunities, useTrendOpportunities } from './trend-opportunities.jsx';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, ArrowRight, Check, CircleCheck, LayoutList, LoaderCircle, Radar, RotateCcw, SquareKanban, TrendingUp, TriangleAlert, Undo2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowRight, Check, CircleCheck, LayoutList, LoaderCircle, Radar, RotateCcw, Sparkles, SquareKanban, TrendingUp, TriangleAlert, Undo2, X } from 'lucide-react';
 import { HelpAssistant } from './help-assistant.jsx';
 import { SimpleAssets } from './simple-assets.jsx';
 import { kitSourcesFrom } from './kit-creator.jsx';
@@ -22,7 +22,7 @@ import { copyText, useToast } from './role-screens.jsx';
 import { useAnnouncingApi } from './help-images.js';
 import { defaultProgram, lastProgramId, readChoice, readJsonChoice, rememberProgram, saveChoice, saveJsonChoice } from './choices.js';
 import { ShowMore, TrendKanban, TrendsToolbar, useTrendMove } from './trend-kanban.jsx';
-import { EditorialTrends } from './editorial-trends.jsx';
+import { EditorialTrends, RecommendedTrends } from './editorial-trends.jsx';
 import { ConversationOpportunities, MarketAttention } from './market-briefing.jsx';
 import { PAGE, activeCount, cleanFilters, filterBoard, filterChoices } from './trend-filters.js';
 import { canWriteReports, useStudioActions } from './studio-actions.js';
@@ -472,9 +472,15 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const canWrite = canWriteReports(can);
   const canResearch = can('startResearchRun');
   const canSetUp = can('saveResearchProgram');
-  // List or Board, remembered for this person on this device (the older shared key still counts until they choose).
-  const layoutPreference = board.editorialFlow ? 'trends.ranked-layout' : 'trends.layout';
-  const [layout, setLayout] = useState(() => { const saved = readChoice(viewer, layoutPreference, ''); if (saved) return saved === 'board' ? 'board' : 'list'; if (board.editorialFlow) return 'list'; try { return localStorage.getItem('simple.trends.layout') === 'board' ? 'board' : 'list'; } catch { return 'list'; } });
+  // The editorial feed opens to Recommended the first time, then honors an explicit view choice.
+  const layoutPreference = board.editorialFlow ? 'trends.editorial-layout' : 'trends.layout';
+  const [layout, setLayout] = useState(() => {
+    const saved = readChoice(viewer, layoutPreference, '');
+    if (board.editorialFlow) return ['board', 'list'].includes(saved) ? saved : 'recommended';
+    if (saved) return saved === 'board' ? 'board' : 'list';
+    try { return localStorage.getItem('simple.trends.layout') === 'board' ? 'board' : 'list'; } catch { return 'list'; }
+  });
+  const recommended = layout === 'recommended';
   const editorialList = Boolean(board.editorialFlow && layout === 'list');
   const chooseLayout = (next) => { setLayout(next); if (next !== 'opportunities') saveChoice(viewer, layoutPreference, next); };
   const supportsOpportunities = typeof mondayApi?.readTrendOpportunities === 'function' && can('readTrendOpportunities');
@@ -510,22 +516,24 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
   const why = (card) => <WhyItMatters card={card} trend={trendOf(card)} fits={fitsOf(byOf(card))} api={postsApi} onAsk={onAsk} className="simple-why" />;
   const decided = (card) => <DecidedBy by={byOf(card)} decision={card.decision} channelName={(id) => channelLabel(channels, id)} className="simple-decided" />;
   const yes = (card, size) => card.editorialFlow ? <button type="button" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'approved')}>Surface trend</button> : <TrendYesButton card={card} channels={channels} className="simple-yes" size={size} spot="trends.yes" disabled={busy} onDecide={onDecide} onDecideWithNote={onDecideWithNote} />;
-  const openMarketTrend = ({ id, runId }) => { const card = board.cards.find(row => row.themeId === id && row.runId === runId); if (card) onOpenTrend(card); };
+  const marketCard = ({ id, runId }) => (board.historyCards || board.cards).find(row => row.themeId === id && row.runId === runId);
+  const openMarketTrend = (target) => { const card = marketCard(target); if (card) onOpenTrend(card); };
   const editorialDescription = {
+    recommended: 'The stories most worth your attention from the latest research.',
     list: 'See the latest stories and meaningful updates found by research.',
     board: 'Track trends from editorial review through reports and assets.',
     opportunities: 'See where your brand has room to grow its Share of Voice.',
   };
-  return <div className={`simple-page${layout === 'board' ? ' simple-page-wide' : ''}${editorialList ? ' editorial-page' : ''}`}>
+  return <div className={`simple-page${layout === 'board' ? ' simple-page-wide' : ''}${editorialList || recommended ? ' editorial-page' : ''}`}>
     <div className="simple-page-head"><div><h1>Trends</h1><p>{board.editorialFlow ? editorialDescription[layout] : canDecide ? 'Research finds them. You decide which ones become reports.' : 'Research finds them. Editors decide which ones become reports.'}</p></div>
-      <div className="simple-head-actions"><div className="simple-segment simple-layout-switch" role="tablist" aria-label="Show trends as">{[['list', 'List', LayoutList], ['board', 'Board', SquareKanban], ...(supportsOpportunities ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button type="button" role="tab" key={id} data-spot={`trends.layout-${id}`} aria-selected={layout === id} onClick={() => chooseLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div>
+      <div className="simple-head-actions"><div className="simple-segment simple-layout-switch" role="tablist" aria-label="Show trends as">{[...(board.editorialFlow ? [['recommended', 'Recommended', Sparkles]] : []), ['list', board.editorialFlow ? 'All trends' : 'List', LayoutList], ['board', 'Board', SquareKanban], ...(supportsOpportunities ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button type="button" role="tab" key={id} data-spot={`trends.layout-${id}`} aria-selected={layout === id} onClick={() => chooseLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div>
         {programs.length > 1 && <select className="simple-program-pick" data-spot="trends.program" aria-label="Research program" title={canResearch && !programFilter && program ? `Find new trends runs “${program.name}”` : undefined} value={programFilter} onChange={(event) => onProgramFilter(event.target.value)}><option value="">All programs</option>{programs.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select>}
         {onOpenTracker && <button type="button" className="simple-quiet" onClick={onOpenTracker}><TrendingUp size={15} aria-hidden="true" />Trend tracker</button>}
         <MondayStatusLine monday={monday} api={mondayApi} compact canSetup={Boolean(onSettings)} disabled={busy} />
         {canResearch && <button type="button" data-spot="trends.find" className="simple-primary" title={blocked ? setupHint : undefined} {...writeProps(viewer, busy || blocked)} onClick={() => onStartResearch(program)}><Radar size={15} aria-hidden="true" />Find new trends</button>}</div></div>
 
-    <MarketAttention briefing={marketBriefing} programId={programFilter} onOpen={openMarketTrend} />
-    {lastOutcome && (lastOutcome.editorialOutcome.incomplete || (!lastOutcome.editorialOutcome.surfaced && !lastOutcome.editorialOutcome.review)) && !stopped.length && <p className="simple-scouting" role="status">{lastOutcome.message}</p>}
+    {!recommended && <MarketAttention briefing={marketBriefing} programId={programFilter} onOpen={openMarketTrend} />}
+    {!recommended && lastOutcome && (lastOutcome.editorialOutcome.incomplete || (!lastOutcome.editorialOutcome.surfaced && !lastOutcome.editorialOutcome.review)) && !stopped.length && <p className="simple-scouting" role="status">{lastOutcome.message}</p>}
     {board.scouting.filter((scout) => ACTIVE.has(scout.status)).map((scout) => <div className="simple-scouting" key={scout.runId} role="status"><LoaderCircle className="spin" size={16} aria-hidden="true" /><span><strong>Looking for trends · {scout.title}</strong><small>{scout.stage === 'discovery' && scout.progress ? `Batch ${number(scout.progress.completed)} of ${number(scout.progress.total)}` : 'Collecting posts and conversations'}</small></span></div>)}
     {/* A run that stopped before finding trends says so here, in both layouts, instead of "all caught up". It stays until a
         newer run finds trends, so it's a status, not an alert read out on every visit. */}
@@ -554,15 +562,18 @@ function SimpleTrends({ onOpenTracker, board, waiting, approved, programs, progr
       </section>;
     })}
 
+    {recommended && <RecommendedTrends key={programFilter} briefing={marketBriefing} programId={programFilter} api={mondayApi}
+      canOpen={target => Boolean(marketCard(target))} onOpen={openMarketTrend} onAll={() => chooseLayout('list')}
+      onReview={canDecide ? () => chooseLayout('board') : undefined} reviewCount={allWaiting.length} />}
     {editorialList && !empty && <EditorialTrends cards={filterBoard(board, { query: filters.query }).cards} trendOf={trendOf} marketBriefing={marketBriefing} onOpenResults={onOpenResults}
       filters={filters} onFilters={setFilters} onOpen={onOpenTrend} onWrite={card => onWriteReports({ picks: [card] })}
       onReview={onOpenTrend} viewer={viewer} busy={busy} />}
-    {!editorialList && board.cards.length > 0 && <TrendsToolbar filters={filters} onChange={setFilters} choices={choices} shown={view.cards.length} total={board.cards.length} />}
-    {!editorialList && narrowed && board.cards.length > 0 && !view.cards.length && <div className="simple-empty"><p>No trends match these filters.</p><button type="button" className="simple-quiet" onClick={() => setFilters({ sort: filters.sort })}>Clear filters</button></div>}
+    {!recommended && !editorialList && board.cards.length > 0 && <TrendsToolbar filters={filters} onChange={setFilters} choices={choices} shown={view.cards.length} total={board.cards.length} />}
+    {!recommended && !editorialList && narrowed && board.cards.length > 0 && !view.cards.length && <div className="simple-empty"><p>No trends match these filters.</p><button type="button" className="simple-quiet" onClick={() => setFilters({ sort: filters.sort })}>Clear filters</button></div>}
     {layout === 'list' && moveNote && <p className="trend-move-note" role="status"><span>{moveNote}</span><button type="button" aria-label="Dismiss" onClick={() => setMoveNote('')}><X size={14} aria-hidden="true" /></button></p>}
     {layout === 'board' && !empty && <TrendKanban board={{ ...view, columns: { ...view.columns, production } }} approved={allApproved} busy={busy} canDecide={canDecide} canWrite={canWrite} viewer={viewer} can={can} meta={meta} why={why} decided={decided} yes={yes} onDecide={onDecide} onWriteReports={onWriteReports} onArchive={onArchive} onOpenReport={onOpenReport} onOpenTrend={onOpenTrend} onOpenClassic={onOpenClassic} />}
     {layout === 'list' && !empty && !narrowed && !allWaiting.length && !allApproved.length && !stopped.length && !board.editorialFlow && !stoppedReports.size && !(board.columns.production || []).length && !board.scouting.some((scout) => ACTIVE.has(scout.status)) && <div className="simple-caught-up"><CircleCheck size={20} aria-hidden="true" /><span><strong>You’re all caught up</strong><small>Every trend has been decided. Find new ones whenever you like.</small></span></div>}
-    {empty && <div className="simple-empty big"><TrendingUp size={30} aria-hidden="true" /><h2>No trends yet</h2><p>{board.editorialFlow ? 'New stories and meaningful updates appear here when research finds them.' : 'A research run reads the posts your program follows and brings every trend it finds here for a simple yes or skip. Nothing is written or spent on reports until you say yes.'}</p>{emptyAction}</div>}
+    {empty && !recommended && <div className="simple-empty big"><TrendingUp size={30} aria-hidden="true" /><h2>No trends yet</h2><p>{board.editorialFlow ? 'New stories and meaningful updates appear here when research finds them.' : 'A research run reads the posts your program follows and brings every trend it finds here for a simple yes or skip. Nothing is written or spent on reports until you say yes.'}</p>{emptyAction}</div>}
 
     {layout === 'opportunities' && <ConversationOpportunities briefing={marketBriefing} programId={programFilter} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} onOpenResults={onOpenResults} showRanks={sampleBriefing} />}
     {layout === 'opportunities' && supportsOpportunities && !sampleBriefing && <TrendOpportunities showConversations={!marketBriefing} program={opportunityProgram} {...opportunitiesRead}
