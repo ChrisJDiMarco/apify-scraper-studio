@@ -2673,36 +2673,44 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const workspaceId = 'market-briefing-demo';
     const existing = state.workspaces.find(row => row.id === workspaceId);
     const now = clock().getTime();
-    if (existing && (!existing.marketDemo || existing.archived || now - Date.parse(existing.updatedAt) < 12 * 3600000)) return;
     const demo = require('./market-demo');
-    const sample = demo.marketDemo(now);
-    const comparison = demo.demoVoiceComparison();
+    if (existing && (!existing.marketDemo || existing.archived ||
+      (existing.marketDemoVersion === demo.VERSION && now - Date.parse(existing.updatedAt) < 12 * 3600000))) return;
+    const sample = demo.marketDemo(now, kit().kitFolders('semrush'));
     const validated = research.validateResearchProgram(sample.program);
-    const program = { ...validated, ...sample.program, schedule: validated.schedule, shareOfVoice: voice.validateTracking({
-      enabled: true, terms: comparison.topics.map(row => row.term), brands: comparison.settings.brands,
-    }) };
+    const program = { ...validated, ...sample.program, schedule: validated.schedule, shareOfVoice: voice.validateTracking(sample.tracking) };
     const at = hours => new Date(now - hours * 3600000).toISOString();
-    const asset = { id: 'asset-demo-search-checklist', workspaceId, runId: 'content-demo-search',
-      title: 'Sample · AI search measurement checklist', deliverableId: 'social-post-pack', kind: 'text', createdAt: at(40),
-      reviewStatus: 'published', review: { status: 'published', link: 'https://www.linkedin.com/feed/update/urn:li:activity:9100009/',
-        publishedAt: at(28), at: at(27), by: SYSTEM } };
-    const channelId = kit().kitFolders('semrush').find(folder => folder.short === 'Social')?.id || 'social';
-    const attachment = { assetId: asset.id, title: asset.title, themeId: sample.run.themes[0].id,
-      themeTitle: sample.run.themes[0].name, programId: program.id, channelId, format: asset.deliverableId };
-    const publication = results.recordPublication([], { workspaceId, attachment, link: results.publicationLink(asset.review.link),
-      input: { publishedAt: at(28), account: 'Example Search' }, by: SYSTEM, now: at(27) });
-    const observed = results.withObservation(publication, results.observationFor({ observedAt: at(4),
-      metrics: { reactions: 48, comments: 13, impressions: 2850 }, by: SYSTEM }, at(0)));
-    const replace = (rows, value) => [value, ...rows.filter(row => row.id !== value.id)];
-    write(file(sample.run.id, 'evidence.json'), { items: sample.items });
-    write(file(sample.run.id, 'input.json'), { program, datasetIds: [] });
-    state.workspaces = replace(state.workspaces, { ...sample.workspace, createdAt: existing?.createdAt || sample.workspace.createdAt });
-    state.programs = replace(state.programs, program);
-    state.researchRuns = replace(state.researchRuns, sample.run);
-    state.contentRuns = replace(state.contentRuns, { id: asset.runId, workspaceId, type: 'content', status: 'succeeded',
-      researchRunId: sample.run.id, themeId: attachment.themeId, title: asset.title, costUsd: 0, createdAt: at(40) });
-    state.assets = replace(state.assets, asset);
-    state.publications = replace(state.publications, observed);
+    const replace = (rows, values) => {
+      const ids = new Set(values.map(row => row.id));
+      return [...values, ...rows.filter(row => !ids.has(row.id))];
+    };
+    const publications = [];
+    for (const { run, items } of sample.research) {
+      write(file(run.id, 'evidence.json'), { items });
+      write(file(run.id, 'input.json'), { program, datasetIds: [] });
+    }
+    for (const { run, asset, output, source, themeTitle, channelId, published } of sample.assets) {
+      write(file(run.id, 'input.json'), { source, editionId: 'semrush' });
+      write(file(run.id, `${asset.id}.json`), output);
+      writeBytes(file(run.id, `${asset.id}.md`), content.renderContentExport(output));
+      writeBytes(file(run.id, `${asset.id}.html`), content.renderContentExport(output, { format: 'html' }));
+      if (!published) continue;
+      const attachment = { assetId: asset.id, title: asset.title, themeId: run.themeId, themeTitle,
+        programId: program.id, channelId, format: asset.deliverableId };
+      const publication = results.recordPublication([], { workspaceId, attachment, link: results.publicationLink(published.url),
+        input: { publishedAt: asset.review.publishedAt, account: sample.workspace.knowledge.name }, by: SYSTEM, now: at(0) });
+      publications.push(published.observations.reduce((row, [afterHours, metrics]) =>
+        results.withObservation(row, results.observationFor({ observedAt: at(published.age - afterHours), metrics, by: SYSTEM }, at(0))), publication));
+    }
+    const voiceFile = voiceImportFile(program.id);
+    fs.mkdirSync(path.dirname(voiceFile), { recursive: true });
+    write(voiceFile, { posts: sample.voicePosts, importedAt: at(0) });
+    state.workspaces = replace(state.workspaces, [{ ...sample.workspace, createdAt: existing?.createdAt || sample.workspace.createdAt }]);
+    state.programs = replace(state.programs, [program]);
+    state.researchRuns = replace(state.researchRuns, sample.research.map(row => row.run));
+    state.contentRuns = replace(state.contentRuns, sample.assets.map(row => row.run));
+    state.assets = replace(state.assets, sample.assets.map(row => row.asset));
+    state.publications = replace(state.publications, publications);
     save();
   }
   // Preserve server-owned execution metadata; never trust dates or run IDs posted by the renderer
@@ -3196,9 +3204,18 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const now = clock();
       if (config.source === 'import') {
         const { posts, importedAt } = voiceImport(program.id);
-        const summary = voice.trackingSummary(config, posts, query, now, undefined, { overview, includePosts });
+        const demo = marketDemoEnabled && state.workspaces.some(row => row.id === program.workspaceId && row.marketDemo)
+          ? require('./market-demo') : null;
+        const dates = voice.postDateRange(posts);
+        const comparisonCoverage = demo && ((start, end) => {
+          const days = demo.demoCoverage(start, end, dates, query.platform);
+          return singleCompleteRoster(days) ? Object.keys(days[0].platforms) : [];
+        });
+        const summary = voice.trackingSummary(config, posts, query, now, dates, { overview, includePosts, comparisonCoverage });
         const platforms = new Set(posts.filter((post) => post.publishedAt.slice(0, 10) >= summary.start && post.publishedAt.slice(0, 10) <= summary.end).map((post) => post.platform));
-        return { settings, ...detailAccess, ...summary, publicationMarkers: publicationMarkers(summary), refreshedAt: importedAt, coverage: { platforms: [...platforms], failed: 0, partial: 0, datasets: importedAt ? 1 : 0 } };
+        const days = demo?.demoCoverage(summary.start, summary.end, dates, query.platform);
+        return { settings, ...detailAccess, ...summary, publicationMarkers: publicationMarkers(summary), refreshedAt: importedAt,
+          coverage: { platforms: [...platforms], failed: 0, partial: 0, datasets: importedAt ? 1 : 0, ...(days ? { days } : {}) } };
       }
       const runs = state.researchRuns.filter((run) => run.workspaceId === program.workspaceId && run.programId === program.id && run.origin !== 'quick-scan');
       const runById = new Map(runs.map((run) => [run.id, run]));
@@ -3655,8 +3672,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       result.conversations = [...conversations.values()].sort((a, b) => compareConversations(a, b, now));
       result.hasRecentSocialEvidence = covered || result.conversations.length > 0;
       const aggregateByProgram = new Map([...new Map(scoreInputs.map(({ program }) => [program.id, program])).values()].map(program => [
-        program.id, studio.marketDemo ? require('./market-demo').demoVoiceComparison()
-          : api.readShareOfVoice({ programId: program.id, days: 14 }, { aggregateOnly: true }).catch(() => null),
+        program.id, api.readShareOfVoice({ programId: program.id, days: 14 }, { aggregateOnly: true }).catch(() => null),
       ]));
       result.ranked = (await Promise.all(scoreInputs.map(async ({ program, theme, posts, target }) => {
         const { score, reason } = trendOpportunity({ theme, posts, program, now, report: await aggregateByProgram.get(program.id) });

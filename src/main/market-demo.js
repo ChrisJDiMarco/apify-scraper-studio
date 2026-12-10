@@ -3,69 +3,192 @@
 const WORKSPACE = 'market-briefing-demo';
 const PROGRAM = 'program-market-briefing-demo';
 const RUN = 'research-market-briefing-demo';
+const VERSION = 2;
 const HOUR = 3600000;
-const actor = { id: 'system', name: 'Sample data' };
+const PLATFORMS = ['linkedin', 'x', 'reddit'];
+const BRANDS = ['Example Search', 'Query Harbor', 'Field Metrics'];
+const ACTOR = { id: 'system', name: 'Sample data' };
 
-function marketDemo(now) {
-  const at = hours => new Date(now - hours * HOUR).toISOString();
-  const topics = [
-    { name: 'AI search referrals', summary: 'Teams are comparing ways to separate AI referral visits from direct traffic.', posts: [
-      ['linkedin', 'Maya Chen', 'We ran tagged links and server logs side by side. Referral traffic was easier to explain when we documented the sources each analytics tool classifies as direct.', 4, 18],
-      ['reddit', 'sample-analytics', 'Has anyone compared search assistant referral logs with what their dashboard shows? I would love a reproducible method.', 12, 11],
-      ['x', 'sample_search', 'A useful AI referral report starts with a plain definition of what you count. We published ours alongside the dashboard this week.', 26, 8],
-    ] },
-    { name: 'Automated content audits', summary: 'Practitioners are asking which audit warnings are worth a human review.', posts: [
-      ['x', 'sample_content', 'We cut our audit queue by asking the tool to group issues by template. Which flags still deserve a page-by-page look?', 7, 12],
-      ['linkedin', 'Sam Patel', 'The biggest time saver was showing why a page was flagged. Editors kept asking for a worked example and a way to override it.', 17, 6],
-    ] },
-    { name: 'Local search reporting changes', summary: 'A sample reporting rollout changes how businesses see listing interactions.', breaking: true, posts: [
-      ['reddit', 'sample_local', 'The new listing report rolled out to our pilot account. The interaction breakdown now matches the export, so we can show the client what changed.', 3, 13],
-      ['linkedin', 'Jules Rivera', 'The listing export changed for our group too. We are documenting what the old and new fields mean before changing client dashboards.', 1, 7],
-    ] },
-  ];
-  const urls = {
-    linkedin: i => `https://www.linkedin.com/feed/update/urn:li:activity:${9100000 + i}/`,
-    x: i => `https://x.com/sample_research/status/${9100000 + i}`,
-    reddit: i => `https://www.reddit.com/r/example/comments/marketdemo${i}/sample_discussion/`,
+const TOPICS = [
+  ['AI search referrals', 'Teams are reconciling assistant referrals with direct traffic before changing how they report leads.', 'Measurement',
+    ['We tagged links and checked server logs side by side. What would you include in a referral definition for a client dashboard?',
+      'Does anyone have a reproducible test for assistant traffic that analytics labels as direct?', 'We are keeping the referral definition in the report itself. It saved a whole round of questions.']],
+  ['Automated content audits', 'Editors want audit tools to group warnings by template and explain when a human should step in.', 'Content operations',
+    ['Grouping flags by template cut our backlog. I still want a human to review changes to high-traffic pages.',
+      'The most useful part of our audit is the worked example that explains why a page was flagged.', 'Which automated warnings still deserve a page-by-page review?']],
+  ['Local search reporting changes', 'A fictional listing-report rollout adds an interaction breakdown. Pilot users are checking the new fields against their exports.', 'Local search',
+    ['The new listing report hit our pilot account this morning. The calls and direction requests now match the export.',
+      'Our pilot got the same columns. We are saving old and new exports side by side before changing client dashboards.', 'Has anyone documented how the new interaction breakdown handles repeat calls?']],
+  ['Search Console API reporting', 'Teams are testing whether new property types and dimensions belong in existing Search Console reports.', 'Measurement',
+    ['Has anyone tested the new property types against a scheduled export? We are checking the field names before changing our pipeline.',
+      'Our Search Console schema checks caught a mismatched property. A short migration checklist would help here.', 'We are comparing row totals across the UI and API before combining datasets.']],
+  ['Citation volatility', 'Publishers are comparing repeated prompts to see which citations hold across locations and sessions.', 'AI visibility',
+    ['The pages cited in our benchmark changed overnight. Repeated prompts made the difference much clearer than a one-off screenshot.',
+      'We reran the same prompts from different locations and got different sources. What sample size are others using?', 'Stable citations are starting to look like a separate metric from citation count.']],
+  ['Shopping assistant product feeds', 'Retail teams are finding that product identity and inventory freshness matter more than rewriting descriptions.', 'Commerce',
+    ['Our pilot kept picking an out-of-stock variant. Matching variant IDs fixed it faster than changing the copy.',
+      'We started measuring minutes between an inventory update and what the assistant could see.', 'What is the simplest feed check to run before testing shopping answers?']],
+  ['Crawler access controls', 'Publishers are revisiting crawler rules as they balance citation visibility and licensing.', 'Technical SEO',
+    ['We mapped 30 days of crawler logs to our policies. It uncovered two old exceptions in the edge configuration.',
+      'Has anyone tested crawler rules against a small set of URLs before rolling them out to the whole site?', 'We split logging and access changes into separate deploys so we can see which change affected coverage.']],
+  ['Agency reporting benchmarks', 'Agency teams are comparing how they report visibility gains alongside qualified pipeline.', 'Measurement',
+    ['I want to show direction without claiming the visibility chart caused pipeline. What comparison windows are people using?',
+      'The cleanest report we built puts the publication dates next to the engagement metrics.', 'We started labeling small samples directly in the deck. Clients ask better questions about the result.']],
+  ['Programmatic page quality', 'A thin sample raises questions about scaled location pages and useful local content.', 'Content operations',
+    ['We saw one template lose traffic. I would check other sites before calling it a broader shift.', 'Our unaffected pages each had genuinely local information. I am looking for a larger comparison.', 'One chart is useful for a closer look, but I would hold the headline until there is more evidence.']],
+  ['Video results in AI search', 'A short-lived conversation about video citations has slowed following the first round of tests.', 'AI visibility',
+    ['We saw more video results on how-to queries last week. The latest rerun looks closer to the old baseline.', 'Which video formats are worth testing locally before changing the whole publishing calendar?', 'The keyword mix made a bigger difference than video length.']],
+];
+const DETAILS = [
+  'The first comparison used the same device type and location.', 'A second account reproduced the pattern after refreshing its export.',
+  'The team isolated the changed fields before updating its report.', 'The before and after exports use the same attribution window.',
+  'The editor requested two more examples to confirm the edge case.', 'The next check is to rerun the same cohort on a different weekday.',
+];
+const AUTHORS = ['Maya Chen', 'Jules Rivera', 'Sam Patel', 'Rowan Blake', 'Avery Moore', 'Nico Ellis', 'Taylor Quinn', 'Jamie Han'];
+const link = (platform, number) => ({
+  linkedin: `https://www.linkedin.com/feed/update/urn:li:activity:${9100000 + number}/`,
+  x: `https://x.com/sample_research/status/${9100000 + number}`,
+  reddit: `https://www.reddit.com/r/example/comments/marketdemo${number}/sample_discussion/`,
+})[platform];
+
+function demoAssets(at, research, channels) {
+  const [latest, , , previous] = research;
+  const make = ({ key, index, title, deliverableId, channel, age, published, parent = latest }) => {
+    const theme = parent.run.themes.find(row => row.id === `theme-market-demo-${index}`);
+    const runId = `content-demo-${key}`;
+    const evidence = parent.items.filter(post => theme.evidenceIds.includes(post.id)).slice(0, 3);
+    const source = { kind: 'report', id: runId, title: theme.name, text: theme.description, evidence };
+    const output = { title, editionId: 'semrush', summary: theme.description,
+      sections: [
+        { id: 'findings', heading: 'What the discussion shows', body: theme.description, evidenceIds: evidence.map(post => post.id) },
+        { id: 'action', heading: 'What to do next', body: `Start with a small comparison for ${theme.name.toLowerCase()}. Save the source and measurement window alongside the result.`,
+          items: [{ label: 'Example from the sample', text: evidence[0].text, evidenceIds: [evidence[0].id] }] },
+      ], caveats: ['Fictional staging data. Post addresses are placeholders.'], evidenceRegister: evidence };
+    const createdAt = at(age);
+    const reviewStatus = published ? 'published' : 'draft';
+    const asset = { id: `asset-demo-${key}`, workspaceId: WORKSPACE, runId, title, createdAt, kind: 'text',
+      deliverableId, channel, format: 'markdown', reviewStatus, ...(published ? { review: {
+        status: reviewStatus, link: published.url, publishedAt: at(published.age), at: at(published.age), by: ACTOR,
+      } } : {}) };
+    const run = { id: runId, workspaceId: WORKSPACE, type: 'content', status: 'succeeded', title, createdAt, updatedAt: createdAt,
+      costUsd: 0, researchRunId: parent.run.id, themeId: theme.id, jobs: [{ status: 'succeeded', assetIds: [asset.id], deliverableId }] };
+    const channelId = channels.find(folder => folder.deliverableIds?.includes(deliverableId))?.id || '';
+    return { asset, run, source, output, channelId, themeTitle: theme.name, published };
   };
-  const items = [];
-  const themes = topics.map((topic, index) => {
-    const id = `theme-market-demo-${index}`;
-    const posts = topic.posts.map(([platform, author, text, hours, comments], i) => {
-      const order = index * 10 + i;
-      return { id: `market-demo-post-${order}`, runId: RUN, platform, type: 'post', author, text,
-        url: urls[platform](order), publishedAt: at(hours), metrics: { comments } };
-    });
-    items.push(...posts);
-    const evidenceIds = posts.map(post => post.id);
-    return { id, name: topic.name, description: topic.summary, evidenceIds, evidenceCount: evidenceIds.length,
-      matchingKeywords: [topic.name], platforms: [...new Set(posts.map(post => post.platform))], disposition: 'surface',
-      editorialJudgement: { change: topic.summary }, ...(topic.breaking ? { breakingNews: { key: 'market-demo-headline',
-        headline: 'Local search reporting changes reach pilot accounts', development: topic.summary, eventAt: at(5), detectedAt: at(0.5), evidenceIds } } : {}) };
+  const reports = [0, 2, 3, 4, 6].map(index => {
+    const value = make({ key: `brief-${index}`, index, title: `Sample report · ${TOPICS[index][0]}`,
+      deliverableId: 'evidence-report', channel: 'Research', age: 0.25 });
+    latest.run.reportRunIds.push({ themeId: value.run.themeId, runId: value.run.id });
+    return value;
   });
-  const workspace = { id: WORKSPACE, name: 'Market Briefing Demo · Sample data', editionId: 'semrush', knowledge: { name: 'Example Search' },
-    products: [], createdAt: at(0), updatedAt: at(0), marketDemo: true };
-  const program = { id: PROGRAM, workspaceId: WORKSPACE, name: 'Sample · Search marketing', goal: 'Search marketing conversations',
+  const publication = (key, index, title, age, { dayOne, daySeven, platform = 'linkedin', parent = latest } = {}) => make({
+    key, index, title, age: age + 5, deliverableId: 'social', channel: 'Social', parent,
+    published: { age, url: link(platform, key === 'search-checklist' ? 9 : 29000 + age), observations: [[24, dayOne], [168, daySeven]].filter(([, metrics]) => metrics) },
+  });
+  const published = [
+    publication('search-checklist', 0, 'Sample · AI search referral checklist', 204, { dayOne: { reactions: 48, comments: 13, impressions: 2850 },
+      daySeven: { reactions: 164, comments: 38, impressions: 14250 }, parent: previous }),
+    publication('api-discussion', 3, 'Sample · Search Console API migration discussion', 53),
+    publication('shopping-reply', 5, 'Sample · Product feed troubleshooting thread', 32, {
+      platform: 'x', dayOne: { reactions: 31, comments: 7, impressions: 2280 },
+    }),
+    ...Array.from({ length: 10 }, (_, i) => publication(`social-history-${i}`, [0, 4, 6, 9][i % 4],
+      `Sample · ${TOPICS[[0, 4, 6, 9][i % 4]][0]} ${['field notes', 'team checklist', 'worked example'][i % 3]}`,
+      230 + 29 * i, { parent: previous,
+        dayOne: { reactions: 20 + i * 3, comments: 4 + i % 6, impressions: 1200 + i * 120 },
+        daySeven: { reactions: 38 + i * 4, comments: 9 + i % 7, impressions: 4100 + i * 400 },
+      })),
+  ];
+  const drafts = [
+    make({ key: 'audit-newsletter', index: 1, title: 'Sample · Which audit flags deserve a human review?', deliverableId: 'newsletter', channel: 'Email', age: 2 }),
+    make({ key: 'local-search-blog', index: 2, title: 'Sample · Read the new listing interaction export', deliverableId: 'blogshort', channel: 'Blog', age: 1 }),
+    make({ key: 'citation-social', index: 4, title: 'Sample · Test whether your AI citations hold up', deliverableId: 'social', channel: 'Social', age: 3 }),
+  ];
+  return [...reports, ...drafts, ...published];
+}
+
+function marketDemo(now, channels) {
+  const at = hours => new Date(now - hours * HOUR).toISOString();
+  const themeId = index => `theme-market-demo-${index}`;
+  const history = [
+    { age: 0.5, ids: [0, 1, 2, 3, 4, 5, 6, 7, 8], title: 'Sample · Daily market scan' },
+    { age: 26, ids: [0, 1, 4, 6, 9], title: 'Sample · Previous daily scan' },
+    { age: 75, ids: [0, 4, 6, 9], title: 'Sample · Weekend scan' },
+    { age: 520, ids: [0, 4, 6, 9], title: 'Sample · Earlier market baseline' },
+  ];
+  const research = history.map(({ age, ids, title }, runIndex) => {
+    const runId = runIndex ? `${RUN}-${runIndex}` : RUN;
+    const items = [];
+    const themes = ids.map(index => {
+      const [name, description, taxonomyCategory, excerpts] = TOPICS[index];
+      // The bulk of an active discussion is replies. Only the parent posts qualify as places to join.
+      const postCount = index === 8 ? 7 : (runIndex ? 18 : 33) + (index * 7) % 19;
+      const posts = Array.from({ length: postCount }, (_, i) => {
+        const platform = PLATFORMS[(index + i) % PLATFORMS.length];
+        const number = 10000 + runIndex * 1000 + index * 70 + i;
+        const parent = i < excerpts.length;
+        const author = AUTHORS[(index + i * 3) % AUTHORS.length];
+        const hours = age + 0.8 + (i % excerpts.length) * 2 + (parent ? index * 1.6 : (i % 17));
+        return { id: `market-demo-post-${number}`, externalId: String(number), runId, platform, type: parent ? 'post' : 'comment',
+          author, authorName: author, text: parent ? excerpts[i] : `${excerpts[i % excerpts.length]} ${DETAILS[i % DETAILS.length]}`,
+          url: link(platform, parent ? number : number - i + (i % excerpts.length)), ...(parent ? {} : { urlBasis: 'parent-post' }),
+          publishedAt: at(hours), metrics: { comments: parent ? 5 + (index * 11 + i * 7) % 33 : 0, likes: (index * 17 + i * 3) % 120 } };
+      });
+      items.push(...posts);
+      const evidenceIds = posts.map(post => post.id);
+      const review = !runIndex && [7, 8].includes(index);
+      return { id: themeId(index), name, description, taxonomyCategory, evidenceIds, evidenceCount: evidenceIds.length,
+        matchingKeywords: [name], platforms: PLATFORMS, disposition: review ? 'review' : 'surface',
+        editorialJudgement: { change: description }, ...(index === 0 && !runIndex ? {
+          editorial: { kind: 'development', newInformation: 'Two teams shared reproducible ways to validate assistant referral traffic.' },
+        } : {}), ...(index === 2 && !runIndex ? { breakingNews: { key: 'market-demo-headline',
+          headline: 'Local search reporting changes reach pilot accounts', development: description, eventAt: at(5),
+          detectedAt: at(age), evidenceIds: evidenceIds.slice(0, 3) } } : {}) };
+    });
+    const approved = themes.filter(theme => theme.disposition === 'surface');
+    const platformCounts = Object.fromEntries(PLATFORMS.map(platform => [platform, items.filter(row => row.platform === platform).length]));
+    const window = { startDate: at(age + 24).slice(0, 10), endDate: at(age).slice(0, 10), startAt: at(age + 24), endAt: at(age) };
+    return { items, run: { id: runId, workspaceId: WORKSPACE, programId: PROGRAM, type: 'research', title,
+      status: runIndex ? 'succeeded' : 'awaiting-review', stage: runIndex ? 'complete' : 'theme-review',
+      createdAt: at(age), updatedAt: at(age), createdBy: ACTOR, editorialFlow: true, window, analysisWindow: window,
+      costUsd: 0, reservedUsd: 0, receipts: [], counts: { retained: items.length }, coverage: { platformCounts },
+      themes, discoveredThemes: themes, reportRunIds: [], decisions: Object.fromEntries(approved.map(theme => [theme.id, 'approved'])),
+      decisionsBy: Object.fromEntries(approved.map(theme => [theme.id, { ...ACTOR, automatic: true, at: at(age) }])),
+      editorialOutcome: { surfaced: approved.length, review: themes.length - approved.length, watched: 0, incomplete: false },
+      message: `${items.length} sample posts and replies · ${approved.length} trends surfaced` } };
+  });
+  const workspace = { id: WORKSPACE, name: 'Market Briefing Demo · Sample data', editionId: 'semrush', knowledge: { name: BRANDS[0] },
+    products: [], createdAt: at(0), updatedAt: at(0), marketDemo: true, marketDemoVersion: VERSION };
+  const program = { id: PROGRAM, workspaceId: WORKSPACE, name: 'Sample · Search marketing', goal: 'Track search visibility, AI search referrals and reporting changes.',
     schedule: { enabled: false, frequency: 'manual' }, budgets: { collectionUsd: 25, aiUsd: 25 },
-    sourceGroups: [], shareOfVoice: { enabled: true, brands: [{ name: 'Example Search', aliases: ['example-search'] }] }, officialSearchUpdates: false,
-    createdAt: at(0), updatedAt: at(0) };
-  const run = { id: RUN, workspaceId: WORKSPACE, programId: PROGRAM, type: 'research', title: 'Sample discovery run', status: 'awaiting-review',
-    stage: 'theme-review', createdAt: at(0.5), updatedAt: at(0), createdBy: actor, editorialFlow: true,
-    costUsd: 0, reservedUsd: 0, receipts: [], counts: { retained: items.length }, coverage: { platformCounts: { linkedin: 3, reddit: 2, x: 2 } },
-    themes, discoveredThemes: themes, decisions: Object.fromEntries(themes.map(theme => [theme.id, 'approved'])) };
-  return { workspace, program, run, items };
+    sourceGroups: [], officialSearchUpdates: false, createdAt: at(0), updatedAt: at(0) };
+  const tracking = { enabled: true, source: 'import', terms: TOPICS.map(([name]) => name), brands: BRANDS.map(name => ({ name })) };
+  // Continuous historical observations give the dashboard an actual comparison period. Fresh opportunities still
+  // come only from saved evidence in the research runs above.
+  const today = Date.parse(at(0).slice(0, 10));
+  const voicePosts = Array.from({ length: 60 }, (_, day) => PLATFORMS.flatMap((platform, network) => TOPICS.flatMap(([topic, description], index) => {
+    const repetitions = 1 + (day < 12 ? (index + day + network) % 3 : (index + network) % 2);
+    return Array.from({ length: repetitions }, (_, indexInTopic) => {
+      const number = 30000 + day * 100 + index * 9 + network * 3 + indexInTopic;
+      const choice = (day * 11 + index * 3 + network * 2 + indexInTopic) % 19;
+      const brand = choice < 3 + index % 4 ? BRANDS[0] : choice < 11 ? BRANDS[1] : choice < 15 ? BRANDS[2] : '';
+      const publishedAt = new Date(today - day * 24 * HOUR + (day ? (network + 1) * HOUR : 0)).toISOString();
+      return { id: `${platform}:market-demo-${number}`, platform, publishedAt, author: AUTHORS[number % AUTHORS.length],
+        text: `Sample discussion about ${topic}. ${description}${brand ? ` The team compared its findings with ${brand}.` : ''}`, url: link(platform, number) };
+    });
+  }))).flat();
+  return { workspace, program, tracking, research, voicePosts, assets: demoAssets(at, research, channels) };
 }
 
-function demoVoiceComparison() {
-  return {
-    topics: [
-      { term: 'AI search referrals', posts: 94 }, { term: 'Automated content audits', posts: 57 },
-      { term: 'Local search reporting changes', posts: 70 },
-    ],
-    topicBrandCounts: [[3, 29, 19], [7, 28, 16], [17, 30, 15]],
-    settings: { brands: [{ name: 'Example Search' }, { name: 'Demo Rival A' }, { name: 'Demo Rival B' }] },
-    comparison: { topicCounts: [48, 49, 29], coverage: 'verified' },
-  };
+function demoCoverage(start, end, dates, platform) {
+  const networks = PLATFORMS.includes(platform) ? [platform] : PLATFORMS;
+  const first = Date.parse(start);
+  const length = (Date.parse(end) - first) / (24 * HOUR) + 1;
+  return Array.from({ length }, (_, index) => {
+    const day = new Date(first + index * 24 * HOUR).toISOString().slice(0, 10);
+    const observed = day >= dates.firstDate && day <= dates.lastDate;
+    return { day, roster: observed ? 1 : null, platforms: Object.fromEntries(networks.map(network => [network, observed ? 'collected' : 'unknown'])) };
+  });
 }
 
-module.exports = { marketDemo, demoVoiceComparison };
+module.exports = { VERSION, marketDemo, demoCoverage };
