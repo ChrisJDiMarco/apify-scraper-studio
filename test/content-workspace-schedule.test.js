@@ -153,12 +153,42 @@ describe('durable research scheduling', () => {
     expect(h.api.publicState()).toMatchObject({ activeWorkspaceId: 'general', researchRuns: [] });
     h.api.selectContentWorkspace('semrush'); expect(h.api.publicState().researchRuns).toHaveLength(1);
   });
-  it('pauses on provider failure and does not retry paid requests on later ticks', async () => {
-    const h = harness({ collect: async () => { throw new Error('Provider unavailable'); } });
-    h.api.saveResearchProgram(program()); h.setTime('2026-09-27T14:00:00Z'); h.api.checkDueResearchSchedules(); await h.api.waitForIdle();
-    expect(h.api.publicState().programs[0].schedule).toMatchObject({ enabled: false, nextRunAt: '', lastStatus: 'failed', lastError: 'Provider unavailable' });
-    h.setTime('2026-10-27T14:00:00Z'); expect(h.api.checkDueResearchSchedules()).toEqual([]);
-    expect(h.collect).toHaveBeenCalledOnce(); expect(h.runAI).not.toHaveBeenCalled();
+  it.each([false, true])('keeps the next occurrence after a collection failure (unknown Actor start: %s)', async (uncertainStart) => {
+    const source = { key: 'example-source', gapSince: '2026-09-26T13:00:00.000Z', coveredThrough: '', uncertainStart };
+    const h = harness({ collect: async ({ program, coverage }) => {
+      if (!coverage?.sources[source.key]) throw Object.assign(new Error('Provider unavailable'), {
+        collectionReceipt: { sourceCoverage: [source], coverageComplete: false },
+      });
+      return { items: [], receipt: { sourceCoverage: [{ ...source, uncertainStart: false, status: 'complete', window: program.window }], coverageComplete: true } };
+    } });
+    h.api.saveResearchProgram(program({ schedule: { ...program().schedule, windowMode: 'rolling' } })); h.setTime('2026-09-27T14:00:00Z'); h.api.checkDueResearchSchedules(); await h.api.waitForIdle();
+    expect(h.api.publicState().programs[0].schedule).toMatchObject({ enabled: true, nextRunAt: '2026-09-28T13:00:00.000Z', lastStatus: 'failed', lastError: expect.stringContaining('Provider unavailable') });
+    expect(h.api.checkDueResearchSchedules()).toEqual([]); expect(h.collect).toHaveBeenCalledOnce();
+    h.setTime('2026-09-28T13:01:00Z');
+    const [next] = h.api.checkDueResearchSchedules();
+    expect(next.status).toBe('started');
+    await h.api.waitForIdle();
+    const [first, second] = h.collect.mock.calls.map(([request]) => request);
+    expect(second.runId).not.toBe(first.runId);
+    expect(second.program.window.endAt > first.program.window.endAt).toBe(true);
+    expect(second.coverage.sources[source.key].gapSince).toBe(source.gapSince);
+    expect(h.api.publicState().programs[0].schedule).toMatchObject({ enabled: true, lastStatus: 'succeeded' });
+    expect(h.runAI).not.toHaveBeenCalled();
+  });
+  it('keeps the cadence after restart during Apify collection without replaying the interrupted run', async () => {
+    const h = harness(); const saved = h.api.saveResearchProgram(program({ schedule: { ...program().schedule, windowMode: 'rolling' } })); const state = h.readState();
+    state.programs[0].schedule = { ...saved.schedule, lastRunId: 'interrupted-collection', lastStatus: 'running', nextRunAt: '2026-09-28T13:00:00.000Z' };
+    state.researchRuns.push({ id: 'interrupted-collection', programId: 'program-a', workspaceId: 'general', type: 'research',
+      status: 'running', stage: 'collecting', collectionSource: 'apify', scheduledFor: saved.schedule.nextRunAt,
+      analysisWindow: { startAt: '2026-09-26T13:00:00.000Z', endAt: '2026-09-27T13:00:00.000Z' } });
+    fs.writeFileSync(path.join(h.root, 'state.json'), JSON.stringify(state));
+    h.setTime('2026-09-28T14:00:00Z'); const restart = createContentWorkspace(h.deps); restart.recoverInterrupted();
+    expect(restart.publicState().programs[0].schedule).toMatchObject({ enabled: true, lastStatus: 'failed', nextRunAt: '2026-09-29T13:00:00.000Z' });
+    expect(restart.checkDueResearchSchedules()).toEqual([]); expect(h.collect).not.toHaveBeenCalled();
+    h.setTime('2026-09-29T13:01:00Z'); const [next] = restart.checkDueResearchSchedules();
+    expect(next.status).toBe('started'); expect(next.runId).not.toBe('interrupted-collection');
+    await restart.waitForIdle();
+    expect(h.collect).toHaveBeenCalledOnce();
   });
   // A deploy or restart under a scheduled run says nothing about the program: its schedule stays on and moves to the
   // next occurrence from now, so nothing is bought the moment the server is back. A second interruption in a row pauses it.

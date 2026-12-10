@@ -449,7 +449,7 @@ Each ticked source has **Collection options**:
 - On demand: **Last few days (n8n default)** with **Search the last (days)** (default 7, up to now), or **Custom dates** with **Start date** and optional **End date** (inclusive, UTC).
 - Scheduled runs and **Run now** use the program's **Collection window**. **Complete UTC days** searches the selected number of finished days. **Rolling up to run start** searches 24 hours per selected day, with two extra hours for posts that arrive late.
 
-**Schedule** previews the next start and expected window. Rolling schedules can search up to 24 extra hours for affected sources within the collection budget. An unconfirmed provider start pauses the schedule to prevent a duplicate charge.
+**Schedule** previews the next start and expected window. Rolling schedules can search up to 24 extra hours for affected sources within the collection budget. If Apify does not confirm a job's start, **Retry** checks for the original job before starting a replacement. The next scheduled collection still runs.
 
 Open **Run history** for actual windows, retained posts and source coverage. **Check a story** searches saved results by headline or URL and shows whether a match was retained, passed discovery or supported a trend or alert. It uses no paid services.
 
@@ -532,7 +532,7 @@ The schedule box shows **Run on demand**, **Schedule is on** or **Schedule is pa
 - The app must be open and the computer awake. On the Mac, closing the window keeps the app running; quitting stops schedules. On Windows, closing the window quits the app and stops schedules, so minimize it instead.
 - After sleep, only the latest missed time runs.
 - Scheduled runs skip a time if the program is still running. Trends awaiting review can accumulate in **Needs your OK** while the schedule continues. Reports still require approval unless automatic approval is enabled.
-- A failed, partial or cancelled scheduled run pauses the schedule with "Schedule paused: <reason>". Fix it, then **Resume schedule**.
+- Apify collection errors and restarts during collection leave the next scheduled run on. The stopped run stays in **Run history** for retry. A cancellation or a failure outside collection can pause the schedule. Use **Resume schedule** after resolving the issue.
 ## How a research run works
 
 | Stage | What happens | Where results land |
@@ -973,7 +973,7 @@ Yes, once an admin connects the Sheets bridge (Settings → Google Sheets; LIVE 
 If a research run, content run, chat answer, scraper run or other AI work is running, quitting shows "Something is still running" with **Keep working** and **Quit anyway**. Quitting anyway stops the work and loses AI work in progress. Apify jobs already started finish on Apify's servers within their caps. Later, **Retry unfinished outputs** keeps every finished step. On the Mac, closing the window instead keeps the app and schedules running; on Windows, closing the window quits and asks the same question.
 
 **My scheduled run didn't happen.**
-See [Schedules](#schedules): the app must be running (on Windows, with its window open) and the computer awake, runs are skipped while the previous run is active or awaiting review, and a failed scheduled run pauses the schedule. Imported schedules arrive paused: click **Resume schedule**.
+See [Schedules](#schedules). Keep the app running (on Windows, with its window open) and the computer awake. Runs skip a scheduled time while the previous run is active. Apify collection failures leave the next scheduled run on. Imported schedules arrive paused. Click **Resume schedule** to start them.
 
 **Import setup failed.**
 "This is not a Golden Thread setup file." means the wrong file. "…from a newer Golden Thread. Update the app…" needs the newer app. "Program "…" already belongs to "…"" means that program lives in another workspace in this studio. "This preview has expired." means open the file again. Nothing is imported unless the whole file passes.

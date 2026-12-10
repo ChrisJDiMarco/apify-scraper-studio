@@ -571,18 +571,22 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const officialSearchUpdates = officialProgramIds.length && Array.isArray(state.officialSearchUpdates) ? state.officialSearchUpdates.map(row => ({ ...row, programIds: officialProgramIds })) : [];
     return { activeWorkspaceId: currentWorkspaceId(), channelAssetTypes, customChannels: customChannels.customChannels(currentWorkspaceId()).map(({ id, name, short, formats }) => ({ id, name, short, formats: [...formats] })), channelFormats: channelFormats(state.workspaces.find(w => w.id === currentWorkspaceId())?.editionId || 'general'), workspaces: copy(state.workspaces.filter(w => !w.archived).map(w => w.id === currentWorkspaceId() ? activeView(w) : { id: w.id, name: w.name, editionId: w.editionId, createdAt: w.createdAt, updatedAt: w.updatedAt })), workspacePolicy: workspacePolicyView(), programs, researchRuns: state.researchRuns.filter(run => run.workspaceId === currentWorkspaceId()).map(publicRun), contentRuns: scoped(state.contentRuns), themes: scoped(state.themes), assets: scoped(state.assets), availableDatasets: datasets, availableReports: scoped(state.assets).filter(a => ['evidence-report', 'editorial-toolkit', 'scan-report'].includes(a.deliverableId)).map(a => ({ id: a.id, assetId: a.id, title: a.title, createdAt: a.createdAt })), capabilities: { ...(editorialTrends ? { editorialTrends: true } : {}), imagesConfigured: !!generateImage, googleConfigured: false, googlePublishConfigured: !!publishCampaign, ...capabilities() }, promptChanges: recentPromptChanges(), ...(officialSearchUpdates.length ? { officialSearchUpdates } : {}) };
   }
-  // `interrupted`: the process stopped under the run (a deploy, a restart), which says nothing about the program. Its
-  // schedule stays on and moves to the next occurrence from now, so nothing is bought again the moment the server is
-  // back; the run itself shows Retry. A second interruption in a row pauses the schedule, as a failed run does: a run
-  // that takes the server down must not be started again on every restart.
+  // An interrupted run advances to the next occurrence so the server never replays it on startup.
+  // Failed Apify collections stay eligible for an explicit retry while future collections run on schedule.
   function updateScheduledRun(run, { interrupted = false } = {}) {
     if (!run.scheduledFor) return;
     const program = state.programs.find(row => row.id === run.programId && row.workspaceId === run.workspaceId);
     if (!program || program.schedule?.lastRunId !== run.id) return;
     program.schedule.lastStatus = run.status;
     if (run.status === 'succeeded') program.schedule.interruptions = 0;
+    if (program.schedule.enabled && ['succeeded', 'awaiting-review'].includes(run.status)) program.schedule.lastError = '';
+    const apifyCollection = run.collectionSource === 'apify' && run.stage === 'collecting';
+    if (program.schedule.enabled && apifyCollection && !interrupted && ['failed', 'partial'].includes(run.status)) {
+      program.schedule.lastError = run.message || 'Source collection stopped. Review the run for details.';
+      return;
+    }
     const collectionInterrupted = interrupted && run.analysisWindow && run.stage === 'collecting' && !run.collectionReceipt;
-    if (interrupted && !collectionInterrupted && !(Number(program.schedule.interruptions) >= 1)) {
+    if (interrupted && (apifyCollection || (!collectionInterrupted && !(Number(program.schedule.interruptions) >= 1)))) {
       let next = ''; try { next = nextResearchScheduleAt(research.validateResearchProgram(program).schedule, { from: stamp() }); } catch (_) { next = ''; }
       if (next) {
         Object.assign(program.schedule, { interruptions: 1, nextRunAt: next, lastError: 'The studio restarted during the last scheduled run. The schedule is still on; Retry on that run resumes it.' });
@@ -2239,12 +2243,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const previousWindow = scheduledFor && program.schedule?.windowMode === 'rolling' ? legacyCutoffWindow(previousScheduledResearch(program)) : null;
     const window = recurring ? { ...researchScheduleWindow(program.schedule, scheduledFor || startedAt, startedAt, previousWindow), resolvedFrom: 'schedule' } : research.resolveResearchWindow(research.validateResearchProgram(program), startedAt);
     const analysisWindow = scheduledFor && !datasetIds.length ? researchAnalysisWindow(program.schedule, scheduledFor) : null;
-    const previousCollection = analysisWindow && state.researchRuns.find((run) => run.id === program.schedule.lastRunId
-      && run.programId === program.id && run.workspaceId === program.workspaceId);
-    const previousSources = previousCollection?.collectionReceipt?.sourceCoverage || [];
-    if (previousSources.some((source) => source.uncertainStart) || (previousCollection?.analysisWindow && previousCollection.stopReason === 'restart' && previousCollection.stage === 'collecting' && !previousCollection.collectionReceipt)) {
-      throw new Error('An earlier collection has an unconfirmed provider outcome. Retry that saved run before scheduling another collection.');
-    }
+    // Each scheduled occurrence has a fresh window and budget. Retrying a saved run reconciles its original Actor start.
+    const previousSources = (analysisWindow && previousScheduledResearch(program)?.collectionReceipt?.sourceCoverage) || [];
     const collectionCoverage = analysisWindow ? { sources: Object.fromEntries(previousSources.map(({ key, gapSince, coveredThrough }) => [key, { gapSince, coveredThrough }])) } : null;
     const { startDate, endDate, startAt, endAt } = window;
     snapshot.window = { startDate, endDate, ...(startAt ? { startAt } : {}), ...(endAt ? { endAt } : {}) };
