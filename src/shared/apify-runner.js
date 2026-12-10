@@ -167,6 +167,56 @@ async function withRetries(task, { attempts = 3, backoffMs = 1000, isCancelled }
   throw lastError;
 }
 
+// A start whose response never arrived leaves no run ID. Look the run up instead of guessing: list the Actor's runs
+// started around the attempt and match one by its saved INPUT, which Apify stores exactly as it was posted.
+//   { outcome: 'found', run }   the start landed; resume this run
+//   { outcome: 'none' }         Apify has no such run; starting again cannot duplicate a charge
+//   { outcome: 'unknown', reason }  could not be settled; nothing may be started
+const START_SKEW_MS = 2 * 60 * 1000; const START_WINDOW_MS = 15 * 60 * 1000; const START_SETTLE_MS = 2 * 60 * 1000;
+const canonicalJson = (value) => JSON.stringify(value, (_, item) => (item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item));
+async function findStartedRun({ client, recipe: inputRecipe, attemptedAt, claimedRunIds = [], now = Date.now() }) {
+  const unknown = (reason) => ({ outcome: 'unknown', reason });
+  try {
+    const recipe = validateRecipe(inputRecipe);
+    if (recipe.taskId || !recipe.actorId) return unknown('Saved task runs cannot be matched by input.');
+    const attempted = Date.parse(attemptedAt);
+    if (!Number.isFinite(attempted)) return unknown('The time of the start attempt was not saved.');
+    const collection = client.actor(recipe.actorId).runs?.();
+    if (!collection?.list) return unknown('This Apify connection cannot list runs.');
+    const from = attempted - START_SKEW_MS; const to = attempted + START_WINDOW_MS;
+    const claimed = new Set(claimedRunIds); const candidates = []; const pageSize = 200; let covered = false;
+    for (let page = 0; page < 5 && !covered; page++) {
+      const result = await collection.list({ desc: true, limit: pageSize, offset: page * pageSize, startedAfter: new Date(from), startedBefore: new Date(to) });
+      const items = Array.isArray(result?.items) ? result.items : [];
+      for (const item of items) {
+        const startedAt = new Date(item?.startedAt).getTime();
+        if (!Number.isFinite(startedAt)) return unknown('Apify listed a run without a start time.');
+        if (startedAt < from) { covered = true; break; } // newest first: everything after this is older than the attempt
+        if (startedAt <= to && typeof item.id === 'string' && !claimed.has(item.id)) candidates.push({ ...item, startedAtMs: startedAt });
+      }
+      if (items.length < pageSize) covered = true;
+    }
+    if (!covered) return unknown('Too many Apify runs to check around the start attempt.');
+    const wanted = canonicalJson(recipe.input || {}); const matches = [];
+    for (const item of candidates) {
+      if (!item.defaultKeyValueStoreId) return unknown('Apify listed a run without its input store.');
+      const record = await client.keyValueStore(item.defaultKeyValueStoreId).getRecord('INPUT');
+      // No INPUT record: that run's storage has expired, so it could not be resumed either way.
+      if (record && canonicalJson(parseJson(record.value, record.value)) === wanted) matches.push(item);
+    }
+    if (matches.length) {
+      matches.sort((a, b) => a.startedAtMs - b.startedAtMs); const [{ startedAtMs, ...run }, ...rest] = matches;
+      return { outcome: 'found', run, otherRunIds: rest.map((item) => item.id) };
+    }
+    // A run created seconds ago may not be listed yet.
+    if (now - attempted < START_SETTLE_MS) return unknown('The start was attempted moments ago. Retry in a few minutes.');
+    return { outcome: 'none' };
+  } catch (error) {
+    return unknown(`Apify could not be checked (${String(error?.message || error).replace(/(?:Bearer\s+|apify_api_)[\w.-]+/gi, '[redacted]').slice(0, 200)}).`);
+  }
+}
+
 function createApifyRunner({ token, Client, maxRetries }) {
   if (!token) throw new Error('Missing APIFY_API_TOKEN.');
   if (!Client) throw new Error('Missing Apify client.');
@@ -189,6 +239,8 @@ function createApifyRunner({ token, Client, maxRetries }) {
           runOptions.maxTotalChargeUsd = recipe.runOptions.maxTotalChargeUsd;
           runOptions.timeout = recipe.runOptions.timeoutSecs;
         }
+        // From here the request may reach Apify: an error before this point provably started nothing.
+        await options.onBeforeStart?.();
         started = target.start
           ? await target.start(recipe.input || {}, runOptions)
           : await target.call(recipe.input || {}, runOptions);
@@ -227,6 +279,7 @@ function createApifyRunner({ token, Client, maxRetries }) {
 }
 
 module.exports = {
+  findStartedRun,
   TERMINAL_RUN_STATUSES,
   waitForStartedRun,
   createApifyRunner,
