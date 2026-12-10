@@ -16,14 +16,19 @@ const rollingProgram = (startAt, endAt) => program({
 const coverageAfter = (receipt) => ({ sources: Object.fromEntries(receipt.sourceCoverage.map((source) => [source.key, source])) });
 function harness({ configure = {}, root } = {}) {
   root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'studio-host-test-')); if (!roots.includes(root)) roots.push(root);
-  const calls = { starts: [], gets: [], datasets: [], aborts: [], constructors: [] }; const runs = new Map();
+  const calls = { starts: [], gets: [], datasets: [], aborts: [], constructors: [], lists: [] }; const runs = new Map();
   class Client {
     constructor(options) { calls.constructors.push(options); }
     actor(actorId) { return { start: async (input, options) => {
       const id = `provider-${calls.starts.length + 1}`; const record = { id, actorId, input, options }; calls.starts.push(record);
       const run = { id, status: 'SUCCEEDED', defaultDatasetId: `data-${id}`, usageTotalUsd: 0.001 }; runs.set(id, run);
       await configure.onStart?.(record, run, calls); return { ...run };
-    } }; }
+    }, ...(configure.listRuns ? { runs: () => ({ list: async (options) => {
+      calls.lists.push({ actorId, options }); await configure.onList?.(actorId, options, calls);
+      const items = calls.starts.filter((record) => record.actorId === actorId && runs.has(record.id)).map((record) => ({ ...runs.get(record.id), actId: actorId, startedAt: new Date(), defaultKeyValueStoreId: `store-${record.id}` })).reverse();
+      return { items: items.slice(options.offset, options.offset + options.limit), total: items.length };
+    } }) } : {}) }; }
+    keyValueStore(id) { return { getRecord: async (key) => { const record = calls.starts.find((start) => `store-${start.id}` === id); return record && key === 'INPUT' ? { key, value: record.input } : undefined; } }; }
     run(id) { return { get: async () => { calls.gets.push(id); await configure.onGet?.(id, runs.get(id), calls); return runs.has(id) ? { ...runs.get(id) } : null; }, abort: async () => { calls.aborts.push(id); const run = runs.get(id); if (run) run.status = 'ABORTED'; return run; } }; }
     dataset(id) { return { listItems: async options => {
       calls.datasets.push({ id, options }); await configure.onDataset?.(id, options, calls);
@@ -203,6 +208,69 @@ describe('durable paid Actor collection', () => {
     expect(result.items.map(item => item.text)).toEqual(['Original post', 'First reply', 'Second reply']);
     expect(result.items[1]).toMatchObject({ type: 'comment', parentId: 'post-a' });
     expect(result.receipt.runs[0]).toMatchObject({ providerRows: 1, itemCount: 3 });
+  });
+});
+
+describe('unconfirmed Actor starts are settled against Apify on retry', () => {
+  const lost = (extra = {}) => harness({ configure: { listRuns: true, ...extra } });
+  const backdate = (h, runId = 'research-a', minutes = 10) => {
+    const file = path.join(h.root, 'collections', `${runId}.json`); const checkpoint = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const job of checkpoint.jobs) if (job.startAttemptedAt) job.startAttemptedAt = new Date(Date.now() - minutes * 60000).toISOString();
+    fs.writeFileSync(file, JSON.stringify(checkpoint));
+  };
+  it('adopts the run when the start landed but its response was lost, without a second start', async () => {
+    let lose = true;
+    const h = lost({ onStart: () => { if (lose) { lose = false; throw new Error('socket hang up'); } } });
+    await expect(h.host.collect(h.request())).rejects.toThrow(/socket hang up/);
+    expect(h.checkpoint().jobs[0]).toMatchObject({ status: 'failed', providerRunId: null, startRejected: false });
+    const result = await createStudioHost(h.deps).collect(h.request());
+    expect(h.calls.starts).toHaveLength(1);
+    expect(h.checkpoint().jobs[0]).toMatchObject({ status: 'succeeded', providerRunId: 'provider-1', startRecovered: true });
+    expect(result.receipt.runs[0]).toMatchObject({ apifyRunId: 'provider-1' });
+  });
+  it('unblocks a rolling scheduled run the same way and completes its coverage', async () => {
+    let lose = true;
+    const h = lost({ onStart: (record) => { if (lose && record.actorId.includes('reddit')) { lose = false; throw new Error('The start response was lost'); } } });
+    const request = h.request({ runId: 'rolling-lost', program: rollingProgram('2026-12-07T12:00:00Z', '2026-12-08T14:00:00Z'), coverage: { sources: {} } });
+    await expect(h.host.collect(request)).rejects.toMatchObject({ collectionReceipt: { coverageComplete: false } });
+    const retried = await h.host.collect(request);
+    expect(h.calls.starts).toHaveLength(2);
+    expect(retried.receipt.coverageComplete).toBe(true);
+  });
+  it('starts again once Apify confirms no run exists for the attempt', async () => {
+    let lose = true;
+    const h = lost({ onStart: (record) => { if (lose) { lose = false; h.runs.delete(record.id); throw new Error('connect ETIMEDOUT'); } } });
+    await expect(h.host.collect(h.request())).rejects.toThrow(/ETIMEDOUT/);
+    await expect(h.host.collect(h.request())).rejects.toThrow(/may already be charging.*moments ago/);
+    expect(h.calls.starts).toHaveLength(1);
+    backdate(h);
+    await h.host.collect(h.request());
+    expect(h.calls.starts).toHaveLength(2);
+    expect(h.checkpoint().jobs[0]).toMatchObject({ status: 'succeeded', providerRunId: 'provider-2', startConfirmedAbsent: true });
+  });
+  it('does not adopt a run started with a different input or one another job already owns', async () => {
+    let lose = true;
+    const h = lost({ onStart: (record) => { if (lose) { lose = false; record.input = { ...record.input, someoneElse: true }; throw new Error('socket hang up'); } } });
+    await expect(h.host.collect(h.request())).rejects.toThrow(/socket hang up/);
+    backdate(h);
+    await h.host.collect(h.request());
+    expect(h.checkpoint().jobs[0]).toMatchObject({ providerRunId: 'provider-2', startConfirmedAbsent: true });
+  });
+  it('stays blocked and starts nothing when Apify cannot be checked', async () => {
+    let lose = true;
+    const h = lost({ onStart: () => { if (lose) { lose = false; throw new Error('socket hang up'); } }, onList: () => { throw new Error('Service unavailable'); } });
+    await expect(h.host.collect(h.request())).rejects.toThrow(/socket hang up/);
+    backdate(h);
+    await expect(h.host.collect(h.request())).rejects.toThrow(/may already be charging.*Apify could not be checked \(Service unavailable\)/);
+    expect(h.calls.starts).toHaveLength(1);
+  });
+  it('treats a connection that was never established as a rejected start', async () => {
+    let refuse = true;
+    const h = harness({ configure: { onStart: () => { if (refuse) { refuse = false; throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); } } } });
+    await expect(h.host.collect(h.request())).rejects.toThrow(/ECONNREFUSED/);
+    expect(h.checkpoint().jobs[0]).toMatchObject({ status: 'failed', startRejected: true });
+    await h.host.collect(h.request());
+    expect(h.calls.starts).toHaveLength(2);
   });
 });
 

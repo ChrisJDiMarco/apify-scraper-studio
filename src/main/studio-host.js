@@ -4,7 +4,7 @@ const os = require('os');
 const { spawn } = require('child_process');
 const { randomUUID, createHash } = require('crypto');
 const { ApifyClient } = require('apify-client');
-const { createApifyRunner } = require('../shared/apify-runner');
+const { createApifyRunner, findStartedRun } = require('../shared/apify-runner');
 const { buildClaudeCommand, parseClaudeResult, modelMatches, readClaudeCost, DEFAULT_CLAUDE_MODEL, CLAUDE_CLI_ENV } = require('../shared/claude-runner');
 // An app opened from Finder starts with launchd's minimal PATH, so a CLI installed through nvm, volta, asdf or a
 // custom npm prefix would look missing. The login shell's PATH, read once in the background, comes first so the
@@ -251,8 +251,30 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
       const save = () => { checkpoint.updatedAt = new Date().toISOString(); atomicJson(checkpointFile, checkpoint); };
       const trackCoverage = plan.jobs.some((job) => job.coverage);
       const savedById = new Map(checkpoint.jobs.map((job) => [job.id, job]));
-      if (trackCoverage && checkpoint.jobs.some((saved) => saved.status !== 'planned' && !saved.providerRunId && !saved.startRejected && !fs.existsSync(datasetFile(saved.datasetId)))) {
-        throw new Error('A source job has an unknown start outcome and may already be charging in Apify. Automatic retry will not launch a duplicate.');
+      const client = () => new Client({ token: getApifyToken(), maxRetries: 0 });
+      // A start with no saved run ID and no rejection is unconfirmed. Ask Apify before refusing: adopt the run when the
+      // start landed, allow a fresh start when Apify has no such run, and only stay blocked when neither can be shown.
+      const unconfirmed = () => checkpoint.jobs.filter((saved) => saved.status !== 'planned' && !saved.providerRunId && !saved.startRejected && !fs.existsSync(datasetFile(saved.datasetId)));
+      if (unconfirmed().length && !isCancelled() && !isInterrupted()) {
+        const planned = new Map(plan.jobs.map((job) => [job.id, job]));
+        const claimed = new Set(checkpoint.jobs.flatMap((saved) => [saved.providerRunId, ...(saved.previousProviderRunIds || [])]).filter(Boolean));
+        // One at a time, so two jobs with the same input can never adopt the same run.
+        for (const saved of unconfirmed()) {
+          const job = planned.get(saved.id); if (!job) continue;
+          const found = await findStartedRun({ client: client(), recipe: job.recipe, attemptedAt: saved.startAttemptedAt || checkpoint.createdAt, claimedRunIds: [...claimed] });
+          saved.startCheckedAt = new Date().toISOString(); delete saved.startCheck;
+          if (found.outcome === 'found') {
+            saved.providerRunId = found.run.id; saved.status = 'running'; saved.providerStatus = found.run.status || 'UNKNOWN'; saved.startRecovered = true; claimed.add(found.run.id);
+            if (found.otherRunIds.length) saved.duplicateProviderRunIds = found.otherRunIds;
+          } else if (found.outcome === 'none') { saved.startRejected = true; saved.startConfirmedAbsent = true; }
+          else saved.startCheck = String(found.reason || '').slice(0, 300);
+          save();
+        }
+      }
+      const stillUnconfirmed = unconfirmed()[0];
+      const unconfirmedWhy = stillUnconfirmed?.startCheck ? ` Apify was checked: ${stillUnconfirmed.startCheck}` : '';
+      if (trackCoverage && stillUnconfirmed) {
+        throw new Error(`A source job has an unknown start outcome and may already be charging in Apify. Automatic retry will not launch a duplicate.${unconfirmedWhy}`);
       }
       const results = new Map(); const failures = [];
       const lanes = [...new Set(plan.jobs.map(job => job.lane))];
@@ -260,7 +282,6 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
         const done = checkpoint.jobs.filter(job => ['succeeded', 'partial'].includes(job.status)).length;
         onProgress(`Collecting ${lanes.map(lane => `${lane === 'x' ? 'X' : lane === 'linkedin' ? 'LinkedIn' : 'Reddit'} ${checkpoint.jobs.filter(job => job.lane === lane && ['succeeded', 'partial'].includes(job.status)).length}/${checkpoint.jobs.filter(job => job.lane === lane).length}`).join(' · ')} (${done} of ${checkpoint.jobs.length} source jobs)`);
       };
-      const client = () => new Client({ token: getApifyToken(), maxRetries: 0 });
       async function runJob(job) {
         // During a restart leave provider IDs and collection results attached to this run for a manual retry.
         if (isInterrupted()) throw new Error('The studio is restarting.');
@@ -275,7 +296,7 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
           saved.status = dataset.collectionReceipt?.salvaged ? 'partial' : 'succeeded'; saved.providerRunId = dataset.apifyRunId; saved.receipt = dataset.collectionReceipt; delete saved.error; save(); rememberDataset(dataset);
           results.set(job.id, { dataset, items: stored.items, receipt: { ...saved.receipt, reused: true } }); progress(); return;
         }
-        if (saved.status !== 'planned' && !saved.providerRunId && !saved.startRejected) throw new Error('An Actor start was attempted but its run ID was not saved. It may already be charging in Apify. Check the recent Apify run and resolve this collection before starting a new research run; automatic retry will not launch a duplicate.');
+        if (saved.status !== 'planned' && !saved.providerRunId && !saved.startRejected) throw new Error('An Actor start was attempted but its run ID was not saved. It may already be charging in Apify. Check the recent Apify run and resolve this collection before starting a new research run; automatic retry will not launch a duplicate.' + unconfirmedWhy);
         if (!runner) runner = createApifyRunner({ token: getApifyToken(), Client, maxRetries: 0 });
         if (saved.providerRunId && saved.status === 'cancelled') {
           // A run the user cancelled is restarted only once Apify confirms it is terminal.
@@ -291,11 +312,13 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
           // are disabled: a lost start response is an unknown outcome, never a free retry.
           saved.status = 'starting'; saved.startRejected = false; saved.reservedBudgetUsd = job.budgetUsd; saved.startAttemptedAt = new Date().toISOString(); save();
         }
+        let startSent = false;
         const attachAbort = providerRunId => runAborts.set(job.id, () => client().run(providerRunId).abort({ gracefully: true }));
         if (saved.providerRunId) attachAbort(saved.providerRunId);
         try {
           const result = await runner.runRecipe(job.recipe, {
             ...runnerOptions, maxItems: job.maxItems, isCancelled, salvage: true, abortAfterMs: job.abortAfterSecs * 1000, ...(saved.providerRunId ? { resumeRunId: saved.providerRunId } : {}), expandComments: job.sourceId === 'linkedin-search',
+            onBeforeStart: () => { startSent = true; },
             onRunStarted: run => {
               if (!run?.id || typeof run.id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(run.id)) throw new Error('Apify did not provide a valid run ID; the start outcome requires manual review.');
               saved.providerRunId = run.id; saved.status = 'running'; saved.providerStatus = run.status || 'UNKNOWN'; save(); attachAbort(run.id);
@@ -313,7 +336,9 @@ function createStudioHost({ root, legacyRoot = '', workspaceId: owningWorkspaceI
         } catch (error) {
           const cancelled = isCancelled() || /cancelled/i.test(String(error?.message));
           // Apify answered the start with a client error: no run exists, so a retry may start again.
-          const rejected = !saved.providerRunId && Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500;
+          // So may one after an error raised before the request was made, or a connection that was never established.
+          const neverSent = !startSent || ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.code || error?.cause?.code);
+          const rejected = !saved.providerRunId && (neverSent || (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500));
           saved.status = cancelled ? 'cancelled' : 'failed'; saved.startRejected = rejected; saved.error = redactError(error); save();
           if (cancelled) throw error;
           failures.push({ jobId: job.id, lane: job.lane, sourceId: job.sourceId, targets: job.targets.slice(0, 5), error: saved.error });
