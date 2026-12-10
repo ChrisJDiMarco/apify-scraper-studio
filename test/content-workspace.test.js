@@ -40,7 +40,7 @@ describe('persistent content workspace orchestration', () => {
     vi.stubEnv('STUDIO_MARKET_DEMO', '1');
     let h;
     try {
-      h = harness({ editorialTrends: true, clock: () => new Date('2026-12-09T18:00:00Z') });
+      h = harness({ editorialTrends: true, clock: () => new Date('2026-12-10T18:00:00Z') });
       h.api.startResearchScheduler();
       expect((await h.api.readMarketBriefing()).conversations).toEqual([]);
       h.api.selectContentWorkspace('market-briefing-demo');
@@ -48,6 +48,9 @@ describe('persistent content workspace orchestration', () => {
       expect(briefing.sample).toBe(true);
       expect(briefing.news).toHaveLength(1);
       expect(briefing.conversations.length).toBeGreaterThan(12);
+      expect(briefing.conversations.slice(0, 3).map(({ platform, publicExample }) => [platform, publicExample?.order]))
+        .toEqual([['reddit', 0], ['linkedin', 1], ['x', 2]]);
+      expect(briefing.conversations.find(row => row.url.includes('marketdemo')).publicExample).toBeUndefined();
       expect(new Set(briefing.conversations.map(row => row.platform))).toEqual(new Set(['x', 'linkedin', 'reddit']));
       expect(briefing.ranked.length).toBeGreaterThan(5);
       const view = h.api.publicState();

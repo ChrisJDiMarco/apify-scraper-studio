@@ -3,7 +3,7 @@
 const WORKSPACE = 'market-briefing-demo';
 const PROGRAM = 'program-market-briefing-demo';
 const RUN = 'research-market-briefing-demo';
-const VERSION = 2;
+const VERSION = 3;
 const HOUR = 3600000;
 const PLATFORMS = ['linkedin', 'x', 'reddit'];
 const BRANDS = ['Example Search', 'Query Harbor', 'Field Metrics'];
@@ -38,7 +38,48 @@ const TOPICS = [
     ['We saw one template lose traffic. I would check other sites before calling it a broader shift.', 'Our unaffected pages each had genuinely local information. I am looking for a larger comparison.', 'One chart is useful for a closer look, but I would hold the headline until there is more evidence.']],
   ['Video results in AI search', 'A short-lived conversation about video citations has slowed following the first round of tests.', 'AI visibility',
     ['We saw more video results on how-to queries last week. The latest rerun looks closer to the old baseline.', 'Which video formats are worth testing locally before changing the whole publishing calendar?', 'The keyword mix made a bigger difference than video length.']],
+  ['AI search performance', 'Search teams are comparing AI impressions and clicks by page type.', 'Measurement', []],
+  ['AI visibility measurement', 'Practitioners are separating branded prompts from visibility benchmarks.', 'AI visibility', []],
 ];
+const PUBLIC_POSTS = [
+  {
+    topic: 10, platform: 'reddit', author: 'u/filipelinsduartee', channel: 'r/AIVisibilityMarketing', at: '2026-12-10',
+    url: 'https://www.reddit.com/r/AIVisibilityMarketing/comments/1ygxbcg/pulled_the_new_gsc_generative_ai_data_via_the_api/',
+    text: 'the 4 pages with the most AI impressions were all "best tools" style blog posts: 8,919 AI impressions, 0 clicks',
+    title: 'Compare AI impressions and clicks by page',
+    reason: 'A one-site example invites a second benchmark. Share what you see across comparable page types.',
+  },
+  {
+    topic: 3, platform: 'linkedin', author: 'Google Search Central', at: '2026-12-09T13:48:10.948Z',
+    url: 'https://www.linkedin.com/posts/today-were-bringing-generative-ai-performance-share-7536426471960236032-C9dW',
+    text: "Today, we're bringing generative AI performance data and platform properties to the Search Console API",
+    title: 'Share an API migration checklist',
+    reason: 'Teams are discussing how to use the new data and which reporting gaps remain.',
+  },
+  {
+    topic: 11, platform: 'x', author: 'Tim Soulo', channel: '@timsoulo', at: '2026-12-08T19:45:01.518Z',
+    url: 'https://x.com/timsoulo/status/2130388196991095153',
+    text: 'Keep branded prompts out of your AI visibility score. If your brand is in the prompt, it will also be in the answer.',
+    title: 'Show how you separate branded prompts',
+    reason: 'Add an example of how branded prompts change the results of a visibility benchmark.',
+  },
+  {
+    topic: 3, platform: 'reddit', author: 'u/WebLinkr', channel: 'r/SEO', at: '2026-12-09',
+    url: 'https://www.reddit.com/r/SEO/comments/1ygr8qr/generative_ai_performance_data_and_platform/',
+    text: "As in Search Console, average position and query-level breakdowns aren't included",
+    title: 'Compare the metrics available through the API',
+    reason: 'Share which metrics your team can carry over to existing reports.',
+  },
+  {
+    topic: 3, platform: 'x', author: 'Lily Ray', channel: '@lilyraynyc', at: '2026-12-09T13:58:12.426Z',
+    url: 'https://x.com/lilyraynyc/status/2130663305198862683',
+    text: 'Nice! Gen AI reporting in GSC is now available via API',
+    title: 'Compare early uses of the new API data',
+    reason: 'Share one reporting question the new fields can help answer.',
+  },
+];
+const publicPostMetadata = new Map(PUBLIC_POSTS.map(({ url, title, reason, channel }, order) => [url, { title, reason, channel, order }]));
+const publicMarketPost = url => publicPostMetadata.get(url);
 const DETAILS = [
   'The first comparison used the same device type and location.', 'A second account reproduced the pattern after refreshing its export.',
   'The team isolated the changed fields before updating its report.', 'The before and after exports use the same attribution window.',
@@ -111,7 +152,7 @@ function marketDemo(now, channels) {
   const at = hours => new Date(now - hours * HOUR).toISOString();
   const themeId = index => `theme-market-demo-${index}`;
   const history = [
-    { age: 0.5, ids: [0, 1, 2, 3, 4, 5, 6, 7, 8], title: 'Sample · Daily market scan' },
+    { age: 0.5, ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11], title: 'Sample · Daily market scan' },
     { age: 26, ids: [0, 1, 4, 6, 9], title: 'Sample · Previous daily scan' },
     { age: 75, ids: [0, 4, 6, 9], title: 'Sample · Weekend scan' },
     { age: 520, ids: [0, 4, 6, 9], title: 'Sample · Earlier market baseline' },
@@ -122,7 +163,7 @@ function marketDemo(now, channels) {
     const themes = ids.map(index => {
       const [name, description, taxonomyCategory, excerpts] = TOPICS[index];
       // The bulk of an active discussion is replies. Only the parent posts qualify as places to join.
-      const postCount = index === 8 ? 7 : (runIndex ? 18 : 33) + (index * 7) % 19;
+      const postCount = !excerpts.length ? 0 : index === 8 ? 7 : (runIndex ? 18 : 33) + (index * 7) % 19;
       const posts = Array.from({ length: postCount }, (_, i) => {
         const platform = PLATFORMS[(index + i) % PLATFORMS.length];
         const number = 10000 + runIndex * 1000 + index * 70 + i;
@@ -134,6 +175,13 @@ function marketDemo(now, channels) {
           url: link(platform, parent ? number : number - i + (i % excerpts.length)), ...(parent ? {} : { urlBasis: 'parent-post' }),
           publishedAt: at(hours), metrics: { comments: parent ? 5 + (index * 11 + i * 7) % 33 : 0, likes: (index * 17 + i * 3) % 120 } };
       });
+      if (!runIndex) {
+        for (const [order, post] of PUBLIC_POSTS.entries()) {
+          if (post.topic !== index || Date.parse(post.at) > now) continue;
+          posts.push({ id: `market-demo-public-${order}`, runId, platform: post.platform, type: 'post',
+            author: post.author, text: post.text, url: post.url, publishedAt: new Date(post.at).toISOString() });
+        }
+      }
       items.push(...posts);
       const evidenceIds = posts.map(post => post.id);
       const review = !runIndex && [7, 8].includes(index);
@@ -191,4 +239,4 @@ function demoCoverage(start, end, dates, platform) {
   });
 }
 
-module.exports = { VERSION, marketDemo, demoCoverage };
+module.exports = { VERSION, marketDemo, demoCoverage, publicMarketPost };

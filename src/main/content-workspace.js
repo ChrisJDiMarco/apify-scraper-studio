@@ -3615,6 +3615,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const now = clock().getTime();
       const result = { news: [], lead: null, conversations: [], ranked: [], publications: {}, hasRecentSocialEvidence: false };
       if (!editorialTrends || !studio || (callerRole() === 'channel' && !channel)) return result;
+      const publicExampleFor = studio.marketDemo ? require('./market-demo').publicMarketPost : null;
       if (studio.marketDemo) result.sample = true;
       const selected = programId ? scopedProgram(programId).id : '';
       const programs = new Map(state.programs.filter(row => row.workspaceId === studio.id && (!scope || scope.has(row.id))
@@ -3664,12 +3665,16 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const brandName = brand?.name || program.brand?.name || studio.knowledge?.name || (studio.editionId === 'semrush' ? 'Semrush' : '');
         if (program.shareOfVoice?.enabled) scoreInputs.push({ program, theme, posts, target });
         for (const post of freshConversations(posts, now, [brandName, ...(brand?.aliases || [])])) {
-          if (!conversations.has(post.key)) conversations.set(post.key, { ...post, target, trend: trend.name,
-            context: String(trend.change || trend.description || '').slice(0, 180), brand: brandName, programId: run.programId });
+          if (conversations.has(post.key)) continue;
+          const publicExample = publicExampleFor?.(post.url);
+          conversations.set(post.key, { ...post, target, trend: trend.name,
+            context: String(trend.change || trend.description || '').slice(0, 180), brand: brandName, programId: run.programId,
+            ...(publicExample ? { publicExample } : {}) });
         }
       }
       result.news.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-      result.conversations = [...conversations.values()].sort((a, b) => compareConversations(a, b, now));
+      result.conversations = [...conversations.values()].sort((a, b) =>
+        (a.publicExample?.order ?? Number.MAX_SAFE_INTEGER) - (b.publicExample?.order ?? Number.MAX_SAFE_INTEGER) || compareConversations(a, b, now));
       result.hasRecentSocialEvidence = covered || result.conversations.length > 0;
       const aggregateByProgram = new Map([...new Map(scoreInputs.map(({ program }) => [program.id, program])).values()].map(program => [
         program.id, api.readShareOfVoice({ programId: program.id, days: 14 }, { aggregateOnly: true }).catch(() => null),

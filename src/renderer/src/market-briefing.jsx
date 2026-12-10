@@ -1,14 +1,17 @@
 import React, { useEffect, useId, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BellRing, MessagesSquare } from 'lucide-react';
 import { number } from './ui.jsx';
+import linkedinMark from './assets/market-linkedin.png';
+import redditMark from './assets/market-reddit.png';
+import xMark from './assets/market-x.png';
 import './market-briefing.css';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const NETWORKS = {
-  linkedin: { name: 'LinkedIn', action: 'Comment' },
-  x: { name: 'X', action: 'Reply' },
-  reddit: { name: 'Reddit', action: 'Join the thread' },
+  linkedin: { name: 'LinkedIn', action: 'Open post on LinkedIn', mark: linkedinMark },
+  x: { name: 'X', action: 'Open post on X', mark: xMark },
+  reddit: { name: 'Reddit', action: 'Join on Reddit', mark: redditMark },
 };
 
 // Never carry one viewer's results into the next workspace or role preview.
@@ -91,6 +94,50 @@ export function trendMarketSignals(briefing) {
   return signals;
 }
 
+function ConversationSourceLink({ post, sample, primary = false }) {
+  if (sample && !post.publicExample) return <span className="market-sample-link">Sample post</span>;
+  return <a className={primary ? 'market-source-button' : 'market-text-button'} href={post.url} target="_blank" rel="noopener noreferrer">
+    {NETWORKS[post.platform]?.action || 'Open original post'} <ArrowUpRight size={15} aria-hidden="true" />
+  </a>;
+}
+
+function ConversationCard({ post, related, now, sample, onOpen }) {
+  const network = NETWORKS[post.platform];
+  const networkName = network?.name || post.platform;
+  const example = post.publicExample;
+  return <li className="market-conversation">
+    <h3>{example?.title || post.trend}</h3>
+    {onOpen && <button type="button" className="market-post-trend market-post-topic" onClick={() => onOpen(post.target)}>
+      {example ? post.trend : 'View trend'} <ArrowRight size={13} aria-hidden="true" />
+    </button>}
+    <figure className="market-post-preview">
+      <figcaption>
+        {network?.mark && <span className="market-platform-mark" data-platform={post.platform}><img src={network.mark} width="16" height="16" alt="" /></span>}
+        <span className="market-post-identity">
+          <strong>{post.by || 'Public post'}</strong>
+          <span>{[networkName, example?.channel].filter(Boolean).join(' · ')}</span>
+        </span>
+        <time dateTime={post.at}>{example ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(post.at)) : ageText(post.at, now)}</time>
+      </figcaption>
+      <blockquote>{post.text}</blockquote>
+      {Number.isFinite(post.comments) && <p className="market-post-replies">{number(post.comments)} {post.comments === 1 ? 'reply' : 'replies'} when collected</p>}
+    </figure>
+    {(example?.reason || post.context) && <p className="market-post-context">{example?.reason || post.context}</p>}
+    {related.length > 0 && <details className="market-post-related">
+      <summary aria-label={`Show ${related.length} related conversations for ${post.trend}`}>+{related.length} related</summary>
+      <ul>{related.map(item => <li key={item.key}>
+        <strong>{item.by || 'Public post'}</strong>
+        <p>{item.text}</p>
+        <ConversationSourceLink post={item} sample={sample} />
+      </li>)}</ul>
+    </details>}
+    <div className="market-post-action">
+      <ConversationSourceLink post={post} sample={sample} primary />
+      {example && <span className="market-sample-link">Public example</span>}
+    </div>
+  </li>;
+}
+
 export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpenResults, programId, compact = false, showRanks = false }) {
   const titleId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -103,7 +150,13 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
   const selectedPlatform = platforms.includes(platform) ? platform : '';
   const matches = live.filter(post => !selectedPlatform || post.platform === selectedPlatform);
   const limit = compact ? 3 : 12;
-  const visible = expanded ? matches : matches.slice(0, limit);
+  const byTrend = new Map();
+  for (const post of matches) {
+    if (!byTrend.has(post.target.id)) byTrend.set(post.target.id, []);
+    byTrend.get(post.target.id).push(post);
+  }
+  const featured = compact ? Array.from(byTrend.values(), ([post]) => post) : matches;
+  const visible = expanded ? matches : featured.slice(0, limit);
   const ranked = (data?.ranked || []).filter(row => !programId || row.programId === programId);
   return <section className="market-opportunities" aria-labelledby={titleId}>
     <header className="market-section-head">
@@ -121,24 +174,14 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
       {[['', 'All platforms'], ...platforms.map(id => [id, NETWORKS[id]?.name || id])].map(([id, label]) => <button type="button" key={id} aria-pressed={selectedPlatform === id}
         onClick={() => { setPlatform(id); setExpanded(false); }}>{label}</button>)}
     </div>}
-    {visible.length > 0 ? <ul className="market-conversations">{visible.map(post => {
-      const network = NETWORKS[post.platform];
-      const account = post.brand ? `the ${post.brand} account` : 'your brand account';
-      const action = post.platform === 'reddit' ? 'Add a useful perspective and disclose your affiliation.' : `${network?.action || 'Respond'} from ${account} with a useful perspective.`;
-      return <li key={post.key} className="market-conversation">
-        <div className="market-meta"><strong>{network?.name || post.platform}</strong><time dateTime={post.at}>{ageText(post.at, now)}</time>{Number.isFinite(post.comments) && <span>{number(post.comments)} {post.comments === 1 ? 'reply' : 'replies'} when collected</span>}</div>
-        {onOpen ? <button type="button" className="market-post-trend" onClick={() => onOpen(post.target)}>{post.trend}</button> : <h3>{post.trend}</h3>}
-        <p className="market-post-by">{post.by || 'Public post'}</p>
-        <blockquote>{post.text}</blockquote>
-        {post.context && <p className="market-post-context"><strong>Why it fits</strong> {post.context}</p>}
-        <div className="market-post-action"><p>{action}</p>{data?.sample ? <span className="market-sample-link">{network?.name || post.platform} · Sample post</span>
-          : <a className="market-text-button" href={post.url} target="_blank" rel="noreferrer">Open {network?.name || post.platform} post <ArrowUpRight size={14} aria-hidden="true" /></a>}</div>
-      </li>;
-    })}</ul> : <div className="market-empty" role="status"><MessagesSquare size={18} aria-hidden="true" />
+    {visible.length > 0 ? <ul className="market-conversations">{visible.map(post =>
+      <ConversationCard key={post.key} post={post} now={now} sample={data?.sample} onOpen={onOpen}
+        related={compact && !expanded ? byTrend.get(post.target.id).slice(1).filter(item => !post.publicExample || item.publicExample) : []} />
+    )}</ul> : <div className="market-empty" role="status"><MessagesSquare size={18} aria-hidden="true" />
       <div><strong>{error ? 'Opportunities are temporarily unavailable' : !data ? 'Checking recent conversations…' : 'No active opportunities right now'}</strong>
         {data && <p>{data.hasRecentSocialEvidence ? 'No recent posts in the collected sample matched a surfaced trend.' : 'Opportunities will appear when recent social evidence is available.'}</p>}</div>
     </div>}
-    {matches.length > limit && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}
+    {matches.length > Math.min(limit, featured.length) && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}
       onClick={() => setExpanded(value => !value)}>{expanded ? 'Show fewer opportunities' : `Show all ${number(matches.length)} opportunities`} <ArrowRight size={15} aria-hidden="true" /></button>}
     {showRanks && ranked.length > 0 && <div className="market-ranks">
       <h3>Top Share of Voice opportunities by trend</h3>
