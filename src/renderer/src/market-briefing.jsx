@@ -117,6 +117,7 @@ export function ConversationCard({ post, related = [], now, sample, onOpen, as: 
   const networkName = network?.name || post.platform;
   const example = post.publicExample;
   const context = paired ? '' : example?.reason;
+  const published = Date.parse(post.at);
   return <Card className={`market-conversation${paired ? ' market-conversation-paired' : ''}`}>
     <h3>{example?.title || (paired ? 'Top opportunity' : join ? 'Join the conversation' : post.trend)}</h3>
     {!paired && onOpen && <button type="button" className="market-post-trend market-post-topic" onClick={() => onOpen(post.target)}>
@@ -129,7 +130,8 @@ export function ConversationCard({ post, related = [], now, sample, onOpen, as: 
           <strong>{post.by || 'Public post'}</strong>
           <span>{[networkName, example?.channel].filter(Boolean).join(' · ')}</span>
         </span>
-        <time dateTime={post.at} title={`Posted ${COLLECTED_DATE.format(Date.parse(post.at))}`}>{example ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(post.at)) : ageText(post.at, now)}</time>
+        {Number.isFinite(published) && <time dateTime={post.at} title={`Posted ${COLLECTED_DATE.format(published)}`}>{example
+          ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(published) : ageText(post.at, now)}</time>}
       </figcaption>
       <blockquote>{post.text}</blockquote>
       {Number.isFinite(post.comments) && <p className="market-post-replies">{number(post.comments)} {post.comments === 1 ? 'reply' : 'replies'} when collected</p>}
