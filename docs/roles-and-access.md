@@ -70,7 +70,7 @@ the No access screen.
    `costsOptional` (Ask AI). A channel base never needs costs.
 
 The methods are the union of the capabilities' methods (a channel base: intersected with `channelSafeMethods`). With
-no policy edits, the defaults are admin 219 methods, editor 139, channel owner 51
+no policy edits, the defaults are admin 220 methods, editor 139, channel owner 52
 (`test/roles.test.js` and `test/docs-consistency.test.js` check these numbers).
 
 Channels are the ten asset-kit folders in `src/shared/kit-folders.json` `folders` (main reads them through
