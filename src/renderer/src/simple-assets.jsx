@@ -1,11 +1,12 @@
-import { AssetPreviewCard, AssetPreviewDrawer, AssetPreviewStatus, AssetThumbnail } from './asset-preview-card.jsx';
+import { AssetPreviewDetails, AssetPreviewDrawer, AssetPreviewStatus, AssetThumbnail, assetFormat, assetIcon, assetStatus, assetTitle, isAssetReference } from './asset-preview-card.jsx';
+import { AssetCatalogTable } from './asset-catalog.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, CircleStop, Clapperboard, ClipboardCopy, CloudUpload, Download, ExternalLink, FileText, Folder, FolderOpen, Image as ImageIcon, Layers, LayoutTemplate, List, LoaderCircle, Megaphone, PenLine, Plus, Radar, RefreshCw, Search, SlidersHorizontal, Sparkles, TriangleAlert, Wand2, X, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleStop, Clapperboard, ClipboardCopy, CloudUpload, Download, ExternalLink, FileText, Folder, FolderOpen, Image as ImageIcon, LayoutTemplate, LoaderCircle, Megaphone, PenLine, Plus, Radar, RefreshCw, Search, Sparkles, TriangleAlert, Wand2, X, Zap } from 'lucide-react';
 import { MarkdownContent } from './markdown-content.jsx';
 import { studioRefDragProps } from './ask-slash.js';
 import { ASSET_STATUSES, AssetEditor, AssetStatusMenu, canEditAsset, statusLabel, statusOf, useUnsavedGuard } from './asset-editor.jsx';
 import { brandFrom } from './brand-check.js';
-import { copyText, trapTab, useModalFocus, useToast } from './role-screens.jsx';
+import { copyText, trapTab, useModalFocus, useNarrow, useToast } from './role-screens.jsx';
 import { CODEX_UNCAPPED, newerPromptsFor } from './studio-actions.js';
 import { newestPromptsQuestion, retryCap } from './cost-lines.js';
 import { useConfirm } from './confirm-dialog.jsx';
@@ -16,7 +17,7 @@ import { readJsonChoice, saveJsonChoice } from './choices.js';
 import { formatDate, friendlyMessage, number, withViewTransition } from './ui.jsx';
 import { VideoPlayer } from './video-preview.jsx';
 import { PublicationRecordForm } from './publication-record-form.jsx';
-import { SOURCE_LABEL, TYPE_LABEL, buildLibraryTree, channelName, channelOf, cleanTitle, dayLabel, filterLibrary, folderSummary, libraryChannels, pathTo, rangeWindow, runSummary, scanFolders } from '../../shared/library-tree.js';
+import { SOURCE_LABEL, TYPE_LABEL, buildLibraryTree, channelName, channelOf, cleanTitle, dayLabel, filterLibrary, folderSummary, pathTo, rangeWindow, runSummary } from '../../shared/library-tree.js';
 import './library.css';
 
 // Assets in Simple mode, filed as the Library is (src/shared/library-tree.js): a folder per research run, a folder per
@@ -37,13 +38,29 @@ const modelName = (model) => String(model || '').replace(/^claude-/, 'Claude ').
 const PAGES = new Set(['research-run', 'trend', 'source', 'draft-run', 'orphans']);
 // The filters on Assets: when (the date the work was made), which research program, which channel, and what kind.
 const RANGES = [['all', 'All time'], ['week', 'This week'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month'], ['custom', 'Custom dates']];
-const KINDS = [['', 'All types'], ['reports', 'Reports'], ['channel-asset', 'Channel assets'], ['pictures', 'Pictures'], ['videos', 'Videos'], ['draft', 'Drafts']];
-const KIND_TYPES = { reports: ['trend-report', 'toolkit', 'scan-report'], 'channel-asset': ['channel-asset'], pictures: ['picture', 'video'], videos: ['video'], draft: ['draft'] };
-// Files that open in the report reader (everything written that isn't part of a channel-asset set).
 const READ_TYPES = new Set(['trend-report', 'toolkit', 'scan-report', 'draft']);
-const FILE_ROWS = 200; // the All files table shows the newest; search and filters reach the rest
-const NO_FILTERS = Object.freeze({ range: 'all', from: '', to: '', program: '', channel: '', kind: '', status: '', group: 'trend' });
-const VIEW_GROUPS = [['trend', 'By trend', Layers], ['run', 'By research run', CalendarDays], ['files', 'All files', List]];
+const ROW_BATCH = 100;
+const NO_FILTERS = Object.freeze({ range: 'all', from: '', to: '', program: '', channel: '', format: '', status: '', group: '' });
+const COLLECTIONS = [['produced', 'Produced assets'], ['reports', 'Research reports']];
+const SORTS = [
+  ['made:desc', 'Newest first'], ['made:asc', 'Oldest first'],
+  ['title:asc', 'Asset A to Z'], ['title:desc', 'Asset Z to A'],
+  ['trend:asc', 'Trend A to Z'], ['trend:desc', 'Trend Z to A'],
+  ['format:asc', 'Format A to Z'], ['format:desc', 'Format Z to A'],
+  ['channel:asc', 'Channel A to Z'], ['channel:desc', 'Channel Z to A'],
+  ['status:asc', 'Drafts first'], ['status:desc', 'Published first'],
+];
+const catalogOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const statusOrder = new Map(ASSET_STATUSES.map(([value], index) => [value, index]));
+statusOrder.set('reference', ASSET_STATUSES.length);
+const defaultSort = { field: 'made', direction: 'desc' };
+function compareAssets(a, b, { field, direction }) {
+  const left = field === 'trend' ? a.trend?.title : a[field];
+  const right = field === 'trend' ? b.trend?.title : b[field];
+  if (!left || !right) return Number(!left) - Number(!right) || newest(a.item, b.item);
+  const compared = field === 'status' ? statusOrder.get(left) - statusOrder.get(right) : catalogOrder.compare(left, right);
+  return compared * (direction === 'desc' ? -1 : 1) || newest(a.item, b.item) || catalogOrder.compare(a.item.key, b.item.key);
+}
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 // Kept here too: Simple mode and older imports read it from Assets.
@@ -86,16 +103,21 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
   const [reading, setReading] = useState(null); // a written asset open in the viewer
   // Ask AI's pictures, read again whenever Ask AI makes one (help-images.js), even while it draws behind this page.
   const helpImages = useHelpImages(api, null);
-  const [filter, setFilter] = useState('all');
   // The toolbar: search starts empty each visit; the rest is remembered for this person on this device.
   const [query, setQuery] = useState('');
   const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [collection, setCollection] = useState('produced');
+  const [sort, setSort] = useState(defaultSort);
+  const [visibleLimit, setVisibleLimit] = useState(ROW_BATCH);
+  const [selected, setSelected] = useState('');
+  const [relatedTrend, setRelatedTrend] = useState(null);
+  const narrowCatalog = useNarrow('(max-width: 990px)');
   const [inspecting, setInspecting] = useState('');
   const [recording, setRecording] = useState('');
   const [reviewSaving, setReviewSaving] = useState(false);
   const [reviewProblem, setReviewProblem] = useState('');
-  const [filters, setFiltersState] = useState(() => ({ ...NO_FILTERS, ...readJsonChoice(viewer, 'assets.filters', {}) }));
-  const setFilters = (next) => setFiltersState((current) => { const value = { ...current, ...next }; saveJsonChoice(viewer, 'assets.filters', value); return value; });
+  const [filters, setFiltersState] = useState(() => ({ ...NO_FILTERS, ...readJsonChoice(viewer, 'assets.catalogFilters', {}) }));
+  const setFilters = (next) => setFiltersState((current) => { const value = { ...current, ...next }; saveJsonChoice(viewer, 'assets.catalogFilters', value); return value; });
   const [open, setOpen] = useState(null); // a picture open in the lightbox
   const [saved, setSaved] = useState('');
   const ownTree = useMemo(() => (tree ? null : buildLibraryTree({ researchRuns, contentRuns: contentRuns || kitRuns, assets, themes, programs, editionId, helpImages: list(helpImages), adoptionsByTheme })), [tree, researchRuns, contentRuns, kitRuns, assets, themes, programs, editionId, helpImages, adoptionsByTheme]);
@@ -132,6 +154,11 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
         const named = request.item ? trends.find((node) => same(node.title, request.item)) || trends.find((node) => node.title.toLowerCase().includes(String(request.item).trim().toLowerCase())) : null;
         const parent = named && library.nodes[named.parentId];
         setPlace({ node: parent?.type === 'research-run' ? parent.id : '', key: '', reportAssetId: '', runId: '' });
+        if (named && parent?.type !== 'research-run') {
+          const related = library.items.filter(item => item.trendNodeId === named.id);
+          setCollection(related.some(item => !isAssetReference(item)) ? 'produced' : 'reports');
+          setQuery(''); setRelatedTrend(null); setFilters({ ...NO_FILTERS, group: 'trend' });
+        }
       }
     } else setCreating(request);
     onRequestDone?.();
@@ -149,15 +176,12 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
     ...studioImages.map((asset) => ({ key: `studio:${asset.id}`, id: asset.id, source: 'studio', kind: asset.kind === 'video' ? 'video' : 'image', ...(asset.kind === 'video' ? { asset } : {}), title: asset.title || 'Campaign visual', createdAt: asset.createdAt, label: kitFolderOf.get(`${asset.runId}:${asset.deliverableId}`) || sentence(asset.channel) || 'Campaign visual' })),
     ...list(helpImages).map((image) => ({ key: `help:${image.id}`, id: image.id, source: 'help', kind: 'image', title: image.title, createdAt: image.createdAt, prompt: image.prompt, size: image.size, label: 'Made in Ask AI' })),
   ].sort(newest);
-  const hasVideo = items.some((item) => item.kind === 'video');
-  const shown = items.filter((item) => filter === 'all' || (filter === 'video' ? item.kind === 'video' : filter === item.source));
 
   async function download(item) {
     setSaved('');
     if (item.source === 'help') { const result = await action(() => api.saveHelpImage({ id: item.id })); if (result && !result.cancelled) setSaved(item.key); }
     else await action(() => api.openStudioAsset({ assetId: item.id }), web ? 'Download started.' : '');
   }
-  const counts = { all: items.length, studio: items.filter((item) => item.source === 'studio').length, help: items.filter((item) => item.source === 'help').length, video: items.filter((item) => item.kind === 'video').length };
   const newPicture = () => (imagesReady && canPicture ? onDraft('Create a picture of ') : onSettings?.());
   const go = (next) => withViewTransition(() => setPlace({ node: '', key: '', reportAssetId: '', runId: '', ...next }));
   // Written assets open in order of the run's folders, so ← and → page through the set.
@@ -199,13 +223,21 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
   const canMark = typeof api.setAssetStatus === 'function' && can('setAssetStatus');
   const canSeeResults = Boolean(onOpenTarget && can('readPublicationResults'));
   const rootOf = (item) => pathTo(library, item.location).find((node) => node.type === 'research-run');
-  const sourceFor = (item) => {
-    const node = rootOf(item);
-    const trend = library.nodes[item.trendNodeId];
-    const title = trend?.title || node?.title;
-    if (!title) return null;
-    return { title, label: node?.date ? formatDate(node.date) + ' research run' : 'Research run', node };
-  };
+  const sourceFor = (item) => ({ node: rootOf(item), trend: library.nodes[item.trendNodeId] });
+  function openSourceTrend(trend) {
+    setInspecting('');
+    if (onOpenTarget && can('readTrendHistory') && trend.meta.researchRunId) {
+      onOpenTarget({ kind: 'trend', id: trend.meta.themeId, runId: trend.meta.researchRunId, page: 'trends', tab: 'overview' });
+    } else go({ node: trend.id });
+  }
+  function showRelated(trend) {
+    setInspecting('');
+    setCollection('produced');
+    setQuery('');
+    setFilters(NO_FILTERS);
+    setRelatedTrend(trend);
+    setVisibleLimit(ROW_BATCH);
+  }
   function openResearchSource(node) {
     if (!node) return;
     setInspecting('');
@@ -225,11 +257,11 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
     setInspecting('');
     onOpenTarget?.({ kind: 'publication', id });
   }
-  function nextAssetAction(item, inDrawer = false) {
+  function nextAssetAction(item) {
     const asset = assetsById.get(item.id);
     const status = statusOf(asset);
     const publicationId = asset?.review?.publicationId;
-    const reference = ['trend-report', 'toolkit', 'scan-report'].includes(item.type);
+    const reference = isAssetReference(item);
     const props = writeProps(viewer, reviewSaving);
     if (asset && status === 'published' && publicationId && canSeeResults) {
       return { label: 'View results', onClick: () => showResult(publicationId) };
@@ -237,12 +269,9 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
     if (asset && canMark && ['approved', 'scheduled', 'published'].includes(status) && !publicationId && (status !== 'published' || !asset.review?.link)) {
       return { label: 'Record publication', onClick: () => recordAsset(asset), props };
     }
-    if (inDrawer) {
-      if (!asset || !canMark || reference || !['draft', 'in-review'].includes(status)) return null;
-      const next = status === 'draft' ? 'in-review' : 'approved';
-      return { label: next === 'in-review' ? 'Move to review' : 'Approve draft', onClick: () => reviewAsset(asset, next), props };
-    }
-    return { label: !reference && asset && ['draft', 'in-review'].includes(status) ? 'Review draft' : 'Open preview', onClick: () => inspectItem(item) };
+    if (!asset || !canMark || reference || !['draft', 'in-review'].includes(status)) return null;
+    const next = status === 'draft' ? 'in-review' : 'approved';
+    return { label: next === 'in-review' ? 'Move to review' : 'Approve draft', onClick: () => reviewAsset(asset, next), props };
   }
   async function reviewAsset(asset, status) {
     if (reviewSaving || !canRun(viewer, 'setAssetStatus')) return;
@@ -254,18 +283,24 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
     } catch (error) { setReviewProblem(friendlyMessage(error.message)); }
     finally { setReviewSaving(false); }
   }
-  const watchedSource = watched && sourceFor(watched);
-  const watchedAsset = watched && assetsById.get(watched.id);
   const viewFile = (item) => { setInspecting(''); openItem(item); };
+  const previewProps = (item) => {
+    const source = sourceFor(item);
+    const asset = assetsById.get(item.id);
+    return {
+      api, item: asset ? { ...item, asset } : item, source, busy: reviewSaving, problem: reviewProblem,
+      action: nextAssetAction(item), onOpenFile: () => viewFile(item),
+      onSource: source.node ? () => openResearchSource(source.node) : undefined,
+      onTrend: source.trend ? () => openSourceTrend(source.trend) : undefined,
+      onRelated: source.trend ? () => showRelated(source.trend) : undefined,
+    };
+  };
   const publicationApi = useMemo(() => ({
     setAssetStatus: (request) => action(() => api.setAssetStatus(request), '', true),
     ...(typeof api.setTrendAdoption === 'function' && { setTrendAdoption: (request) => action(() => api.setTrendAdoption(request), '', true) }),
   }), [api, action]);
   const overlays = <>
-    {watched && !recording && <AssetPreviewDrawer key={watched.key} api={api} item={watchedAsset ? { ...watched, asset: watchedAsset } : watched}
-      source={watchedSource} busy={reviewSaving} problem={reviewProblem} action={nextAssetAction(watched, true)}
-      onClose={() => setInspecting('')} onOpenFile={() => viewFile(watched)}
-      onSource={watchedSource?.node ? () => openResearchSource(watchedSource.node) : undefined} />}
+    {watched && !recording && <AssetPreviewDrawer key={watched.key} {...previewProps(watched)} onClose={() => setInspecting('')} />}
     {recordingAsset && canMark && <PublicationRecordForm key={recordingAsset.id} api={publicationApi} viewer={viewer} assets={[recordingAsset]} record={{ preset: recordingAsset.id }}
       onClose={() => setRecording('')} onSaved={(id, notice) => {
         setRecording(''); showToast(notice);
@@ -301,13 +336,9 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
       </span>
     </button>;
   };
-  const runs = library.roots.filter((id) => library.nodes[id].type === 'research-run');
-  const earlier = list(library.nodes.earlier?.children);
-  // With no research folders at all, the sources are the folders: Assets lists them itself instead of one more click.
-  const flatSources = !runs.length && !earlier.length;
   // The way back: the page above this one (an earlier trend's research run is gone, so it goes back to Assets).
   const parentPage = current ? pageOf(current.parentId).node : '';
-  const viaOthers = current?.parentId === 'other-sources' && !flatSources;
+  const viaOthers = current?.parentId === 'other-sources';
   const crumbs = current ? pathTo(library, current.id).filter((node) => PAGES.has(node.type) || (node.id === 'other-sources' && viaOthers)) : [];
   const head = (title, detail, actions) => <>
     <button type="button" className="simple-back" onClick={() => go({ node: parentPage || (viaOthers ? 'other-sources' : '') })}><ArrowLeft size={15} aria-hidden="true" />{library.nodes[parentPage]?.title || (viaOthers ? 'Other sources' : 'All assets')}</button>
@@ -411,86 +442,96 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
   const pending = list(library.pending);
   const span = rangeWindow(filters.range, filters);
   const programIds = filters.program && programs.some((row) => row.id === filters.program) ? [filters.program] : [];
-  const searching = Boolean(query.trim() || filters.kind || filters.channel || filters.status);
-  const narrowed = filters.range !== 'all' || programIds.length > 0;
-  const filtered = searching || narrowed;
-  const filesView = filters.group === 'files';
-  const byRun = filters.group === 'run';
-  const listed = filtered ? filterLibrary(library, {
-    query, types: KIND_TYPES[filters.kind] || [], channels: filters.channel ? [filters.channel] : [], programs: programIds, ...span,
-  }).items : library.items;
-  const results = listed.filter((item) => item.source !== 'legacy' && (!filters.status ||
-    (item.asset && statusOf(assetsById.get(item.id) || item.asset) === filters.status)));
-  const previewGroups = new Map();
-  if (!filesView) for (const item of results) {
-    const node = byRun ? rootOf(item) : library.nodes[item.trendNodeId];
-    if (!node && !filtered) continue;
-    const key = node?.id || 'other-assets';
-    if (!previewGroups.has(key)) previewGroups.set(key, { node, items: [] });
-    previewGroups.get(key).items.push(item);
+  const filtered = Boolean(query.trim() || filters.format || filters.channel || filters.status || filters.range !== 'all' || programIds.length || relatedTrend);
+  const askPictures = tree ? items.filter(item => item.source === 'help' && !library.itemsByKey[item.key])
+    .map(item => ({ ...item, haystack: [item.title, item.label, item.prompt].filter(Boolean).join(' ') })) : [];
+  const allItems = [...library.items.filter(item => item.source !== 'legacy'), ...askPictures];
+  const reportCount = allItems.filter(isAssetReference).length;
+  const currentItems = allItems.filter(item => isAssetReference(item) === (collection === 'reports'));
+  const formats = [...new Set(currentItems.map(assetFormat))].sort(catalogOrder.compare);
+  const channelChoices = [...new Map(currentItems.filter(item => item.channelId && item.channelName).map(item => [item.channelId, item.channelName]))].sort((a, b) => catalogOrder.compare(a[1], b[1]));
+  const constrained = filters.channel || programIds.length || span.from || span.to
+    ? [...filterLibrary(library, { channels: filters.channel ? [filters.channel] : [], programs: programIds, ...span }).items,
+      ...askPictures.filter(item => !filters.channel && !programIds.length && (!span.from || item.createdAt >= span.from) && (!span.to || item.createdAt <= span.to))]
+    : currentItems;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const results = constrained.filter(item => item.source !== 'legacy' && isAssetReference(item) === (collection === 'reports'))
+    .map(item => {
+      const asset = assetsById.get(item.id) || item.asset;
+      return { item, asset, title: assetTitle(item) || 'Untitled', trend: library.nodes[item.trendNodeId], format: assetFormat(item),
+        channel: item.channelName || '', status: assetStatus(item, asset), made: item.createdAt || '' };
+    }).filter(row => (!filters.format || row.format === filters.format) && (!filters.status || row.status === filters.status)
+      && (!relatedTrend || row.trend?.meta.themeId === relatedTrend.meta.themeId)
+      && terms.every(term => [row.item.haystack, row.format, row.channel].join(' ').toLowerCase().includes(term)))
+    .sort((a, b) => compareAssets(a, b, sort));
+  const shownRows = results.slice(0, visibleLimit);
+  const preview = (shownRows.find(row => row.item.key === selected) || shownRows[0])?.item;
+  const groups = new Map();
+  for (const row of shownRows) {
+    const node = filters.group === 'run' ? rootOf(row.item) : filters.group === 'trend' ? row.trend : null;
+    const id = node?.id || 'loose';
+    if (!groups.has(id)) groups.set(id, { id, node, title: node?.title || (filters.group === 'run' ? 'No research run' : filters.group === 'trend' ? 'No source trend' : ''), rows: [] });
+    groups.get(id).rows.push(row);
   }
-  const renderGroup = ([key, group]) => {
-    const { node, items } = group;
-    const cards = filtered ? items : [...items].sort((first, second) =>
-      Number(second.type === 'channel-asset') - Number(first.type === 'channel-asset')).slice(0, 3);
-    if (!filtered && cards.length === 3 && cards.every(item => item.kind === 'text')) {
-      const visual = items.find(item => item.kind === 'image' || item.kind === 'video');
-      if (visual) cards[2] = visual;
-    }
-    const source = !byRun && node && sourceFor(items[0]);
-    const title = node?.title || 'Other assets';
-    return <section className="asset-preview-trend" key={key} aria-label={title}>
-      <div className="asset-preview-trend-head">
-        <div><h2>{title}</h2><small>{filtered ? plural(items.length, 'matching file') : node ? folderSummary(node) : plural(items.length, 'file')}</small></div>
-        <div className="asset-group-links">
-          {source?.node && <button type="button" className="simple-link asset-source-link" onClick={() => openResearchSource(source.node)}>{source.label}</button>}
-          {node && <button type="button" className="simple-quiet" aria-label={`Open the ${title} folder`} data-spot="assets.folder" data-spot-item={title}
-            {...studioRefDragProps({ kind: 'asset-folder', ref: title, id: node.id })} onClick={() => go({ node: node.id })}>Open folder <ArrowRight size={14} aria-hidden="true" /></button>}
-        </div>
-      </div>
-      <div className="asset-preview-grid">{cards.map(item => <AssetPreviewCard key={item.key} api={api}
-        item={assetsById.has(item.id) ? { ...item, asset: assetsById.get(item.id) } : item} onPreview={() => inspectItem(item)} action={nextAssetAction(item)} />)}</div>
-    </section>;
+  const folderRoots = library.roots.filter(id => !['legacy', 'pictures'].includes(id));
+  const clear = () => { setQuery(''); setRelatedTrend(null); setFilters({ ...NO_FILTERS, group: filters.group }); setVisibleLimit(ROW_BATCH); };
+  const changeFilter = (next) => { setFilters(next); setVisibleLimit(ROW_BATCH); };
+  const openCollection = (name) => {
+    if (name === collection) return;
+    setCollection(name);
+    changeFilter({ format: '', channel: '', status: '' });
   };
-  const scans = scanFolders(library, { ...span, programs: programIds });
-  const inWindow = (value) => { const at = Date.parse(value || ''); return (!span.from || at >= new Date(`${span.from}T00:00:00`).getTime()) && (!span.to || at <= new Date(`${span.to}T23:59:59.999`).getTime()); };
-  const outside = ['other-sources', 'loose-drafts', 'other-files'].filter((id) => library.nodes[id]);
-  const pictures = shown.filter((item) => !narrowed || inWindow(item.createdAt));
-  const clear = () => { setQuery(''); setFilters({ ...NO_FILTERS, group: filters.group }); };
-  const standardChannels = libraryChannels(editionId || 'general');
-  const channelChoices = [...new Map([...standardChannels, ...library.items.filter(item => item.channelId && item.channelName)
-    .map(item => ({ id: item.channelId, name: item.channelName }))].map(row => [row.id, row])).values()];
+  const sortBy = (field) => {
+    setSort({ field, direction: sort.field === field && sort.direction === 'asc' ? 'desc' : 'asc' });
+    setVisibleLimit(ROW_BATCH);
+  };
+  const selectPreview = (item) => {
+    if (reviewSaving) return;
+    setReviewProblem('');
+    if (narrowCatalog) inspectItem(item);
+    else setSelected(item.key);
+  };
   const canCreatePicture = imagesReady ? canPicture : Boolean(onSettings);
   const creationOptions = [
     canMake && { label: 'Make channel assets', Icon: Sparkles, onClick: () => setCreating({ key: Date.now() }), disabled: busy },
     onCreateContent && { label: 'Create content', Icon: FileText, onClick: onCreateContent },
     canCreatePicture && { label: imagesReady ? 'Make a picture' : 'Turn on pictures', Icon: Wand2, onClick: newPicture },
   ].filter(Boolean);
+  const collectionLabel = COLLECTIONS.find(([name]) => name === collection)[1];
   const toolbar = <div className="asset-catalog-toolbar" data-spot="assets.filters">
-    <div className={`asset-catalog-controls${filtersExpanded ? ' filters-expanded' : ''}`}>
-      <label className="simple-search" data-spot="assets.search"><Search size={16} aria-hidden="true" /><input aria-label="Search assets" placeholder="Search assets" value={query} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
-      <button className="simple-quiet asset-filter-toggle" type="button" aria-expanded={filtersExpanded} aria-controls="asset-catalog-choices" onClick={() => setFiltersExpanded(current => !current)}><SlidersHorizontal size={15} aria-hidden="true" />Filters</button>
-      <div className="asset-catalog-choices" id="asset-catalog-choices">
-        <select aria-label="Type" value={filters.kind} onChange={(event) => setFilters({ kind: event.target.value })}>{KINDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-        <select aria-label="Channel" value={filters.channel} onChange={(event) => setFilters({ channel: event.target.value })}><option value="">All channels</option>{channelChoices.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select>
-        <select aria-label="Status" value={filters.status} onChange={(event) => setFilters({ status: event.target.value })}><option value="">Any status</option>{ASSET_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-        <select aria-label="When" value={filters.range} onChange={(event) => setFilters({ range: event.target.value })}>{RANGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-        {programs.length > 1 && <select aria-label="Research program" value={programIds[0] || ''} onChange={(event) => setFilters({ program: event.target.value })}><option value="">All programs</option>{programs.map((row) => <option key={row.id} value={row.id}>{row.name || 'Untitled program'}</option>)}</select>}
-        {filters.range === 'custom' && <span className="simple-asset-dates"><input type="date" aria-label="From" value={filters.from} max={filters.to || undefined} onChange={(event) => setFilters({ from: event.target.value })} /><span aria-hidden="true">–</span><input type="date" aria-label="To" value={filters.to} min={filters.from || undefined} onChange={(event) => setFilters({ to: event.target.value })} /></span>}
-      </div>
-    </div>
     <div className="asset-catalog-viewbar">
-      <nav className="asset-catalog-views" aria-label="Group assets by">{VIEW_GROUPS.map(([value, label, Icon]) => <button type="button" key={value} aria-pressed={filters.group === value} onClick={() => setFilters({ group: value })}><Icon size={15} aria-hidden="true" />{label}</button>)}</nav>
+      <div className="asset-catalog-views" role="group" aria-label="Asset collection">{COLLECTIONS.map(([name, label]) => <button type="button" key={name}
+        aria-pressed={collection === name} onClick={() => openCollection(name)}>{label}<span>{number(name === 'reports' ? reportCount : allItems.length - reportCount)}</span></button>)}</div>
       {pending.length > 0 && <span className="asset-run-notice">
         {pending.some((run) => ACTIVE.has(run.status)) ? <LoaderCircle className="spin" size={14} aria-hidden="true" /> : <Radar size={14} aria-hidden="true" />}
         <span>{plural(pending.length, 'research run')} in progress or review</span>
         {onOpenTrends && <button type="button" className="simple-link" aria-label="Go to Trends" onClick={onOpenTrends}><ArrowRight size={15} aria-hidden="true" /></button>}
       </span>}
     </div>
+    <div className={`asset-catalog-controls${filtersExpanded ? ' filters-expanded' : ''}`}>
+      <label className="simple-search" data-spot="assets.search"><Search size={16} aria-hidden="true" /><input aria-label="Search assets" placeholder="Search assets or source trends" value={query} onChange={(event) => { setQuery(event.target.value); setVisibleLimit(ROW_BATCH); }} />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
+      <div className="asset-catalog-choices" id="asset-catalog-choices">
+        <select aria-label="Format" value={filters.format} onChange={(event) => changeFilter({ format: event.target.value })}><option value="">All formats</option>{formats.map(label => <option key={label}>{label}</option>)}</select>
+        <select aria-label="Channel" value={filters.channel} onChange={(event) => changeFilter({ channel: event.target.value })}><option value="">All channels</option>{channelChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+        <select aria-label="Status" value={filters.status} onChange={(event) => changeFilter({ status: event.target.value })}><option value="">Any status</option>{ASSET_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}{collection === 'reports' && <option value="reference">Reference</option>}</select>
+        <select aria-label="Group assets" value={filters.group} onChange={(event) => changeFilter({ group: event.target.value })}><option value="">No grouping</option><option value="trend">By trend</option><option value="run">By research run</option></select>
+        <select aria-label="Sort assets" value={`${sort.field}:${sort.direction}`} onChange={(event) => {
+          const [field, direction] = event.target.value.split(':'); setSort({ field, direction }); setVisibleLimit(ROW_BATCH);
+        }}>{SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <button type="button" className="simple-quiet asset-more-filters" aria-expanded={filtersExpanded} aria-controls="asset-advanced-filters" onClick={() => setFiltersExpanded(current => !current)}>
+          {filters.range !== 'all' || programIds.length > 0 ? 'Date or program filtered' : 'More filters'}<ChevronDown size={14} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="asset-catalog-choices asset-advanced-filters" id="asset-advanced-filters" hidden={!filtersExpanded}>
+        <select aria-label="When" value={filters.range} onChange={(event) => changeFilter({ range: event.target.value })}>{RANGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        {programs.length > 1 && <select aria-label="Research program" value={programIds[0] || ''} onChange={(event) => changeFilter({ program: event.target.value })}><option value="">All programs</option>{programs.map(row => <option key={row.id} value={row.id}>{row.name || 'Untitled program'}</option>)}</select>}
+        {filters.range === 'custom' && <span className="simple-asset-dates"><input type="date" aria-label="From" value={filters.from} max={filters.to || undefined} onChange={(event) => changeFilter({ from: event.target.value })} /><span aria-hidden="true">–</span><input type="date" aria-label="To" value={filters.to} min={filters.from || undefined} onChange={(event) => changeFilter({ to: event.target.value })} /></span>}
+      </div>
+    </div>
   </div>;
   return <>
     <div className="simple-page asset-catalog">
-      <div className="simple-page-head asset-catalog-head"><div><h1>Assets</h1><p>Review, publish, and follow up on the work from each trend.</p></div>
+      <div className="simple-page-head asset-catalog-head"><div><h1>Assets</h1><p>Review drafts and find published work.</p></div>
         {creationOptions.length > 0 && <details className="asset-create-menu" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
           onKeyDown={event => {
             if (event.key === 'Escape' && event.currentTarget.open) {
@@ -505,44 +546,38 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
         </details>}
       </div>
       {toolbar}
-      <section className="asset-catalog-results" aria-label={filesView ? 'Files' : 'Asset previews'} data-spot={filtered ? 'assets.results' : 'assets.folders'}>
-        <div className="asset-catalog-count">
-          <h2 aria-live="polite">{filtered ? `${number(results.length)} ${results.length === 1 ? 'match' : 'matches'}` : plural(results.length, 'file')}</h2>
-          {filtered && <button type="button" className="simple-link" onClick={clear}>Clear filters</button>}
-          {filesView && results.length > FILE_ROWS && <small>Showing the newest {number(FILE_ROWS)}. Search or filter to find older ones.</small>}
-        </div>
-        {filesView && results.length > 0 && <div className="simple-file-table-wrap" data-spot="assets.files"><table className="simple-file-table">
-          <thead><tr><th scope="col">File</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Status</th><th scope="col">Trend</th><th scope="col">Made</th></tr></thead>
-          <tbody>{results.slice(0, FILE_ROWS).map((item) => { const trend = library.nodes[item.trendNodeId]; const live = assetsById.get(item.id) || item.asset; return <tr key={item.key}>
-            <th scope="row"><button type="button" className="simple-file-open" onClick={() => inspectItem(item)}>{cleanTitle(item.title) || 'Untitled'}</button>
-              <small className="asset-file-type-mobile">{TYPE_LABEL[item.type] || item.label}</small></th>
-            <td>{TYPE_LABEL[item.type] || item.label || ''}</td>
-            <td>{item.channelName || ''}</td>
-            <td><AssetPreviewStatus item={item} asset={live} /></td>
-            <td>{trend ? <button type="button" className="simple-file-open is-quiet" onClick={() => go({ node: trend.id })}>{trend.title}</button> : ''}</td>
-            <td className="simple-file-date">{item.createdAt ? formatDate(item.createdAt) : ''}</td>
-          </tr>; })}</tbody>
-        </table></div>}
-        {!filesView && previewGroups.size > 0 && <div className="asset-catalog-groups">{[...previewGroups].map(renderGroup)}</div>}
-        {!results.length && <div className="simple-empty"><p>{filtered ? 'No assets match these filters.' : 'Reports and channel assets will appear here as they’re made.'}</p>
+      <section className="asset-catalog-results" aria-label="Asset catalog" data-spot={filtered ? 'assets.results' : 'assets.folders'}>
+        {filtered && results.length > 0 && <div className="asset-catalog-count">
+          <h2 aria-live="polite">{`${number(results.length)} ${results.length === 1 ? 'match' : 'matches'}`}{relatedTrend && ` · ${relatedTrend.title}`}</h2>
+          <button type="button" className="simple-link" onClick={clear}>Clear filters</button>
+        </div>}
+        {results.length > 0 && <div className="asset-catalog-split">
+          <div>
+            <AssetCatalogTable groups={[...groups.values()]} label={collectionLabel} sort={sort} onSort={sortBy} selected={narrowCatalog ? inspecting : preview?.key}
+              onPreview={selectPreview} onOpen={openItem} onTrend={openSourceTrend} onFolder={(node) => go({ node: node.id })} />
+            {results.length > visibleLimit && <div className="asset-catalog-count">
+              <small>Showing {number(visibleLimit)} of {number(results.length)}</small>
+              <button type="button" className="simple-quiet" onClick={() => setVisibleLimit(limit => limit + ROW_BATCH)}>Show more assets</button>
+            </div>}
+          </div>
+          {!narrowCatalog && preview && <aside className="asset-inspector" aria-label="Selected asset preview">
+            <div className="asset-inspector-head"><span>{React.createElement(assetIcon(preview), { size: 16, 'aria-hidden': true })}</span><h2>Preview</h2><AssetPreviewStatus item={preview} asset={assetsById.get(preview.id) || preview.asset} /></div>
+            <AssetPreviewDetails key={preview.key} {...previewProps(preview)} />
+          </aside>}
+        </div>}
+        {!results.length && <div className="simple-empty">
+          <p>{filtered ? 'No assets match these filters.' : collection === 'reports' ? 'Research reports appear here when they’re ready.' : 'Drafts, posts and other work appear here when they’re made.'}</p>
           {filtered && <button type="button" className="simple-quiet" onClick={clear}>Clear filters</button>}
-          {!filtered && canMake && <button type="button" className="simple-primary" disabled={busy} onClick={() => setCreating({ key: Date.now() })}>Make channel assets<ArrowRight size={15} aria-hidden="true" /></button>}</div>}
-        {!filesView && !filtered && byRun && earlier.length > 0 && <div className="simple-folder-grid">{earlier.map((id) => folderCard(id))}</div>}
+          {!filtered && collection === 'produced' && canMake && <button type="button" className="simple-primary" disabled={busy} onClick={() => setCreating({ key: Date.now() })}>Make channel assets<ArrowRight size={15} aria-hidden="true" /></button>}
+        </div>}
       </section>
-
-      {!searching && ((filters.group === 'trend' && scans.length > 0) || outside.length > 0) && <section className="simple-section" aria-labelledby="simple-asset-outside">
-        <div className="simple-section-head"><h2 id="simple-asset-outside">{filters.group === 'trend' && scans.length ? 'Quick scans and other work' : 'Outside research'}</h2><small className="simple-section-note">Quick scans, sets from Google Docs, files and pasted text, and drafts without a trend</small></div>
-        <div className="simple-folder-grid">{filters.group === 'trend' && scans.map((node) => folderCard(node.id))}{outside.map((id) => (id === 'other-sources' && flatSources ? library.nodes[id].children.map((child) => folderCard(child)) : folderCard(id, { spot: id !== 'other-sources' })))}</div>
-      </section>}
-
-      {/* While searching, pictures are among the matches above, so the gallery steps aside. */}
-      {!searching && <section className="simple-section" aria-labelledby="simple-pictures" data-spot="assets.pictures">
-        <div className="simple-section-head"><h2 id="simple-pictures">Pictures</h2></div>
-        {helpImages !== null && items.length > 0 && <div className="simple-filters is-tight" role="group" aria-label="Asset type" data-spot="assets.picture-types">{[['all', 'All'], ['studio', 'Campaign visuals'], ['help', 'Made in Ask AI'], ...(hasVideo ? [['video', 'Videos']] : [])].filter(([value]) => value === 'all' || counts[value]).map(([value, label]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}<span>{number(counts[value])}</span></button>)}</div>}
-        {helpImages === null ? <div className="simple-asset-grid" aria-busy="true">{[0, 1, 2].map((n) => <div className="simple-asset skeleton" key={n}><span className="simple-asset-frame" /></div>)}</div>
-          : !items.length ? <div className="simple-empty"><ImageIcon size={22} aria-hidden="true" /><p>{imagesReady ? 'No pictures yet. Ask AI can make one for any trend or report, and channel asset runs draw hero graphics too.' : onSettings ? 'Add an OpenAI key in Settings and pictures can be made for your trends, reports and channel assets.' : picturesOff}</p>{(imagesReady ? canPicture : Boolean(onSettings)) && <button type="button" className="simple-quiet" onClick={newPicture}>{imagesReady ? 'Make your first picture' : 'Open Settings'}</button>}</div>
-          : pictures.length ? gallery(pictures) : <div className="simple-empty"><p>No pictures in this window.</p></div>}
-      </section>}
+      {folderRoots.length > 0 && <details className="asset-folder-browse">
+        <summary>Browse folders and asset runs</summary>
+        <div className="simple-folder-grid">{folderRoots.flatMap(id => {
+          if (id === 'earlier' || id === 'other-sources') return list(library.nodes[id].children).map(child => folderCard(child, { spot: false }));
+          return [folderCard(id, { spot: false })];
+        })}</div>
+      </details>}
     </div>
     {overlays}
   </>;

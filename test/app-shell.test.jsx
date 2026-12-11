@@ -282,14 +282,7 @@ describe('Simple mode', () => {
   const findReport = async () => {
     fireEvent.click(nav('Assets'));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search assets' }), { target: { value: 'Evidence' } });
-    const dialog = window.HTMLDialogElement.prototype;
-    const { showModal, close } = dialog;
-    dialog.showModal = function () { this.open = true; };
-    dialog.close = function () { this.open = false; };
-    try {
-      fireEvent.click(await screen.findByRole('button', { name: /^Preview Evidence report: AI search/ }));
-      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Asset preview' })).getByRole('button', { name: 'Open file' }));
-    } finally { dialog.showModal = showModal; dialog.close = close; }
+    fireEvent.click(await within(screen.getByRole('table', { name: 'Produced assets' })).findByRole('button', { name: /^Evidence report: AI search/ }));
   };
 
   it('reads a report and decides a trend in one tap', async () => {
@@ -333,10 +326,9 @@ describe('Simple mode', () => {
     api.readHelpImage = vi.fn(async () => ({ id: 'help-image-1', dataUrl: 'data:image/png;base64,AAAA' }));
     api.readStudioAsset = vi.fn(async () => ({ imageDataUrl: 'data:image/png;base64,BBBB' }));
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /Assets/ }));
-    const cards = await within(await screen.findByRole('region', { name: 'Pictures' })).findAllByRole('button', { name: /^Open / });
-    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual(['Open Sky whales', 'Open Campaign hero']);
-    expect(screen.getByRole('button', { name: /Made in Ask AI/ })).toBeInTheDocument();
-    fireEvent.click(cards[0]);
+    const table = await screen.findByRole('table', { name: 'Produced assets' });
+    expect(await within(table).findByRole('button', { name: 'Campaign hero' })).toBeInTheDocument();
+    fireEvent.click(await within(table).findByRole('button', { name: 'Sky whales' }));
     expect(await screen.findByRole('img', { name: 'Sky whales' })).toBeInTheDocument();
     expect(screen.queryByText('Whales above a city')).not.toBeInTheDocument();
   });

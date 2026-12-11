@@ -23,10 +23,12 @@ const plan = { title: TREND, sourceKey: 'theme:theme-1', sourceKind: 'trend', ch
   estimate: { totalUsd: 9.4, capUsd: 25, calls: 3, pictures: 3, modelLabel: 'Claude Fable 5.1' },
   folders: [{ id: 'blog', name: 'Semrush Blog', items: [{ id: 'blogshort', label: 'Blog — Short News Update', kind: 'text', selected: true, available: true, usd: 0.6 }] }, { id: 'paidmedia', name: 'Semrush Paid Media', items: [{ id: 'ads', label: 'Paid Media — Search Ads + Keywords', kind: 'text', selected: true, available: true, usd: 0.7 }] }, { id: 'social', name: 'Semrush Social Team', items: [{ id: 'brand-image', label: 'Social Team — Hero Graphic', kind: 'image', pictures: 3, selected: true, available: true, usd: 0.5 }] }] };
 
-async function openSimple({ askHelp } = {}) {
+async function openSimple({ askHelp, withResearch = false } = {}) {
   const workspaces = [{ id: 'semrush', name: 'Semrush workspace', editionId: 'semrush', knowledge: {}, products: [] }];
   const state = { projects: [], recipes: [], datasets: [], cards: [], assets: [], runs: [], analyses: [], jobs: [], keys: { APIFY_API_TOKEN: true, OPENAI_API_KEY: true }, settings: { maxItems: 1000, sheets: {} }, v5: { missions: [], jobs: [], recipeVersions: {}, commandPalette: [], evidenceSummary: { sample: [] } },
-    contentStudio: { activeWorkspaceId: 'semrush', workspaces, programs: [], researchRuns: [], contentRuns: [{ id: 'content-trend', workspaceId: 'semrush', type: 'content', title: TREND, themeId: 'theme-1', status: 'succeeded', createdAt: '2026-10-10T10:00:00Z', jobs: [] }, kitRun], assets, availableDatasets: [], availableReports: [], capabilities: { googlePublishConfigured: true } } };
+    contentStudio: { activeWorkspaceId: 'semrush', workspaces, programs: [], researchRuns: withResearch ? [{ id: 'research-1', workspaceId: 'semrush', title: 'Test research', createdAt: at,
+      status: 'succeeded', themes: [{ id: 'theme-1', name: TREND }], decisions: { 'theme-1': 'approved' },
+      reportRunIds: [{ themeId: 'theme-1', runId: 'content-trend' }] }] : [], contentRuns: [{ id: 'content-trend', workspaceId: 'semrush', type: 'content', title: TREND, themeId: 'theme-1', status: 'succeeded', createdAt: '2026-10-10T10:00:00Z', jobs: [] }, kitRun], assets, availableDatasets: [], availableReports: [], capabilities: { googlePublishConfigured: true } } };
   const api = {
     appMeta: vi.fn(async () => ({ version: 'test' })), state: vi.fn(async () => state), onStateChanged: vi.fn(() => () => {}), readDataset: vi.fn(async () => ({ items: [] })),
     contentCatalog: vi.fn(async () => ({ editions: [], deliverables: [] })), listHelpImages: vi.fn(async () => []), readHelpImage: vi.fn(async () => ({})),
@@ -42,14 +44,38 @@ async function openSimple({ askHelp } = {}) {
 const tab = (name) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: new RegExp(name) }));
 
 describe('Assets: report folders of channel assets', () => {
+  it('sorts the produced assets and opens the asset and its source trend independently', async () => {
+    const api = await openSimple({ withResearch: true });
+    tab('Assets');
+    const table = await screen.findByRole('table', { name: 'Produced assets' });
+    const assetHeader = within(table).getByRole('columnheader', { name: /^Asset/ });
+    fireEvent.click(within(assetHeader).getByRole('button', { name: 'Asset' }));
+    expect(assetHeader).toHaveAttribute('aria-sort', 'ascending');
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('AI citations are the new rankings');
+    fireEvent.click(within(assetHeader).getByRole('button', { name: 'Asset' }));
+    expect(assetHeader).toHaveAttribute('aria-sort', 'descending');
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Social Team — Hero Graphic');
+    const draft = within(table).getByRole('row', { name: /AI citations are the new rankings/ });
+    fireEvent.click(within(draft).getByRole('button', { name: 'AI citations are the new rankings' }));
+    expect(await screen.findByText('Body text for kit-blog.')).toBeInTheDocument();
+    expect(api.readStudioAsset).toHaveBeenCalledWith({ assetId: 'kit-blog' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(within(draft).getByRole('button', { name: TREND }));
+    expect(await screen.findByRole('heading', { level: 1, name: TREND })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+
   it('keeps kit drafts out of Reports and files them in a report folder by channel team', async () => {
     const api = await openSimple();
     tab('Assets');
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Type' }), { target: { value: 'reports' } });
-    expect(await screen.findByRole('heading', { name: '2 matches' })).toBeInTheDocument();
-    expect(screen.queryByText('AI citations are the new rankings')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: '' } });
-    fireEvent.click(await screen.findByRole('button', { name: `Open the ${TREND} folder` }));
+    fireEvent.click(await screen.findByRole('button', { name: /Research reports/ }));
+    const reports = screen.getByRole('table', { name: 'Research reports' });
+    expect(within(reports).getAllByRole('row')).toHaveLength(3);
+    expect(within(reports).queryByText('AI citations are the new rankings')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Produced assets/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Group assets' }), { target: { value: 'trend' } });
+    fireEvent.click(await within(screen.getByRole('table', { name: 'Produced assets' })).findByRole('button', { name: `Open the ${TREND} folder` }));
     const run = await screen.findByRole('region', { name: `Golden Thread — ${TREND} (2026-10-16)` });
     expect(within(run).getByText(/2 of 3 ready · 1 needs another try · \$9\.12 · Claude Fable 5\.1/)).toBeInTheDocument();
     expect(within(run).getByRole('region', { name: 'Semrush Blog' })).toHaveTextContent('Blog — Short News Update');
@@ -67,9 +93,11 @@ describe('Assets: report folders of channel assets', () => {
   it('shows the format once and leaves the preview for the draft text', async () => {
     await openSimple();
     tab('Assets');
-    const card = await screen.findByRole('article', { name: 'AI citations are the new rankings' });
-    expect(await within(card).findByText('The draft connects AI citations to search rankings.')).toBeInTheDocument();
-    expect(within(card).getAllByText('Short News Update')).toHaveLength(1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview AI citations are the new rankings' }));
+    const preview = screen.getByRole('complementary', { name: 'Selected asset preview' });
+    expect(await within(preview).findByText('The draft connects AI citations to search rankings.')).toBeInTheDocument();
+    expect(within(preview).getAllByText('Short News Update')).toHaveLength(1);
+    expect(within(preview).getByRole('heading', { name: 'AI citations are the new rankings' })).toBeInTheDocument();
   });
 
   it('makes channel assets from a report: pick, check the cost, untick, then make', async () => {
@@ -119,7 +147,9 @@ describe('Assets: report folders of channel assets', () => {
   it('opens the asset dialog on the report being read', async () => {
     const api = await openSimple();
     tab('Assets');
-    fireEvent.click(await screen.findByRole('button', { name: `Open the ${TREND} folder` }));
+    const folders = screen.getByText('Browse folders and asset runs').closest('details');
+    folders.open = true;
+    fireEvent.click(await within(folders).findByRole('button', { name: `Open the ${TREND} folder` }));
     fireEvent.click(await screen.findByRole('button', { name: /^Trends report/ })); // the trend's report opens in the reader, on Assets
     fireEvent.click(await screen.findByRole('button', { name: 'Make channel assets' }));
     await waitFor(() => expect(api.planAssetKit).toHaveBeenCalledWith({ source: { kind: 'report', assetId: 'asset-report' } }));
@@ -146,7 +176,7 @@ describe('Ask AI does the work and shows the way', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
     const note = await screen.findByRole('dialog', { name: 'Ask AI is showing you' });
     expect(note).toHaveTextContent('Step 1 of 2'); expect(note).toHaveTextContent('Each report gets a folder here.');
-    expect(await screen.findByRole('button', { name: `Open the ${TREND} folder` })).toBeInTheDocument(); // it moved to Assets
+    expect(await within(screen.getByRole('table', { name: 'Produced assets' })).findByRole('button', { name: `Open the ${TREND} folder` })).toBeInTheDocument(); // it moved to Assets
     fireEvent.click(within(note).getByRole('button', { name: /Next/ }));
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Ask AI is showing you' })).toHaveTextContent('Save the run as a folder.'));
     expect(await screen.findByRole('region', { name: `Golden Thread — ${TREND} (2026-10-16)` })).toBeInTheDocument(); // and opened the folder

@@ -1,24 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Clapperboard, FileText, Image as ImageIcon, MessageSquareText } from 'lucide-react';
+import { ArrowRight, Clapperboard, FileText, Image as ImageIcon, Mail, MessageSquareText, PenLine } from 'lucide-react';
 import { statusLabel, statusOf } from './asset-editor.jsx';
 import { ResultsSheet } from './publication-record-form.jsx';
 import { formatDate } from './ui.jsx';
 import { TYPE_LABEL, cleanTitle } from '../../shared/library-tree.js';
+import KIT from '../../shared/channel-table.js';
 import './asset-preview-card.css';
 
 const isImage = value => /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value || '');
-const reference = item => ['trend-report', 'toolkit', 'scan-report'].includes(item.type);
-const itemIcon = item => item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.channelId === 'social' ? MessageSquareText : FileText;
-const itemType = item => {
-  if (reference(item)) return TYPE_LABEL[item.type];
+export const isAssetReference = item => ['trend-report', 'toolkit', 'scan-report'].includes(item.type);
+export const assetIcon = item => item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon
+  : item.channelId === 'social' ? MessageSquareText : item.channelId === 'newsletter' ? Mail : item.channelId === 'blog' ? PenLine : FileText;
+
+export function assetFormat(item) {
+  if (isAssetReference(item)) return TYPE_LABEL[item.type];
   if (item.kind === 'video') return 'Video';
   if (item.kind === 'image') return 'Image';
-  const label = item.type === 'channel-asset' && item.label?.includes(' — ')
-    ? item.label.slice(item.label.indexOf(' — ') + 3) : item.label;
-  return label && label !== item.channelName ? label : TYPE_LABEL[item.type] || 'Document';
-};
-const itemTitle = item => reference(item) ? cleanTitle(item.title) || item.title : item.title;
-const itemMeta = item => [item.channelName, item.createdAt && formatDate(item.createdAt)].filter(Boolean).join(' · ');
+  const label = item.type === 'channel-asset' && item.label || KIT.semrushFileLabels[item.deliverableId] || '';
+  return label && label !== item.channelName ? label.split(' — ').slice(-1)[0] : 'Document';
+}
+
+export const assetTitle = item => isAssetReference(item) ? cleanTitle(item.title) || item.title : item.title;
+
+export function assetStatus(item, asset = item.asset) {
+  if (!asset) return '';
+  const status = statusOf(asset);
+  return isAssetReference(item) && status === 'draft' ? 'reference' : status;
+}
 
 function usePreview(api, item, saved = '') {
   const node = useRef(null);
@@ -53,61 +61,50 @@ export function AssetThumbnail({ api, assetId, kind = 'image', source = 'studio'
   return <span className="asset-thumbnail" ref={node}>{isImage(image) ? <img src={image} alt="" loading="lazy" /> : <Icon size={22} aria-hidden="true" />}</span>;
 }
 
-function AssetPreview({ api, item, full = false }) {
+function AssetPreview({ api, item }) {
   const { node, excerpt, image, unavailable } = usePreview(api, item);
-  const Icon = itemIcon(item);
-  return <span ref={node} className={`asset-preview-body is-${item.kind}${full ? ' is-full' : ''}`}>
-    {isImage(image) ? <img src={image} alt="" loading="lazy" />
-      : excerpt ? <span className="asset-preview-paper">
-        <span className="asset-preview-excerpt">{excerpt}</span>
-      </span> : <span className="asset-preview-placeholder">
-        <Icon size={23} aria-hidden="true" />{unavailable && <small>Preview unavailable</small>}
-      </span>}
-  </span>;
+  const Icon = assetIcon(item);
+  const heading = assetTitle(item);
+  if (item.kind === 'text') return <article ref={node} className="asset-inspector-paper">
+    <small>{assetFormat(item)}</small>
+    <h3>{heading}</h3>
+    {excerpt ? <p>{excerpt}</p> : <p role="status">{unavailable ? 'Preview unavailable. Open the asset to read it.' : 'Loading preview…'}</p>}
+  </article>;
+  return <div ref={node} className={`asset-preview-body is-${item.kind}`}>
+    {isImage(image) ? <img src={image} alt={heading} loading="lazy" /> : <span className="asset-preview-placeholder">
+      <Icon size={23} aria-hidden="true" /><small role="status">{unavailable ? 'Preview unavailable' : 'Loading preview…'}</small>
+    </span>}
+  </div>;
 }
 
 export function AssetPreviewStatus({ item, asset = item.asset }) {
-  if (!asset) return null;
-  const status = statusOf(asset);
-  if (reference(item) && status === 'draft') return <span className="asset-reference-status">Reference</span>;
+  const status = assetStatus(item, asset);
+  if (!status) return null;
+  if (status === 'reference') return <span className="asset-reference-status">Reference</span>;
   return <span className={`studio-status status-${status}`}><span className="studio-status-dot" aria-hidden="true" />{statusLabel(status)}</span>;
 }
 
-export function AssetPreviewCard({ api, item, onPreview, action }) {
-  const label = itemTitle(item);
-  const type = itemType(item);
-  const accessibleLabel = reference(item) ? label + ' · ' + type : label;
-  const Icon = itemIcon(item);
-  return <article className="asset-preview-card" aria-label={accessibleLabel}>
-    <button type="button" className="asset-preview-open" data-spot="assets.result" data-spot-item={label} aria-label={`Preview ${accessibleLabel}`} onClick={onPreview}>
-      <AssetPreview api={api} item={item} />
-      <span className="asset-preview-label">
-        <span className="asset-preview-type"><Icon size={13} aria-hidden="true" />{type}</span>
-        <strong>{label}</strong>
-        <small>{itemMeta(item)}</small>
-      </span>
-    </button>
-    <div className="asset-preview-footer">
-      <AssetPreviewStatus item={item} />
-      <button type="button" className="simple-link asset-next-action" {...action.props} aria-label={`${action.label} for ${accessibleLabel}`} onClick={action.onClick}>
-        {action.label}<ArrowRight size={14} aria-hidden="true" />
-      </button>
+export function AssetPreviewDetails({ api, item, source, busy, problem, onOpenFile, action, onSource, onTrend, onRelated }) {
+  return <div className="asset-inspector-content">
+    <AssetPreview api={api} item={item} />
+    <dl className="asset-inspector-meta">
+      {item.channelName && <div><dt>Channel</dt><dd>{item.channelName}</dd></div>}
+      {source?.trend && <div><dt>Source trend</dt><dd>{onTrend ? <button type="button" className="simple-link" disabled={busy} onClick={onTrend}>{source.trend.title}</button> : source.trend.title}</dd></div>}
+      {source?.node && <div><dt>Research run</dt><dd>{onSource ? <button type="button" className="simple-link" disabled={busy} onClick={onSource}>{source.node.title}</button> : source.node.title}</dd></div>}
+      {item.createdAt && <div><dt>Made</dt><dd>{formatDate(item.createdAt)}</dd></div>}
+    </dl>
+    {problem && <p className="results-error" role="alert">{problem}</p>}
+    <div className="asset-inspector-actions">
+      <button type="button" className="simple-quiet" disabled={busy} onClick={onOpenFile}>{item.kind === 'video' ? 'Play video' : 'Open asset'}<ArrowRight size={14} aria-hidden="true" /></button>
+      {action && <button type="button" className="simple-primary" {...action.props} onClick={action.onClick}>{action.label}</button>}
+      {onRelated && <button type="button" className="simple-link" disabled={busy} onClick={onRelated}>Related assets<ArrowRight size={14} aria-hidden="true" /></button>}
     </div>
-  </article>;
+  </div>;
 }
 
-export function AssetPreviewDrawer({ api, item, source, busy, problem, onClose, onOpenFile, action, onSource }) {
-  return <ResultsSheet title="Asset preview" busy={busy} onClose={onClose}>
-    <div className="asset-drawer-title"><AssetPreviewStatus item={item} /><h3>{itemTitle(item)}</h3><p className="results-meta">{[itemType(item), itemMeta(item)].filter(Boolean).join(' · ')}</p></div>
-    <AssetPreview api={api} item={item} full />
-    {source && <div className="asset-drawer-source">
-      {source.title !== itemTitle(item) && <strong>{source.title}</strong>}
-      {onSource && <button type="button" className="simple-link asset-source-link" disabled={busy} onClick={onSource}>{source.label}<ArrowRight size={14} aria-hidden="true" /></button>}
-    </div>}
-    {problem && <p className="results-error" role="alert">{problem}</p>}
-    <div className="results-actions">
-      {action ? <button type="button" className="simple-primary" {...action.props} onClick={action.onClick}>{action.label}</button> : null}
-      <button type="button" className={action ? 'simple-quiet' : 'simple-primary'} disabled={busy} onClick={onOpenFile}>{item.kind === 'video' ? 'Play video' : 'Open file'}</button>
-    </div>
+export function AssetPreviewDrawer({ onClose, ...props }) {
+  return <ResultsSheet title="Asset preview" busy={props.busy} onClose={onClose}>
+    <div className="asset-drawer-title"><AssetPreviewStatus item={props.item} /></div>
+    <AssetPreviewDetails {...props} />
   </ResultsSheet>;
 }

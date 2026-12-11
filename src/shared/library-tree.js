@@ -136,7 +136,7 @@ export function buildLibraryTree({ researchRuns = [], contentRuns = [], assets =
     if (!item) {
       // A short video is its own kind (a clip with a poster), filed like a picture but never counted as one.
       const video = asset.kind === 'video'; const image = asset.kind === 'image'; const visual = image ? 'picture' : 'video';
-      const types = role === 'report' ? [REPORT_TYPES[asset.deliverableId] || 'draft'] : role === 'kit' ? (image || video ? ['channel-asset', visual] : ['channel-asset']) : image || video ? (role === 'draft' ? ['draft', visual] : [visual]) : ['draft'];
+      const types = role === 'report' || REPORT_TYPES[asset.deliverableId] ? [REPORT_TYPES[asset.deliverableId] || 'draft'] : role === 'kit' ? (image || video ? ['channel-asset', visual] : ['channel-asset']) : image || video ? (role === 'draft' ? ['draft', visual] : [visual]) : ['draft'];
       const channelId = channelOfFile(asset.deliverableId, groupEdition);
       item = {
         key, source: 'studio', id: asset.id, kind: image ? 'image' : video ? 'video' : 'text', type: image ? 'picture' : video ? 'video' : types[0], types, title: asset.title || (image ? 'Campaign visual' : video ? 'Short video' : 'Untitled draft'),
