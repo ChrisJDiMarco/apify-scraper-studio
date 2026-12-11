@@ -23,7 +23,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
 const PLATFORM = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit', google: 'Google Search Status Dashboard' };
 const readable = (value) => String(value || '').replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
-export const editorialStatus = (card) => ({ watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development', review: 'Needs editorial review' }[card.editorial?.kind]);
+export const editorialStatus = (card) => ({ watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development' }[card.editorial?.kind]);
 export const TREND_PAGE_TABS = Object.freeze([['overview', 'Overview'], ['report', 'Trends report', 'Report'], ['toolkit', 'Editorial toolkit', 'Toolkit'], ['assets', 'Channel assets', 'Assets']]);
 
 // The document a tab reads: the trends report, or the editorial toolkit.

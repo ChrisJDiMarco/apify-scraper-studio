@@ -64,7 +64,7 @@ export function briefingData({ state = {}, viewer = {}, now = new Date(), board:
   const focus = list(viewer?.prefs?.focusChannels).filter((id) => channels.some((channel) => channel.id === id));
   const adoptions = studio.adoptionsByTheme || {};
   const assetById = new Map(assets.map((asset) => [asset.id, asset]));
-  const waiting = board.cards.filter((card) => card.stage === 'potential' && card.canDecide);
+  const waiting = board.editorialFlow ? [] : board.cards.filter((card) => card.stage === 'potential' && card.canDecide);
   // Briefs that became ready this week: one per trend, the newest.
   const readyByTheme = new Map();
   for (const card of board.cards) {
@@ -110,7 +110,7 @@ export function briefingMarkdown(data, { changes = null, origin = '' } = {}) {
   const parts = [
     title,
     section('Needs attention', list(data.stopped).map((scout) => `Research stopped: ${scout.title}${scout.message || scout.error ? ` (${scout.message || scout.error})` : ''}`)),
-    section(`${data.board.editorialFlow ? 'Needs editor review' : 'Needs your OK'} (${data.waiting.length})`, data.waiting.slice(0, 8).map((card) => `${card.name}${slack('trend', card.themeId, 'Review')}`)),
+    section(`Needs your OK (${data.waiting.length})`, data.waiting.slice(0, 8).map((card) => `${card.name}${slack('trend', card.themeId, 'Review')}`)),
     section('What changed since the last research run', changeRows),
     section('Ready for channels', data.ready.map((row) => `${row.card.name}${row.report ? slack('report', row.report.id, 'Read') : ''}${row.using.length ? ` · Using: ${row.using.map((channel) => channel.short).join(', ')}` : ''}${row.quiet.length ? ` · No answer: ${row.quiet.length > 3 ? plural(row.quiet.length, 'channel') : row.quiet.map((channel) => channel.short).join(', ')}` : ''}${row.by?.note ? ` · Note: “${row.by.note}”` : ''}`)),
     section('Shipped', data.shipped.map((row) => `${row.channel} ${row.verb || 'used'} ${quote(row.title)}${row.link ? ` ${row.link}` : ''}`)),
@@ -125,7 +125,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   const can = (method) => canCall(viewer, method); const canRun = (method) => canRunCall(viewer, method);
   const data = useMemo(() => briefingData({ state, viewer, now: now || new Date(), board }), [state.contentStudio, viewer, board, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const { workspace, week, channels, waiting, ready, forYou, shipped, live, stopped, latestRun, researching, lastResearch, programs } = data;
-  const reviewTitle = data.board.editorialFlow ? 'Needs editor review' : 'Needs your OK';
+  const reviewTitle = 'Needs your OK';
   const askAdmin = adminNames(state, 'an admin');
   const needsSetup = state.keys && !state.keys.APIFY_API_TOKEN;
   const open = (target) => onOpenTarget?.(target);
@@ -150,7 +150,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   const changes = history?.changes || null;
   const trendOf = useMemo(() => { const byTheme = new Map(); for (const trend of list(history?.trends)) for (const id of list(trend.themeIds)) if (!byTheme.has(id)) byTheme.set(id, trend); return (card) => byTheme.get(card.themeId) || null; }, [history]);
 
-  const canDecide = can('decideResearchTheme');
+  const canDecide = !data.board.editorialFlow && can('decideResearchTheme');
   // Next up: what this person should do now that the cards below don't already show (Needs your OK has its own card).
   const steps = useMemo(() => nextSteps({ state, viewer, can, board: data.board, now: (now || new Date()).getTime(), askAdmin, origin: linkOrigin, exclude: canDecide && !voiceSummary ? ['decide'] : [] }), [state.contentStudio, state.keys, viewer, data.board, now, linkOrigin, canDecide, Boolean(voiceSummary)]); // eslint-disable-line react-hooks/exhaustive-deps
   const handlers = { 'write-reports': onWriteReports, retry: onRetryRun, 'make-assets': onMakeAssets, create: onCreate, open: onOpenTarget, copy: true };
@@ -280,7 +280,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
 
     {quiet && <section className="wb-quiet-week" aria-labelledby="wb-quiet-title">
       <CircleCheck size={26} aria-hidden="true" />
-      <div><h2 id="wb-quiet-title">Quiet week so far.</h2><p>New trends show up here after the next research run. {can('decideResearchTheme') ? 'Say yes to the ones worth a report, then press Write reports: the trends report and editorial toolkit land in Reports.' : 'Editors approve them, and their reports land in Reports.'}</p></div>
+      <div><h2 id="wb-quiet-title">Quiet week so far.</h2><p>New trends show up here after the next research run. {canDecide ? 'Say yes to the ones worth a report, then press Write reports: the trends report and editorial toolkit land in Reports.' : 'Editors approve them, and their reports land in Reports.'}</p></div>
       {startResearch && <button type="button" className="wb-primary" {...writeProps(viewer, busy)} onClick={startResearch}><Radar size={15} aria-hidden="true" />Start research</button>}
     </section>}
 

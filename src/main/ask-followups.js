@@ -109,8 +109,7 @@ const DRAFTS = {
     const program = oneLine(event.programName || run.title, 120);
     if (run.editorialFlow) {
       const surfaced = themes.filter(theme => run.decisions?.[theme.id] === 'approved');
-      const review = themes.filter(theme => theme.disposition === 'review' && !run.decisions?.[theme.id]);
-      const visible = [...surfaced, ...review].slice(0, SHOWN_TRENDS);
+      const visible = surfaced.slice(0, SHOWN_TRENDS);
       const actions = [{ kind: 'open-tab', label: 'View trends', target: 'trends' }];
       if (surfaced.length) actions.push({ kind: 'write-reports', label: 'Write reports', target: '', params: {}, runId: run.id });
       return {

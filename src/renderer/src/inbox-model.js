@@ -116,7 +116,7 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
     for (const run of researchRuns) {
       if (run.origin === 'quick-scan') continue;
       const discovered = list(run.discoveredThemes).length ? run.discoveredThemes : list(run.themes);
-      if (run.status === 'awaiting-review' && canDecide) {
+      if (run.status === 'awaiting-review' && canDecide && !studio.capabilities?.editorialTrends) {
         const waiting = discovered.filter((theme) => theme.disposition !== 'watch' && !['approved', 'passed'].includes(run.decisions?.[theme.id]));
         if (waiting.length) push({ id: `needs-ok:${run.id}`, kind: 'needs-ok', at: run.updatedAt || run.createdAt, title: `${plural(waiting.length, 'trend needs', 'trends need')} ${studio.capabilities?.editorialTrends || run.editorialFlow ? 'editor review' : 'your OK'}`, detail: [programName(run) || run.title, shortDay(run.createdAt) ? `${shortDay(run.createdAt)}’s run` : ''].filter(Boolean).join(' · '), target: { kind: 'trend', id: waiting[0].id, page: 'trends', ...(studio.capabilities?.editorialTrends ? { runId: run.id } : {}) } });
       }

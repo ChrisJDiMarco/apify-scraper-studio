@@ -375,13 +375,16 @@ describe('ChannelAssets', () => {
     render(<ChannelAssets editorial api={services} view={view([trend()], { runs: [done], assets: [
       { ...assets[0], id: 'asset-z', title: 'Z draft' }, assets[0],
     ] })} viewer={viewer({ preview: true })} />);
-    const table = screen.getByRole('table', { name: 'Channel assets' });
+    const table = screen.getByRole('table', { name: 'Produced assets' });
     const sort = within(table).getByRole('button', { name: 'Asset', exact: true });
     fireEvent.click(sort);
     expect(within(table).getAllByRole('rowheader')[0]).toHaveTextContent(assets[0].title);
     fireEvent.click(sort);
     expect(within(table).getAllByRole('rowheader')[0]).toHaveTextContent('Z draft');
-    fireEvent.click(within(table).getByRole('button', { name: assets[0].title }));
+    fireEvent.click(within(table).getAllByRole('rowheader')[1].closest('tr').lastElementChild);
+    const inspector = screen.getByRole('complementary', { name: 'Selected asset preview' });
+    expect(within(inspector).getByRole('heading', { name: assets[0].title })).toBeVisible();
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Open asset' }));
     const file = await screen.findByRole('dialog', { name: assets[0].title });
     expect(await within(file).findByText('Body of asset-short.')).toBeVisible();
     fireEvent.keyDown(file, { key: 'Escape' });

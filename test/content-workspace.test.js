@@ -81,7 +81,7 @@ describe('persistent content workspace orchestration', () => {
       const briefing = await h.api.readMarketBriefing();
       expect(briefing.sample).toBe(true);
       expect(briefing.news).toHaveLength(1);
-      expect(briefing.editorialScans).toMatchObject([{ incomplete: false, watched: 3 }]);
+      expect(briefing.editorialScans).toMatchObject([{ incomplete: false, watched: 5 }]);
       expect(briefing.recommendations.map(row => row.kind)).toEqual(['breaking', 'development', 'new', 'new', 'new', 'new']);
       expect(briefing.recommendations.find(row => row.title === 'Search Console API reporting')).toMatchObject({ evidence: { platform: 'linkedin' }, reason: expect.any(String) });
       expect(briefing.recommendations.every(row => row.target.runId === 'research-market-briefing-demo')).toBe(true);
@@ -94,7 +94,7 @@ describe('persistent content workspace orchestration', () => {
       const view = h.api.publicState();
       expect(view.researchRuns).toHaveLength(4);
       expect(view.researchRuns[0].counts.retained).toBeGreaterThan(300);
-      expect(view.researchRuns[0].themes.filter(theme => theme.disposition === 'review')).toHaveLength(2);
+      expect(view.researchRuns[0].discoveredThemes.filter(theme => theme.disposition === 'watch')).toHaveLength(5);
       const asset = view.assets.find(row => row.deliverableId === 'evidence-report');
       expect(h.api.readStudioAsset({ assetId: asset.id }).evidence.length).toBeGreaterThan(1);
       const report = await h.api.readShareOfVoice({ programId: view.programs[0].id, days: 14 });
@@ -113,7 +113,7 @@ describe('persistent content workspace orchestration', () => {
     }
   });
 
-  it('surfaces supported trends without a quota and keeps review and report requests independent', async () => {
+  it('surfaces supported trends and retains uncertain evidence without a review queue', async () => {
     const h = harness({ count: 16, editorialTrends: true, clock: () => new Date('2026-09-21T18:00:00Z'),
       runAI: (request, _calls, original) => {
         const output = original(request);
@@ -136,17 +136,20 @@ describe('persistent content workspace orchestration', () => {
       },
     });
     const run = await discover(h);
-    expect(run.status, run.message).toBe('awaiting-review');
-    expect(run.editorialOutcome).toMatchObject({ surfaced: 7, review: 1 });
+    expect(run.status, run.message).toBe('succeeded');
+    expect(run.editorialOutcome).toMatchObject({ surfaced: 7, watched: 1 });
     const board = buildTrendBoard(h.api.publicState());
     expect(board.columns.approved).toHaveLength(7);
-    expect(board.columns.potential).toHaveLength(1);
+    expect(board.columns.potential).toHaveLength(0);
     const { entries } = await h.api.readTrendOpportunities({ programId: run.programId });
     expect(new Set(entries.map(entry => entry.themeId))).toEqual(new Set(board.columns.approved.map(card => card.themeId)));
     const visible = channelView.buildChannelView({ contentStudio: h.api.publicState(), channelId: 'blog' });
     expect(visible.trends).toHaveLength(7);
     expect(visible.trends.every(trend => !trend.primaryReportId)).toBe(true);
-    expect(() => h.api.continueResearchRun({ runId: run.id, themeId: board.columns.potential[0].themeId })).toThrow('editor review');
+    const watched = run.discoveredThemes.find(theme => theme.disposition === 'watch');
+    expect(watched.evidenceIds).toHaveLength(2);
+    expect(() => h.api.continueResearchRun({ runId: run.id, themeId: watched.id })).toThrow('surfaced trends');
+    expect(() => h.api.decideResearchTheme({ runId: run.id, themeId: watched.id, decision: 'approved' })).toThrow('surfaces trends automatically');
     expect(h.calls.filter(c => stageOf(c) === 'trend-report')).toHaveLength(0);
     const initialBriefing = await h.api.readMarketBriefing({ programId: run.programId });
     expect(initialBriefing.recommendations).toHaveLength(7);
@@ -158,7 +161,7 @@ describe('persistent content workspace orchestration', () => {
     const after = buildTrendBoard(h.api.publicState());
     expect(after.columns.ready).toMatchObject([{ themeId }]);
     expect(after.columns.approved).toHaveLength(6);
-    expect(after.columns.potential).toHaveLength(1);
+    expect(after.columns.potential).toHaveLength(0);
     expect(h.calls.filter(c => stageOf(c) === 'trend-report')).toHaveLength(1);
     expect(() => h.api.checkResearchIdle({ programId: run.programId })).not.toThrow();
   });
@@ -197,7 +200,7 @@ describe('persistent content workspace orchestration', () => {
     await h.api.waitForIdle();
     const finished = h.api.readStudioRun({ runId: next.id });
     expect(finished.status, finished.message).toBe('succeeded');
-    expect(finished.editorialOutcome).toMatchObject({ surfaced: 0, review: 0, watched: 8 });
+    expect(finished.editorialOutcome).toMatchObject({ surfaced: 0, watched: 8 });
     expect(finished.discoveredThemes.map(row => row.id).sort()).toEqual(first.themes.map(row => row.id).sort());
     expect(matchCalls).toBe(2);
     expect(await h.api.readMarketBriefing()).toMatchObject({ recommendations: [], editorialScans: [{ watched: 8 }] });
@@ -208,7 +211,7 @@ describe('persistent content workspace orchestration', () => {
       stageOf(request) === 'synthesis' ? { themes: [] } : original(request),
     });
     const run = await discover(h);
-    expect(run).toMatchObject({ status: 'succeeded', message: 'No meaningful changes.', editorialOutcome: { surfaced: 0, review: 0, watched: 0, incomplete: false } });
+    expect(run).toMatchObject({ status: 'succeeded', message: 'No meaningful changes.', editorialOutcome: { surfaced: 0, watched: 0, incomplete: false } });
     expect(h.calls.some(c => stageOf(c) === 'trend-report')).toBe(false);
     expect(await h.api.readMarketBriefing()).toMatchObject({ recommendations: [], editorialScans: [{ incomplete: false, watched: 0 }] });
   });

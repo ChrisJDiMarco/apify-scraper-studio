@@ -61,10 +61,10 @@ function editorialDisposition(theme, posts, previous) {
   const judgement = theme.editorialJudgement;
   const recurrence = theme.editorial;
   if (judgement?.disposition === 'discard') return 'discard';
-  if (recurrence?.kind === 'watch') return judgement?.risk === 'sensitive' ? 'review' : 'watch';
+  if (recurrence?.kind === 'watch') return 'watch';
   if (judgement?.disposition === 'watch') return theme.match?.matched ? 'watch' : 'discard';
   if (!judgement || judgement.disposition !== 'surface' || judgement.risk !== 'none' || !judgement.change ||
-      recurrence?.kind === 'review' || UNCONFIRMED.test(`${theme.name} ${judgement.change}`)) return 'review';
+      recurrence?.kind === 'review' || UNCONFIRMED.test(`${theme.name} ${judgement.change}`)) return 'watch';
   if (theme.breakingNews) return 'surface';
   const seen = new Set();
   let independent = 0;
@@ -80,7 +80,7 @@ function editorialDisposition(theme, posts, previous) {
     keys.forEach(key => seen.add(key));
     if (++independent >= 2) return 'surface';
   }
-  return 'review';
+  return 'watch';
 }
 
 function breakingAlert({ candidate, theme, posts = [], now, previous = new Set() }) {

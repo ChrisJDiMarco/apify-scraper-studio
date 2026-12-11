@@ -116,15 +116,11 @@ export function attentionStarters(state, can = () => true, trendBoard = null) {
   const research = list(studio.researchRuns).filter(mine); const content = list(studio.contentRuns).filter(mine);
   const themesOf = (run) => (list(run.discoveredThemes).length ? run.discoveredThemes : list(run.themes));
   const out = [];
-  if (can('decideResearchTheme')) {
-    const editorial = trendBoard?.editorialFlow;
-    const waiting = editorial
-      ? list(trendBoard.cards).filter(card => card.stage === 'potential' && card.canDecide).length
-      : research.filter(run => run.status === 'awaiting-review' && run.origin !== 'quick-scan')
-        .reduce((sum, run) => sum + themesOf(run).filter(theme => !run.decisions?.[theme.id]).length, 0);
+  if (!studio.capabilities?.editorialTrends && !trendBoard?.editorialFlow && can('decideResearchTheme')) {
+    const waiting = research.filter(run => run.status === 'awaiting-review' && run.origin !== 'quick-scan')
+      .reduce((sum, run) => sum + themesOf(run).filter(theme => !run.decisions?.[theme.id]).length, 0);
     if (waiting) out.push({
-      label: editorial ? `${waiting} ${waiting === 1 ? 'trend needs' : 'trends need'} editor review` : `Review ${waiting} ${waiting === 1 ? 'trend' : 'trends'} waiting for your OK`,
-      editorialReview: Boolean(editorial),
+      label: `Review ${waiting} ${waiting === 1 ? 'trend' : 'trends'} waiting for your OK`,
       request: { kind: 'open-tab', label: 'Open Trends', target: 'trends' },
     });
   }
@@ -974,7 +970,7 @@ export function HelpAssistant({ api, open, onClose, page, onOpenPage, onOpenSett
       </div>
     </div>
     {allNeeds.length > 0 && <div className="help-starters help-needs" role="group" aria-label="Needs you now">{allNeeds.map((row) => (
-      <button type="button" key={row.label} {...writeProps(viewer)} onClick={() => row.editorialReview && nav?.openTrendReview ? nav.openTrendReview() : runStarter(row.request)}>
+      <button type="button" key={row.label} {...writeProps(viewer)} onClick={() => runStarter(row.request)}>
         {compactWelcome && <CircleAlert size={18} aria-hidden="true" />}
         <span>{row.label}{compactWelcome && row.editorialReview && <small>Review the evidence in All Trends.</small>}</span>
         {compactWelcome ? <ArrowRight size={16} aria-hidden="true" /> : <CircleAlert size={14} aria-hidden="true" />}

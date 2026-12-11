@@ -27,7 +27,7 @@ function statusChip(row, editorial) {
   if (row.activeRun?.status === 'awaiting-review') {
     const ready = row.lastRun?.id === row.activeRun.id && row.lastRun.label === 'Ready to write reports';
     if (editorial && row.lastRun?.id === row.activeRun.id && row.lastRun.label === 'Trends updated') return { tone: 'ok', label: 'Trends updated' };
-    return { tone: 'review', label: ready ? 'Ready to write reports' : editorial ? 'Needs editor review' : 'Needs your OK' };
+    return { tone: 'review', label: ready ? 'Ready to write reports' : editorial ? 'Research complete' : 'Needs your OK' };
   }
   if (row.activeRun) return { tone: 'active', label: 'Running' };
   if (row.schedule.problem) return { tone: 'problem', label: row.schedule.enabled ? 'Last run stopped' : 'Schedule paused' };

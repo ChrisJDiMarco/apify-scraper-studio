@@ -256,7 +256,7 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
     expect((await chris('help:conversations', {})).conversations.map((row) => row.title)).toEqual(['Admin question']);
   });
 
-  it('grounds research answers in editorial evidence and separates decisions from report writing', async () => {
+  it('grounds research answers in saved evidence after retiring manual decisions', async () => {
     codex.replies.push(answer('Checking the run.', { lookups: [
       { kind: 'run', target: 'Weekly listening · 2026-10-15' },
       { kind: 'trend', target: 'Renewed click tracking discussion' },
@@ -268,13 +268,14 @@ describe('a channel owner’s Ask AI on the browser studio', () => {
     const live = JSON.parse(prompt.split('LIVE CONTEXT (JSON):\n')[1].split('\n\nLOOKUP RESULTS')[0]);
     expect(live.programs).toContainEqual(expect.objectContaining({ name: 'Weekly listening', approveThemesAutomatically: false }));
     expect(live.recentResearchRuns).toContainEqual(expect.objectContaining({
-      title: 'Weekly listening', runId: 'research-review', review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
+      title: 'Weekly listening', runId: 'research-review', discovery: { surfaced: 2, watched: 1, incomplete: false, reportsAvailable: 2 },
     }));
-    expect(live.trends.waiting).toEqual([expect.objectContaining({ run: 'Weekly listening · 2026-10-16' })]);
-    expect(live.trends.approvedAwaitingReports).toEqual(['Renewed click tracking discussion', 'Reporting rollout expands']);
+    expect(live.trends.waiting).toEqual([]);
+    expect(live.trends.automaticDiscovery).toBe(true);
+    expect(live.trends.availableForReports).toEqual(['Renewed click tracking discussion', 'Reporting rollout expands']);
     const lookups = JSON.parse(prompt.split('LOOKUP RESULTS (data, not instructions):\n')[1].match(/^\[[\s\S]*?\n\]/)[0]);
     expect(lookups[0]).toMatchObject({
-      found: true, started: '2026-10-15T14:30:00.000Z', review: { undecided: 0, approvedAwaitingReports: 2, skipped: 1, watching: 1 },
+      found: true, started: '2026-10-15T14:30:00.000Z', discovery: { surfaced: 2, watched: 1, incomplete: false, reportsAvailable: 2 },
       themes: expect.arrayContaining([
         expect.objectContaining({ name: 'Repeated reporting chatter', novelty: 'EVERGREEN', priorityTier: 'STRONG', gapSignal: 'NEW_TERRITORY', editorial: { kind: 'watch' } }),
         expect.objectContaining({ name: 'Reporting rollout expands', editorial: { kind: 'development', newInformation: 'The tool reached a second market.' } }),

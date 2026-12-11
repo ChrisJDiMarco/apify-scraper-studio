@@ -1,4 +1,4 @@
-import { AssetPreviewDetails, AssetPreviewDrawer, AssetPreviewStatus, AssetThumbnail, assetFormat, assetIcon, assetStatus, assetTitle, isAssetReference } from './asset-preview-card.jsx';
+import { AssetInspector, AssetPreviewDrawer, AssetThumbnail, assetFormat, assetStatus, assetTitle, isAssetReference } from './asset-preview-card.jsx';
 import { AssetCatalogTable, catalogOrder, compareAssets, defaultAssetSort as defaultSort } from './asset-catalog.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleStop, Clapperboard, ClipboardCopy, CloudUpload, Download, ExternalLink, FileText, Folder, FolderOpen, Image as ImageIcon, LayoutTemplate, LoaderCircle, Megaphone, PenLine, Plus, Radar, RefreshCw, Search, Sparkles, TriangleAlert, Wand2, X, Zap } from 'lucide-react';
@@ -549,10 +549,7 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
               <button type="button" className="simple-quiet" onClick={() => setVisibleLimit(limit => limit + ROW_BATCH)}>Show more assets</button>
             </div>}
           </div>
-          {!narrowCatalog && preview && <aside className="asset-inspector" aria-label="Selected asset preview">
-            <div className="asset-inspector-head"><span>{React.createElement(assetIcon(preview), { size: 16, 'aria-hidden': true })}</span><h2>Preview</h2><AssetPreviewStatus item={preview} asset={assetsById.get(preview.id) || preview.asset} /></div>
-            <AssetPreviewDetails key={preview.key} {...previewProps(preview)} />
-          </aside>}
+          {!narrowCatalog && preview && <AssetInspector {...previewProps(preview)} />}
         </div>}
         {!results.length && <div className="simple-empty">
           <p>{filtered ? 'No assets match these filters.' : collection === 'reports' ? 'Research reports appear here when they’re ready.' : 'Drafts, posts and other work appear here when they’re made.'}</p>

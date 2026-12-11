@@ -63,7 +63,7 @@
     },
     "write-reports": {
       "label": "Write reports for 2 approved trends", "target": "none", "params": { "trends": "names" }, "methods": ["approveResearchThemes", "continueResearchRun"], "spends": true, "destructive": false, "confirm": "estimate", "form": "never", "layouts": ["simple", "classic"],
-      "prompt": "target = \"\". Writes reports for approved trends (trends.approvedAwaitingReports): params trends=<names separated by |> for only some of them, or no params for all. Approved trends from the same run that aren't picked are skipped for good; say so. They confirm the estimate first."
+      "prompt": "target = \"\". Writes reports for trends.availableForReports (legacy: trends.approvedAwaitingReports): params trends=<names separated by |> for only some of them, or no params for all. In automatic discovery, other trends stay available. In the legacy approval workflow, unpicked trends from the same run are skipped; say so there only. They confirm the estimate first."
     },
     "make-assets": {
       "label": "Make Social and Blog assets for “<report>”", "target": "report", "params": { "channels": "channels" }, "methods": ["planAssetKit", "createAssetKit"], "spends": true, "destructive": false, "confirm": "handoff", "form": "never", "layouts": ["simple", "classic", "channel"],

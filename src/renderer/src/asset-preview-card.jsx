@@ -89,17 +89,25 @@ export function AssetPreviewDetails({ api, item, source, busy, problem, onOpenFi
     <AssetPreview api={api} item={item} />
     <dl className="asset-inspector-meta">
       {item.channelName && <div><dt>Channel</dt><dd>{item.channelName}</dd></div>}
-      {source?.trend && <div><dt>Source trend</dt><dd>{onTrend ? <button type="button" className="simple-link" disabled={busy} onClick={onTrend}>{source.trend.title}</button> : source.trend.title}</dd></div>}
-      {source?.node && <div><dt>Research run</dt><dd>{onSource ? <button type="button" className="simple-link" disabled={busy} onClick={onSource}>{source.node.title}</button> : source.node.title}</dd></div>}
+      {source?.trend && <div><dt>Source trend</dt><dd>{onTrend ? <button type="button" className="studio-link simple-link" disabled={busy} onClick={onTrend}>{source.trend.title}</button> : source.trend.title}</dd></div>}
+      {source?.node && <div><dt>Research run</dt><dd>{onSource ? <button type="button" className="studio-link simple-link" disabled={busy} onClick={onSource}>{source.node.title}</button> : source.node.title}</dd></div>}
       {item.createdAt && <div><dt>Made</dt><dd>{formatDate(item.createdAt)}</dd></div>}
     </dl>
     {problem && <p className="results-error" role="alert">{problem}</p>}
     <div className="asset-inspector-actions">
-      <button type="button" className="simple-quiet" disabled={busy} onClick={onOpenFile}>{item.kind === 'video' ? 'Play video' : 'Open asset'}<ArrowRight size={14} aria-hidden="true" /></button>
+      <button type="button" className="studio-quiet simple-quiet" disabled={busy} onClick={onOpenFile}>{item.kind === 'video' ? 'Play video' : 'Open asset'}<ArrowRight size={14} aria-hidden="true" /></button>
       {action && <button type="button" className="simple-primary" {...action.props} onClick={action.onClick}>{action.label}</button>}
-      {onRelated && <button type="button" className="simple-link" disabled={busy} onClick={onRelated}>Related assets<ArrowRight size={14} aria-hidden="true" /></button>}
+      {onRelated && <button type="button" className="studio-link simple-link" disabled={busy} onClick={onRelated}>Related assets<ArrowRight size={14} aria-hidden="true" /></button>}
     </div>
   </div>;
+}
+
+export function AssetInspector({ item, ...details }) {
+  const Icon = assetIcon(item);
+  return <aside className="asset-inspector" aria-label="Selected asset preview">
+    <div className="asset-inspector-head"><span><Icon size={16} aria-hidden="true" /></span><h2>Preview</h2><AssetPreviewStatus item={item} /></div>
+    <AssetPreviewDetails key={item.key} item={item} {...details} />
+  </aside>;
 }
 
 export function AssetPreviewDrawer({ onClose, ...props }) {

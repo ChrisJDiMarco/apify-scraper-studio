@@ -230,7 +230,7 @@ export function buildNav({ viewer: given, layout = 'simple', state = {}, counts 
   const channelNew = Math.max(0, Number(counts.channelNew ?? studio.channelView?.counts?.newTrends) || 0);
   const unread = Math.max(0, Number(inboxUnread) || 0);
   const apifyMissing = Boolean(state?.keys) && !state.keys.APIFY_API_TOKEN;
-  const needsOk = () => (waiting ? { badge: waiting, badgeLabel: `${waiting} ${waiting === 1 ? 'needs' : 'need'} ${studio.capabilities?.editorialTrends ? 'editor review' : 'your OK'}` } : {});
+  const needsOk = () => (waiting && !studio.capabilities?.editorialTrends ? { badge: waiting, badgeLabel: `${waiting} ${waiting === 1 ? 'needs' : 'need'} your OK` } : {});
   const inboxBadge = unread ? { badge: unread, badgeLabel: `${unread} unread` } : {};
 
   const groups = [];

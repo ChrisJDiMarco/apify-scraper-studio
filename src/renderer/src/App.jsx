@@ -1645,7 +1645,7 @@ function StudioApp({ api }) {
   const newWorkspace = switchWorkspace && viewer.isSuperAdmin && can('saveContentWorkspace') ? () => openStudioWith('knowledge', () => setCreateWorkspaceKey((value) => value + 1)) : undefined;
   // The sidebar's model for this layout, with what waits on this person: trends that need their OK (the board knows
   // decisions made a moment ago) and unread Inbox rows. ⌘1–9 walk its order.
-  const nav = buildNav({ ...navBase, layout: mode === 'channel' ? 'channel' : 'unified', askMode: mode === 'classic' ? 'drawer' : 'page', dataToolsOpen: workbenchOpen, counts: { waiting: can('decideResearchTheme') ? classicActions.waiting.length : 0 }, inboxUnread: inboxCount });
+  const nav = buildNav({ ...navBase, layout: mode === 'channel' ? 'channel' : 'unified', askMode: mode === 'classic' ? 'drawer' : 'page', dataToolsOpen: workbenchOpen, counts: { waiting: !studioState.capabilities?.editorialTrends && can('decideResearchTheme') ? classicActions.waiting.length : 0 }, inboxUnread: inboxCount });
   // Advanced pages by their unified ids: a studio view (either edition), Dataset reports ('reports' is Simple's Reports).
   // The research program editor is Workbench → Edit research program: the section last opened is the current item; a
   // program's runs and results (Ask AI, See why, an Inbox row) belong to Research programs.

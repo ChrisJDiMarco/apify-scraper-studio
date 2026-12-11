@@ -92,14 +92,14 @@ export function TrendMarketSignal({ signal, onOpenResults }) {
   </div>;
 }
 
-export function trendMarketSignals(briefing) {
+export function trendMarketSignals(briefing, programId) {
   const signals = new Map();
   const at = id => {
     if (!signals.has(id)) signals.set(id, { count: 0 });
     return signals.get(id);
   };
-  for (const row of briefing?.data?.ranked || []) at(row.target.id).score = row.score;
-  for (const post of briefing?.data?.conversations || []) if (Date.parse(post.expiresAt) > briefing.now) at(post.target.id).count++;
+  for (const row of briefing?.data?.ranked || []) if (!programId || row.programId === programId) at(row.target.id).score = row.score;
+  for (const post of briefing?.data?.conversations || []) if ((!programId || post.programId === programId) && Date.parse(post.expiresAt) > briefing.now) at(post.target.id).count++;
   for (const [id, publication] of Object.entries(briefing?.data?.publications || {})) at(id).publication = publication;
   return signals;
 }

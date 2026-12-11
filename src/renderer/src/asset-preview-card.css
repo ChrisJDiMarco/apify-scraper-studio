@@ -1,4 +1,4 @@
-.simple-shell .simple-page.asset-catalog {
+.studio-frame .simple-page.asset-catalog {
   max-width: 1280px;
   gap: 0;
 }
@@ -47,17 +47,17 @@
 .asset-catalog-head { margin-bottom: 8px; }
 .asset-catalog-viewbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; border-bottom: 1px solid var(--s-line); }
 .asset-catalog-views { display: flex; flex-wrap: wrap; gap: 6px 22px; }
-.simple-shell .asset-catalog-views button { display: flex; align-items: center; gap: 7px; padding: 4px 1px; min-height: 43px; color: var(--s-muted); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: 14px; font-weight: 650; }
-.simple-shell .asset-catalog-views button:hover,
-.simple-shell .asset-catalog-views button[aria-pressed="true"] { color: var(--s-soft-ink); }
-.simple-shell .asset-catalog-views button[aria-pressed="true"] { border-bottom-color: var(--s-soft-ink); }
+.studio-frame .asset-catalog-views button { display: flex; align-items: center; gap: 7px; padding: 4px 1px; min-height: 43px; color: var(--s-muted); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: 14px; font-weight: 650; }
+.studio-frame .asset-catalog-views button:hover,
+.studio-frame .asset-catalog-views button[aria-pressed="true"] { color: var(--s-soft-ink); }
+.studio-frame .asset-catalog-views button[aria-pressed="true"] { border-bottom-color: var(--s-soft-ink); }
 .asset-catalog-views button span { padding: 1px 6px; border-radius: 5px; background: var(--s-soft); color: var(--s-soft-ink); font-size: 12px; }
 .asset-run-notice { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--s-muted); }
 .asset-catalog-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 0 12px; }
-.simple-shell .asset-catalog-controls .simple-search { flex: 1 1 205px; width: auto; min-height: 40px; border-radius: 8px; }
+.studio-frame .asset-catalog-controls .simple-search { flex: 1 1 205px; width: auto; min-height: 40px; border-radius: 8px; }
 .asset-catalog-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
-.simple-shell .asset-catalog-choices select { min-height: 40px; min-width: 0; max-width: 180px; padding: 0 20px 0 8px; border: 1px solid var(--s-line); border-radius: 8px; background-color: var(--s-card); color: var(--s-ink); font-size: 12px; }
-.simple-shell .asset-catalog-choices .asset-more-filters { font-size: 12px; min-height: 40px; padding-inline: 8px; }
+.studio-frame .asset-catalog-choices select { min-height: 40px; min-width: 0; max-width: 180px; padding: 0 20px 0 8px; border: 1px solid var(--s-line); border-radius: 8px; background-color: var(--s-card); color: var(--s-ink); font-size: 12px; }
+.studio-frame .asset-catalog-choices .asset-more-filters { font-size: 12px; min-height: 40px; padding-inline: 8px; }
 .asset-catalog-choices[hidden] { display: none; }
 .asset-catalog-results { min-width: 0; margin-bottom: 16px; }
 .asset-catalog-count { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 32px; }
@@ -77,18 +77,18 @@
 .asset-catalog-row:not(.is-selected):hover { background: var(--s-soft); }
 .asset-catalog-table tr.is-selected th { box-shadow: inset 3px 0 var(--s-soft-ink); }
 .asset-heading-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0 7px; }
-.simple-shell .asset-sort-heading { display: inline-flex; align-items: center; gap: 3px; border: 0; color: var(--s-muted); background: transparent; min-height: 31px; padding: 3px 0; font-size: 12px; font-weight: 650; white-space: nowrap; }
-.simple-shell .asset-sort-heading:hover, .simple-shell .asset-sort-heading:focus-visible { color: var(--s-soft-ink); }
+.studio-frame .asset-sort-heading { border-radius: 3px; display: inline-flex; align-items: center; gap: 3px; border: 0; color: var(--s-muted); background: transparent; min-height: 31px; padding: 3px 0; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.studio-frame .asset-sort-heading:hover:not(:disabled), .studio-frame .asset-sort-heading:focus-visible { color: var(--s-soft-ink); background: transparent; }
 .asset-sort-heading svg.lucide-arrow-down-up { opacity: .62; }
 .asset-catalog-identity { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.simple-shell .asset-catalog-preview-button { display: grid; place-items: center; flex: none; width: 35px; height: 36px; border-radius: 7px; border: 1px solid transparent; background: var(--s-soft); color: var(--s-soft-ink); padding: 0; }
-.simple-shell .asset-catalog-preview-button:hover { border-color: var(--s-soft-ink); }
+.studio-frame .asset-catalog-preview-button { display: grid; place-items: center; flex: none; width: 35px; height: 36px; border-radius: 7px; border: 1px solid transparent; background: var(--s-soft); color: var(--s-soft-ink); padding: 0; }
+.studio-frame .asset-catalog-preview-button:hover:not(:disabled) { background: var(--s-soft); color: var(--s-soft-ink); border-color: var(--s-soft-ink); }
 .asset-catalog-name { min-width: 0; display: grid; gap: 2px; justify-items: start; }
-.simple-shell :is(.asset-catalog-title,.asset-catalog-trend) { display: block; max-width: 100%; border: 0; padding: 1px 0; background: transparent; text-align: left; overflow-wrap: anywhere; }
-.simple-shell .asset-catalog-title { font-size: 14px; font-weight: 700; color: var(--s-ink); line-height: 1.23; }
-.simple-shell .asset-catalog-trend { display: inline; color: var(--s-muted); font-size: 12px; line-height: 1.26; font-weight: 520; }
-.simple-shell .asset-catalog-trend svg { vertical-align: -2px; margin-right: 3px; }
-.simple-shell :is(.asset-catalog-title,.asset-catalog-trend):hover { color: var(--s-soft-ink); text-decoration: underline; text-underline-offset: 2px; }
+.studio-frame :is(.asset-catalog-title,.asset-catalog-trend) { display: block; max-width: 100%; border: 0; padding: 1px 0; min-height: 0; border-radius: 2px; background: transparent; text-align: left; overflow-wrap: anywhere; }
+.studio-frame .asset-catalog-title { font-size: 14px; font-weight: 700; color: var(--s-ink); line-height: 1.23; }
+.studio-frame .asset-catalog-trend { display: inline; color: var(--s-muted); font-size: 12px; line-height: 1.26; font-weight: 520; }
+.studio-frame .asset-catalog-trend svg { vertical-align: -2px; margin-right: 3px; }
+.studio-frame :is(.asset-catalog-title,.asset-catalog-trend):hover:not(:disabled) { background: transparent; color: var(--s-soft-ink); text-decoration: underline; text-underline-offset: 2px; }
 .asset-catalog-table td.asset-catalog-format { font-size: 12px; overflow-wrap: anywhere; }
 .asset-catalog-format :is(strong,small) { display: block; font-size: 12px; }
 .asset-catalog-format small { color: var(--s-muted); }
@@ -133,15 +133,17 @@
   .asset-catalog-table .asset-format-column, .asset-catalog-table .asset-catalog-format { display: none; }
   .asset-status-column { width: 77px; }
   .asset-catalog-table :is(th,td) { padding-inline: 7px; }
-  .simple-shell .asset-catalog-controls .simple-search,
-  .simple-shell .asset-catalog-choices select,
-  .simple-shell .asset-sort-heading,
-  .simple-shell .asset-catalog-preview-button,
+  .studio-frame .asset-catalog-controls .simple-search,
+  .studio-frame .asset-catalog-choices select,
+  .studio-frame .asset-sort-heading,
+  .studio-frame .asset-catalog-preview-button,
   .asset-inspector-actions :is(.simple-primary,.simple-quiet,.simple-link) { min-height: 44px; }
-  .simple-shell .asset-catalog-preview-button { width: 44px; }
+  .studio-frame .asset-catalog-preview-button { width: 44px; }
   .asset-catalog-identity { gap: 6px; }
   .asset-catalog-mobile-format { display: block; color: var(--s-muted); font-size: 12px; font-weight: 500; }
   .asset-catalog-head { align-items: flex-start; }
   .asset-catalog-views { gap: 3px 12px; }
-  .simple-shell .asset-catalog-views button { font-size: 12px; }
+  .studio-frame .asset-catalog-views button { font-size: 12px; }
 }
+
+.studio-frame .asset-catalog :is(.asset-catalog-views button, .asset-sort-heading, .asset-catalog-preview-button, .asset-catalog-title, .asset-catalog-trend):focus-visible { outline: 2px solid var(--s-focus); outline-offset: 2px; }

@@ -2609,6 +2609,11 @@ const helpMoney = (value) => (Number.isFinite(Number(value)) ? Math.round(Number
 const helpThemes = (run) => (run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []);
 const isQuickScan = (run) => run?.origin === 'quick-scan';
 function helpReviewFacts(run) {
+  if (run.editorialOutcome && !isQuickScan(run)) {
+    const { surfaced, watched, incomplete } = run.editorialOutcome;
+    const reportRequests = new Set((run.reportRunIds || []).map(link => link.themeId));
+    return { discovery: { surfaced, watched, incomplete, reportsAvailable: (run.themes || []).filter(theme => !reportRequests.has(theme.id)).length } };
+  }
   if (run.status !== 'awaiting-review' || isQuickScan(run)) return {};
   const review = { undecided: 0, approvedAwaitingReports: 0, skipped: 0, watching: 0 };
   for (const theme of helpThemes(run)) {
@@ -2851,10 +2856,10 @@ function helpAttention(studio, scope = {}, ready = helpReadyTrends(), adoptions 
   const kitRuns = contentRuns.filter((run) => run.kit); const kitIds = new Set(kitRuns.map((run) => run.id));
   const channels = helpChannels(); const channelName = (id) => channels.find((row) => row.id === id)?.name || id;
   for (const run of [...researchRuns, ...contentRuns.filter((row) => !row.kit)].filter((row) => ['failed', 'partial'].includes(row.status) && helpAgo(row.updatedAt || row.createdAt) <= 7).slice(0, 2)) add(`“${run.title}” didn’t finish`, String(run.message || '').slice(0, 160) || 'It stopped before the end. Finished work is kept.', 'retry-run', run.title);
-  const reviewing = researchRuns.filter((run) => run.status === 'awaiting-review' && !isQuickScan(run));
+  const reviewing = WEB_RUNTIME ? [] : researchRuns.filter((run) => run.status === 'awaiting-review' && !isQuickScan(run));
   const waiting = reviewing.flatMap((run) => helpThemes(run).filter((theme) => theme.disposition !== 'watch' && !run.decisions?.[theme.id]).map(() => run));
-  if (waiting.length) { const oldest = Math.max(...waiting.map((run) => helpAgo(run.createdAt)).filter(Number.isFinite), 0); add(`${helpPlural(waiting.length, 'trend')} ${waiting.length === 1 ? 'needs' : 'need'} ${WEB_RUNTIME ? 'editor review' : 'your OK'}`, oldest >= 1 ? `The oldest has waited ${helpPlural(Math.floor(oldest), 'day')}.` : 'Found today.', 'open-tab', 'trends'); }
-  const approved = reviewing.flatMap((run) => helpThemes(run).filter((theme) => run.decisions?.[theme.id] === 'approved'));
+  if (waiting.length) { const oldest = Math.max(...waiting.map((run) => helpAgo(run.createdAt)).filter(Number.isFinite), 0); add(`${helpPlural(waiting.length, 'trend')} ${waiting.length === 1 ? 'needs' : 'need'} your OK`, oldest >= 1 ? `The oldest has waited ${helpPlural(Math.floor(oldest), 'day')}.` : 'Found today.', 'open-tab', 'trends'); }
+  const approved = helpReportCandidates(researchRuns);
   if (approved.length) add(`Reports can be written for ${helpPlural(approved.length, 'trend')}`, 'Write reports to get each trend’s report and toolkit.', 'write-reports');
   const seenKeys = new Set();
   for (const run of kitRuns) {
@@ -2890,13 +2895,21 @@ function helpStudio(programIds) {
   const studio = contentWorkspace.publicState();
   return Array.isArray(programIds) ? programScope.scopeStudio(studio, new Set(programIds)) : studio;
 }
+function helpReportCandidates(researchRuns) {
+  return researchRuns.filter(run => !isQuickScan(run) && !run.workflow && (run.editorialFlow || (!WEB_RUNTIME && run.status === 'awaiting-review')))
+    .flatMap(run => {
+      const reports = new Set((run.reportRunIds || []).map(link => link.themeId));
+      return helpThemes(run).filter(theme => run.decisions?.[theme.id] === 'approved' && !reports.has(theme.id));
+    });
+}
+
 function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
   const data = loadData(); const studio = helpStudio(scope.programs);
   const workspace = (studio.workspaces || []).find((row) => row.id === studio.activeWorkspaceId) || {};
   const researchRuns = studio.researchRuns || []; const contentRuns = studio.contentRuns || []; const programs = studio.programs || [];
   const fullRuns = researchRuns.filter((run) => !isQuickScan(run));
   const kitRuns = contentRuns.filter((run) => run.kit); const kitIds = new Set(kitRuns.map((run) => run.id));
-  const reviewing = researchRuns.filter((run) => run.status === 'awaiting-review');
+  const reviewing = WEB_RUNTIME ? [] : researchRuns.filter((run) => run.status === 'awaiting-review');
   const done = (run) => (run.jobs || []).filter((job) => job.status === 'succeeded').length;
   const folders = new Map(); for (const run of kitRuns) { const key = run.kit.sourceKey; if (!folders.has(key)) folders.set(key, []); folders.get(key).push(run); }
   const view = page && typeof page === 'object' ? page : {};
@@ -2927,11 +2940,12 @@ function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
     quickScans: researchRuns.filter(isQuickScan).slice(0, 5).map((run) => ({ title: run.title, topic: run.quickScan?.topic || '', status: run.status, stage: run.stage, window: run.quickScan?.lookbackHours ? `last ${run.quickScan.lookbackHours} hours` : run.window?.startAt ? `since ${run.window.startAt}` : '', platforms: run.quickScan?.platforms || [], started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), postsKept: run.counts?.platforms || null, themes: helpThemes(run).slice(0, 6).map((theme) => String(theme.name || '').slice(0, 120)), message: String(run.message || '').slice(0, 300), ...(run.scanReport ? { report: String(run.scanReport.title || '').slice(0, 160), reportStatus: run.scanReport.reason === 'budget' ? 'skipped (AI cap)' : String(run.scanReport.status || '') } : run.quickScan?.report === false ? { reportStatus: 'off' } : {}) })),
     workingNow: activeWorkSummary(),
     trends: {
+      ...WEB_RUNTIME && { automaticDiscovery: true },
       // run tells two runs' trends of the same name apart; history is what was decided about the trend before.
       waiting: reviewing.flatMap((run) => helpThemes(run).filter((theme) => !run.decisions?.[theme.id]).map((theme) => ({ run, theme }))).slice(0, 20).map(({ run, theme }) => { const before = past(run, theme); return { name: String(theme.name || '').slice(0, 120), why: String(theme.description || theme.summary || '').slice(0, 200), run: helpRunLabel(run, programs), ...(before ? { history: before } : {}) }; }),
       // Decided while the run still waits for review, so Undo still works.
       decided: reviewing.flatMap((run) => helpThemes(run).filter((theme) => ['approved', 'passed'].includes(run.decisions?.[theme.id])).map((theme) => ({ name: String(theme.name || '').slice(0, 120), decision: run.decisions[theme.id] === 'approved' ? 'yes' : 'skipped', by: run.decisionsBy?.[theme.id]?.name || '', run: helpRunLabel(run, programs) }))).slice(0, 20),
-      approvedAwaitingReports: reviewing.flatMap((run) => helpThemes(run).filter((theme) => run.decisions?.[theme.id] === 'approved').map((theme) => String(theme.name || '').slice(0, 120))).slice(0, 20),
+      [WEB_RUNTIME ? 'availableForReports' : 'approvedAwaitingReports']: helpReportCandidates(researchRuns).map(theme => String(theme.name || '').slice(0, 120)).slice(0, 20),
       reportsBeingWritten: contentRuns.filter((run) => !run.kit && ['queued', 'running'].includes(run.status)).map((run) => String(run.title || '').slice(0, 120)).slice(0, 10),
       // Reports ready, with which channels said they use it (and when they plan to) or not.
       ready: ready.slice(0, 15).map((trend) => { const answers = adoptions.filter((row) => row.themeId === trend.themeId); return { name: String(trend.name || '').slice(0, 120), report: String((trend.reportAssets || []).find((asset) => asset.id === trend.primaryReportId)?.title || trend.reportAssets?.[0]?.title || '').slice(0, 160), using: answers.filter((row) => row.status === 'using').map((row) => channelName(row.channelId)), notUsing: answers.filter((row) => row.status === 'not-using').map((row) => channelName(row.channelId)), planned: answers.filter((row) => row.status === 'using' && row.plannedFor).map((row) => `${channelName(row.channelId)} ${row.plannedFor}`) }; }),

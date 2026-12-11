@@ -98,6 +98,7 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram =
     let rows = reportFiles.get(asset.runId); if (!rows) { rows = []; reportFiles.set(asset.runId, rows); }
     rows.push(asset);
   }
+  const programs = new Map(list(contentStudio.programs).map(program => [program.id, program.name]));
   const repository = new Map(list(contentStudio.themes).map((theme) => [theme.id, theme]));
   const ready = new Map();
   for (const run of list(contentStudio.researchRuns)) {
@@ -128,6 +129,10 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram =
         themeId: theme.id, name: theme.name || tracked.name || 'Untitled trend', description: theme.description || tracked.description || '',
         category: theme.scoring?.taxonomy?.category && theme.scoring.taxonomy.category !== 'UNMAPPED' ? theme.scoring.taxonomy.category : theme.taxonomyCategory || '',
         priorityTier: tier, priority: PRIORITY[tier] || null, evidenceCount: Number(theme.evidenceCount ?? list(theme.evidenceIds).length) || 0,
+        programId: run.programId, programName: programs.get(run.programId) || '',
+        detectionCount: theme.scoring?.detectionCount ?? theme.detectionCount ?? tracked.detectionCount,
+        platforms: list(theme.platforms),
+        ...(theme.breakingNews ? { breakingNews: { officialUpdateId: theme.breakingNews.officialUpdateId || '' } } : {}),
         readyAt, researchRunId: run.id, reportRunId: report?.id || '',
         ...(run.editorialFlow ? { surfaced: true, hasUpdate: ['development', 'resurfacing'].includes(theme.editorial?.kind) || Boolean(original.breakingNews?.updatedAt && original.breakingNews.updatedAt !== original.breakingNews.eventAt), change: theme.editorial?.newInformation || theme.editorialJudgement?.change || '',
           source: original.breakingNews?.sources?.find(source => /^https:\/\//i.test(source?.url || ''))?.url || '' } : {}),

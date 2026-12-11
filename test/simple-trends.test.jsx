@@ -27,35 +27,35 @@ function trends({ runs, services = api(), viewer = admin, capabilities, marketBr
 }
 
 describe('Simple Trends', () => {
-  it('opens the actionable editorial review queue from Ask AI without asking a question', async () => {
+  it('ignores an old saved search, clears new searches on exit, and retires the approval queue', () => {
+    const runs = [{ id: 'latest', workspaceId: 'ws', programId: 'p', editorialFlow: true, status: 'succeeded',
+      discoveredThemes: [theme('gsc', 'Search Console reporting'), theme('map', 'Map Pack changes'), { ...theme('watch', 'Keep watching'), disposition: 'watch' }],
+      decisions: { gsc: 'approved', map: 'approved' } }];
     const services = api({ askHelp: vi.fn() });
-    const run = { id: 'latest', workspaceId: 'ws', programId: 'p', editorialFlow: true, status: 'awaiting-review' };
-    const runs = [
-      { ...run, discoveredThemes: [
-        theme('pending', 'Needs evidence checked'),
-        { ...theme('watch', 'Keep watching'), disposition: 'watch' },
-        theme('surfaced', 'Already surfaced'),
-      ], decisions: { surfaced: 'approved' } },
-      { ...run, id: 'older', status: 'finished', discoveredThemes: [theme('closed', 'Closed review')] },
-    ];
     function Studio() {
-      const [tab, setTab] = React.useState('ask');
-      return <ViewerContext.Provider value={admin}><SimpleMode api={services} state={{
-        keys: { APIFY_API_TOKEN: true },
-        contentStudio: { ...studio(runs), capabilities: { editorialTrends: true } },
-      }} action={async (work) => work()} tab={tab} onTab={setTab} tabs={['home', 'trends', 'ask']} /></ViewerContext.Provider>;
+      const [tab, setTab] = React.useState('trends');
+      return <ViewerContext.Provider value={admin}>
+        <button type="button" onClick={() => setTab('ask')}>Go to chat</button>
+        <button type="button" onClick={() => setTab('trends')}>Go to trends</button>
+        <SimpleMode api={services} state={{ keys: { APIFY_API_TOKEN: true },
+          contentStudio: { ...studio(runs), capabilities: { editorialTrends: true } } }}
+          action={async work => work()} tab={tab} onTab={setTab} tabs={['home', 'trends', 'ask']} />
+      </ViewerContext.Provider>;
     }
-
+    localStorage.setItem('studio.choice.member-alex.trends.filters', JSON.stringify({ query: 'old filter' }));
     render(<Studio />);
-    const review = screen.getByRole('button', { name: /1 trend needs editor review/i });
-    expect(screen.queryByText(/waiting for your OK/i)).not.toBeInTheDocument();
-    fireEvent.click(review);
-    expect(await screen.findByRole('tab', { name: 'All Trends', selected: true })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Needs editor review', pressed: true })).toBeInTheDocument();
-    const table = screen.getByRole('table');
-    expect(within(table).getByRole('row', { name: /Needs evidence checked/ })).toBeInTheDocument();
-    expect(within(table).queryByText(/Already surfaced|Keep watching|Closed review/)).not.toBeInTheDocument();
-    expect(services.askHelp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: 'All Trends' }));
+    const search = () => screen.getByRole('searchbox', { name: 'Search trends' });
+    expect(search()).toHaveValue('');
+    fireEvent.change(search(), { target: { value: 'Map' } });
+    expect(screen.getByText('1 of 2 trends match')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to chat' }));
+    expect(screen.queryByText(/needs editor review|waiting for your OK/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to trends' }));
+    expect(search()).toHaveValue('');
+    expect(screen.getByText('2 trends')).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Keep watching' })).not.toBeInTheDocument();
   });
 
   it('shows confirmed news in List independently of Share of Conversation rankings', async () => {
@@ -75,9 +75,9 @@ describe('Simple Trends', () => {
       { ...programRun, id: 'social', createdAt: '2026-12-08T14:00:00Z', discoveredThemes: [weaker, stronger, pending], decisions: { weaker: 'approved', stronger: 'approved' } },
     ] });
     fireEvent.click(screen.getByRole('tab', { name: 'All Trends' }));
-    const list = screen.getByRole('table');
-    expect(within(list).getAllByRole('rowheader').filter(cell => cell.scope === 'row')[0]).toHaveTextContent(google.name);
-    expect(within(list).getByRole('row', { name: /Google announces a rollout/ })).toHaveTextContent('Available to the team');
+    const list = screen.getByRole('region', { name: 'All trends' });
+    expect(within(list).getAllByRole('article')[0]).toHaveTextContent(google.name);
+    expect(within(list).getByRole('article', { name: google.name })).toHaveTextContent('Available to the team');
     expect(readTrendOpportunities).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('tab', { name: 'All Opportunities' }));
@@ -113,7 +113,9 @@ describe('Simple Trends', () => {
     expect(within(recommended).getByRole('link', { name: 'Join on X' })).toHaveAttribute('href', url);
     expect(screen.queryByText(historical.name)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'All Trends' }));
-    expect(within(screen.getByRole('table')).getByText(historical.name)).toBeVisible();
+    const all = screen.getByRole('region', { name: 'All trends' });
+    expect(within(all).getByText(historical.name)).toBeVisible();
+    expect(within(all).getByRole('link', { name: 'Join on X' })).toHaveAttribute('href', url);
   });
 
   it('says a research run stopped, with Try again, instead of “all caught up”', async () => {

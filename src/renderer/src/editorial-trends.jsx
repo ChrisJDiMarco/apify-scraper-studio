@@ -1,11 +1,12 @@
 import React, { useId, useState } from 'react';
-import { ArrowRight, ArrowUpRight, MessagesSquare, Search, TriangleAlert } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, LayoutList, MessagesSquare, Search, Sparkles, TrendingUp, TriangleAlert, X } from 'lucide-react';
 import { MomentumBadge, MOMENTUM_COPY, Sparkline } from './trend-pulse.jsx';
 import { stageOf } from './trend-stage.js';
 import { can, writeProps } from './viewer.js';
 import { number } from './ui.jsx';
 import { ShowMore } from './trend-kanban.jsx';
-import { PAGE } from './trend-filters.js';
+import { filterCards, PAGE } from './trend-filters.js';
+import { moveTab } from './tab-keys.js';
 import { ConversationCard, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
 import { trendSummary } from './trend-copy.js';
 import './editorial-trends.css';
@@ -19,7 +20,48 @@ const RECOMMENDATION_LABELS = {
 };
 const SCAN_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll, onReview, onConversations, reviewCount = 0 }) {
+const TABS = [['recommended', 'Recommended', Sparkles], ['list', 'All Trends', LayoutList], ['opportunities', 'All Opportunities', TrendingUp]];
+const DESCRIPTIONS = {
+  recommended: 'The stories most worth your attention from the latest research.',
+  list: 'Browse trends and their latest conversations.',
+  opportunities: 'Find conversations your brand can join.',
+};
+
+export function TrendsHeader({ layout, onLayout, titleRef, children }) {
+  return <header className="trends-header">
+    <div><h1 ref={titleRef} tabIndex={-1}>Trends</h1><p>{DESCRIPTIONS[layout]}</p></div>
+    <div className="trends-header-controls">
+      <div className="trends-tabs" role="tablist" aria-label="Trends views" onKeyDown={moveTab}>
+        {TABS.map(([id, label, Icon]) => <button type="button" role="tab" key={id} data-spot={`trends.layout-${id}`}
+          aria-selected={layout === id} tabIndex={layout === id ? 0 : -1} onClick={() => onLayout(id)}>
+          <Icon size={15} aria-hidden="true" />{label}
+        </button>)}
+      </div>
+      {children && <div className="trends-header-actions">{children}</div>}
+    </div>
+  </header>;
+}
+
+function activeConversations(briefing, programId) {
+  const byTrend = new Map();
+  for (const post of briefing?.data?.conversations || []) {
+    if ((programId && post.programId !== programId) || !(Date.parse(post.expiresAt) > briefing.now)) continue;
+    const key = post.target.id;
+    if (!byTrend.has(key)) byTrend.set(key, []);
+    byTrend.get(key).push(post);
+  }
+  return byTrend;
+}
+
+function TrendPair({ children, post, briefing, urgent, title }) {
+  return <li className="recommended-pair">
+    <article className="recommended-item" aria-label={title} data-urgent={urgent || undefined}>{children}</article>
+    {post ? <ConversationCard post={post} now={briefing.now} sample={briefing.data.sample} as="aside" join paired />
+      : <aside className="market-empty" aria-label={`Opportunities for ${title}`}><MessagesSquare size={17} aria-hidden="true" /><div><strong>{briefing?.error ? 'Opportunities unavailable' : briefing && !briefing.data ? 'Checking for conversations…' : 'No active conversation'}</strong><p>Recent posts that match this trend appear here.</p></div></aside>}
+  </li>;
+}
+
+export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll, onConversations }) {
   const titleId = useId();
   const [expanded, setExpanded] = useState(false);
   const data = briefing?.data;
@@ -29,20 +71,13 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
   const scans = (data?.editorialScans || []).filter(inProgram);
   const incomplete = scans.filter(scan => scan.incomplete);
   const watched = scans.reduce((count, scan) => count + scan.watched, 0);
-  const conversations = new Map();
+  const conversations = activeConversations(briefing, programId);
   const rank = new Map((data?.ranked || []).filter(inProgram).map(row => [row.target.id, row]));
-  for (const post of data?.conversations || []) {
-    if (!inProgram(post) || Date.parse(post.expiresAt) <= briefing.now) continue;
-    const key = post.target.id;
-    if (!conversations.has(key)) conversations.set(key, []);
-    conversations.get(key).push(post);
-  }
   return <section className="recommended-trends" aria-labelledby={titleId}>
     <header className="recommended-heading">
       <div><h2 id={titleId}>Recommended trends</h2>
         {scans.length > 0 && <p>{scans.length === 1 ? (scans[0].legacy ? 'Latest research with reports' : 'Latest research scan') : `Latest scans across ${number(scans.length)} programs`} · <time dateTime={scans[0].at}>{SCAN_DATE.format(Date.parse(scans[0].at))}</time>{data.sample && ' · Sample data'}</p>}
       </div>
-      {onReview && reviewCount > 0 && <button className="market-text-button" type="button" onClick={onReview}>Needs editor review <span className="simple-pill">{number(reviewCount)}</span><ArrowRight size={14} aria-hidden="true" /></button>}
     </header>
     {incomplete.length > 0 && <div className="recommended-status recommended-warning" role="status">
       <TriangleAlert size={17} aria-hidden="true" /><div><strong>Coverage incomplete</strong>
@@ -58,10 +93,9 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
         const reason = trendSummary(row.reason, { limit: 160 });
         const why = reason && reason.toLowerCase() !== summary.toLowerCase() ? reason
           : score?.reason || (urgent ? 'New evidence supports a time-sensitive update.' : 'Recent research found supporting evidence.');
-        return <li key={`${row.programId}:${row.target.id}`} className="recommended-pair">
-          <article className="recommended-item" data-urgent={urgent || undefined}>
+        return <TrendPair key={`${row.programId}:${row.target.id}`} post={post} briefing={briefing} urgent={urgent} title={row.title}>
             <div className="recommended-meta"><strong>{RECOMMENDATION_LABELS[row.kind]}</strong>{!programId && <span>{row.program}</span>}</div>
-            <h3><button type="button" className="simple-trend-open" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
+            <h3><button type="button" className="trends-story-title" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
             {summary && <p>{summary}</p>}
             <div className="recommended-reason"><strong>Why recommended</strong><p>{why}</p></div>
             <div className="recommended-signals">
@@ -76,10 +110,7 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
                 {row.kind === 'official' ? 'Read announcement' : 'Read evidence'} <ArrowUpRight size={14} aria-hidden="true" />
               </a>}
             </div>
-          </article>
-          {post ? <ConversationCard post={post} now={briefing.now} sample={data.sample} as="aside" join paired />
-            : <aside className="market-empty"><MessagesSquare size={17} aria-hidden="true" /><div><strong>No active conversation</strong><p>New conversations appear here when recent posts match this trend.</p></div></aside>}
-        </li>;
+        </TrendPair>;
       })}
     </ul> : <div className="recommended-status" role="status"><div>
       <strong>{briefing?.error ? 'Recommendations are temporarily unavailable' : briefing && !data ? 'Checking the latest scan…'
@@ -94,88 +125,89 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
 }
 
 
-// The caller provides the editorial feed order from the trend board, newest first.
-export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, onWrite, onReview, viewer, busy, marketBriefing, onOpenResults, reviewOnly = false, onReviewFilter }) {
+// Both roles pass their scoped trends in feed order, newest first.
+export function EditorialTrends({ cards, trendOf = () => null, onOpen, onWrite, viewer, busy, marketBriefing, programId, onOpenResults, onConversations, controls }) {
+  const [query, setQuery] = useState('');
   const [momentum, setMomentum] = useState('all');
   const [category, setCategory] = useState('');
   const [limit, setLimit] = useState(TREND_PAGE_SIZE);
-  const editor = can(viewer, 'decideResearchTheme');
-  const writer = can(viewer, 'approveResearchThemes') && can(viewer, 'continueResearchRun');
+  const writer = onWrite && can(viewer, 'approveResearchThemes') && can(viewer, 'continueResearchRun');
   const stories = new Set();
   const titles = new Set();
-  const rows = cards.filter(card => !['passed', 'archived'].includes(card.stage)).flatMap(card => {
+  const rows = cards.filter(card => !['potential', 'passed', 'archived'].includes(card.stage)).flatMap(card => {
     const observed = trendOf(card);
-    if (reviewOnly && (card.stage !== 'potential' || !card.canDecide)) return [];
     const story = JSON.stringify([card.programId, observed?.trendId || card.themeId]);
     const title = JSON.stringify([card.programId, card.name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()]);
-    if (!reviewOnly && (stories.has(story) || titles.has(title))) return [];
+    if (stories.has(story) || titles.has(title)) return [];
     stories.add(story);
     titles.add(title);
     return [{ card, observed, momentum: observed?.momentum || (card.detectionCount === 1 ? 'new' : null) }];
   });
   const categories = [...new Set(rows.map(({ card }) => card.category).filter(Boolean))].sort();
-  const matches = rows.filter(row => (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
+  const searched = new Set(filterCards(rows.map(row => row.card), { query }));
+  const matches = rows.filter(row => searched.has(row.card) && (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
   const isFading = row => row.momentum === 'fading' && row.observed?.momentumBasis?.missedRuns >= 2;
-  const groups = [['Active', matches.filter(row => !isFading(row))], ['Fading', matches.filter(isFading)]].filter(([, items]) => items.length);
-  const ordered = groups.flatMap(([, items]) => items);
-  const visible = new Set(ordered.slice(0, limit));
+  const visible = [...matches.filter(row => !isFading(row)), ...matches.filter(isFading)].slice(0, limit);
   const select = (value) => { setMomentum(value); setLimit(TREND_PAGE_SIZE); };
-  const marketSignals = trendMarketSignals(marketBriefing);
+  const search = (value) => { setQuery(value); setLimit(TREND_PAGE_SIZE); };
+  const clear = () => { search(''); select('all'); setCategory(''); };
+  const marketSignals = trendMarketSignals(marketBriefing, programId);
+  const conversations = activeConversations(marketBriefing, programId);
   function renderRow({ card, observed, momentum }) {
     const stage = stageOf(card);
     const officialOnly = card.platforms?.length === 1 && card.platforms[0] === 'google';
     const latestPosts = officialOnly ? null : observed?.latestPosts;
     const share = officialOnly ? null : observed?.latestSharePct;
     const newsLabel = card.breakingNews?.officialUpdateId ? 'Confirmed by Google' : card.breakingNews ? 'Breaking news' : '';
-    const summary = trendSummary(card.editorial?.newInformation || card.judgement?.change || card.description);
-    return <tr key={card.key}>
-      <td className="editorial-momentum">{momentum ? <MomentumBadge momentum={momentum} /> : <span className="editorial-muted">—</span>}</td>
-      <th scope="row" className="editorial-story">
-        <button type="button" className="simple-trend-open" onClick={() => onOpen(card)}>{card.name}</button>
-        {summary && <p>{summary}</p>}
-        {newsLabel && <span className="editorial-news">{newsLabel}</span>}
+    const summary = trendSummary(card.editorial?.newInformation || card.judgement?.change || card.description, { limit: 175 });
+    const post = conversations.get(card.themeId)?.[0];
+    return <TrendPair key={card.key} post={post} briefing={marketBriefing} title={card.name} urgent={Boolean(newsLabel)}>
+      <div className="recommended-meta">
+        {newsLabel && <strong>{newsLabel}</strong>}
+        {momentum && <MomentumBadge momentum={momentum} />}
+        {!programId && card.programName && <span>{card.programName}</span>}
+        <span>{card.channelStatus || (card.stage === 'approved' ? 'Available to the team' : stage.label)}</span>
+      </div>
+      <h3><button type="button" className="trends-story-title" onClick={() => onOpen(card)}>{card.name}</button></h3>
+      {summary && <p>{summary}</p>}
+      <div className="trends-story-stats">
         <TrendMarketSignal signal={marketSignals.get(card.themeId)} onOpenResults={onOpenResults} />
-      </th>
-      <td className="editorial-spark">{!officialOnly && observed?.spark?.length ? <Sparkline points={observed.spark} width={66} height={24} label={`Posts by run, oldest first: ${observed.spark.join(', ')}`} /> : <span className="editorial-muted">—</span>}</td>
-      <td className="editorial-numeric" title={Number.isFinite(latestPosts) ? 'Posts in the latest observation' : 'Cited sources in this trend'}>{Number.isFinite(latestPosts) ? number(latestPosts) : card.evidenceCount && !officialOnly ? number(card.evidenceCount) : '—'}</td>
-      <td className="editorial-numeric">{Number.isFinite(share) ? `${share.toLocaleString(undefined, { maximumFractionDigits: 2 })}%` : '—'}</td>
-      <td className="editorial-state">
-        <strong>{card.stage === 'potential' ? 'Needs editor review' : card.stage === 'approved' && !card.editorialFlow ? 'Ready to write' : stage.label}</strong>
-        {card.stage === 'potential' && editor && <button className="studio-link" type="button" onClick={() => onReview(card)}>Review<ArrowRight size={12} aria-hidden="true" /></button>}
-        {card.stage === 'approved' && writer && !marketBriefing?.data?.sample && <button className="studio-link" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>Write report<ArrowRight size={12} aria-hidden="true" /></button>}
-        {card.stage === 'ready' && <button className="studio-link" type="button" onClick={() => onOpen(card, 'report')}>Read report<ArrowRight size={12} aria-hidden="true" /></button>}
-        {card.needsAttention && <button className="studio-link" type="button" onClick={() => onOpen(card)}>See why<ArrowRight size={12} aria-hidden="true" /></button>}
-      </td>
-    </tr>;
+        {Number.isFinite(latestPosts) ? <span>{number(latestPosts)} posts in the latest run</span> : card.evidenceCount > 0 && <span>{number(card.evidenceCount)} sources</span>}
+        {Number.isFinite(share) && <span title="This topic’s share of retained posts in its latest observation">{share.toLocaleString(undefined, { maximumFractionDigits: 2 })}% of posts</span>}
+        {!officialOnly && observed?.spark?.length > 0 && <Sparkline points={observed.spark} width={58} height={20} label={`Posts by run, oldest first: ${observed.spark.join(', ')}`} />}
+      </div>
+      <div className="recommended-actions">
+        <button type="button" className="market-text-button" onClick={() => onOpen(card)}>View trend <ArrowRight size={14} aria-hidden="true" /></button>
+        {card.stage === 'approved' && writer && !marketBriefing?.data?.sample && <button className="market-text-button" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>Write report <ArrowRight size={14} aria-hidden="true" /></button>}
+        {card.stage === 'ready' && <button className="market-text-button" type="button" onClick={() => onOpen(card, 'report')}>Read report <ArrowRight size={14} aria-hidden="true" /></button>}
+        {onConversations && conversations.get(card.themeId)?.length > 1 && <button className="market-text-button" type="button" onClick={() => onConversations(card.themeId)}>More conversations <ArrowRight size={14} aria-hidden="true" /></button>}
+      </div>
+    </TrendPair>;
   }
-  return <section className="editorial-trends" aria-label="Trend feed">
+  return <section className="editorial-trends" aria-label="All trends">
     <div className="editorial-tools">
       <div className="editorial-segments" role="group" aria-label="Filter by momentum">
         {[['all', 'All'], ...FILTERS.map(id => [id, MOMENTUM_COPY[id].label])].map(([id, label]) => {
           const count = rows.filter(row => id === 'all' || row.momentum === id).length;
-          return <button type="button" key={id} aria-pressed={momentum === id} onClick={() => select(id)}>{label}<span>{number(count)}</span></button>;
+          return <button type="button" key={id} disabled={id !== 'all' && count === 0 && momentum !== id} aria-pressed={momentum === id} onClick={() => select(id)}>{label}<span>{number(count)}</span></button>;
         })}
-        {editor && onReviewFilter && <button type="button" aria-pressed={reviewOnly} onClick={() => { onReviewFilter(!reviewOnly); select('all'); setCategory(''); }}>Needs editor review</button>}
       </div>
       <div className="editorial-search-tools">
+        {controls}
         {categories.length > 0 && <select aria-label="Category" value={category} onChange={event => { setCategory(event.target.value); setLimit(TREND_PAGE_SIZE); }}><option value="">All categories</option>{categories.map(name => <option key={name}>{name}</option>)}</select>}
-        <label className="simple-search editorial-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search trends" placeholder="Search trends" value={filters.query} onChange={event => { setLimit(TREND_PAGE_SIZE); onFilters({ ...filters, query: event.target.value }); }} /></label>
+        <div className="editorial-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search trends" placeholder="Search trends" value={query} onChange={event => search(event.target.value)} />
+          {query && <button type="button" aria-label="Clear search" onClick={() => search('')}><X size={14} aria-hidden="true" /></button>}
+        </div>
       </div>
     </div>
-    {matches.length > 0 && <p className="editorial-muted editorial-count" role="status">Showing {number(visible.size)} of {number(matches.length)} {matches.length === 1 ? 'trend' : 'trends'}</p>}
-    <div className="editorial-table-wrap" role="region" aria-label="Trends table" tabIndex={0}>
-      <table className="editorial-table">
-        <thead><tr><th scope="col">Momentum</th><th scope="col">Trend</th><th scope="col">Posts per run</th><th scope="col" className="editorial-numeric">Posts</th><th scope="col" className="editorial-numeric" title="This topic’s share of retained posts in its latest observation">Post share</th><th scope="col">Status</th></tr></thead>
-        {groups.map(([label, items]) => {
-          const displayed = items.filter(row => visible.has(row));
-          return displayed.length > 0 && <tbody key={label} aria-label={label}>
-            <tr className="editorial-group"><th scope="rowgroup" colSpan={6}>{label} <span>{number(items.length)}</span></th></tr>
-            {displayed.map(renderRow)}
-          </tbody>;
-        })}
-        {!matches.length && <tbody><tr><td colSpan={6} className="editorial-empty">No trends match these filters.</td></tr></tbody>}
-      </table>
-    </div>
-    <ShowMore left={matches.length - visible.size} batchSize={TREND_PAGE_SIZE} onMore={() => setLimit(value => value + TREND_PAGE_SIZE)} />
+    <p className="editorial-count" role="status">{query.trim() || matches.length !== rows.length
+      ? `${number(matches.length)} of ${number(rows.length)} trends match`
+      : `${number(rows.length)} ${rows.length === 1 ? 'trend' : 'trends'}`}</p>
+    {visible.length < matches.length && <small className="editorial-count">Showing the first {number(visible.length)}</small>}
+    {visible.length ? <ul className="recommended-list">{visible.map(renderRow)}</ul>
+      : <div className="recommended-status"><div><strong>{rows.length ? 'No matching trends' : 'No trends available'}</strong>
+        {rows.length > 0 && <button type="button" className="market-text-button" onClick={clear}>Clear filters</button>}
+      </div></div>}
+    <ShowMore left={matches.length - visible.length} batchSize={TREND_PAGE_SIZE} onMore={() => setLimit(value => value + TREND_PAGE_SIZE)} />
   </section>;
 }
