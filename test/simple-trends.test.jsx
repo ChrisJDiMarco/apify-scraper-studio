@@ -27,6 +27,37 @@ function trends({ runs, services = api(), viewer = admin, capabilities, marketBr
 }
 
 describe('Simple Trends', () => {
+  it('opens the actionable editorial review queue from Ask AI without asking a question', async () => {
+    const services = api({ askHelp: vi.fn() });
+    const run = { id: 'latest', workspaceId: 'ws', programId: 'p', editorialFlow: true, status: 'awaiting-review' };
+    const runs = [
+      { ...run, discoveredThemes: [
+        theme('pending', 'Needs evidence checked'),
+        { ...theme('watch', 'Keep watching'), disposition: 'watch' },
+        theme('surfaced', 'Already surfaced'),
+      ], decisions: { surfaced: 'approved' } },
+      { ...run, id: 'older', status: 'finished', discoveredThemes: [theme('closed', 'Closed review')] },
+    ];
+    function Studio() {
+      const [tab, setTab] = React.useState('ask');
+      return <ViewerContext.Provider value={admin}><SimpleMode api={services} state={{
+        keys: { APIFY_API_TOKEN: true },
+        contentStudio: { ...studio(runs), capabilities: { editorialTrends: true } },
+      }} action={async (work) => work()} tab={tab} onTab={setTab} tabs={['home', 'trends', 'ask']} /></ViewerContext.Provider>;
+    }
+
+    render(<Studio />);
+    const review = screen.getByRole('button', { name: /1 trend needs editor review/i });
+    expect(screen.queryByText(/waiting for your OK/i)).not.toBeInTheDocument();
+    fireEvent.click(review);
+    expect(await screen.findByRole('tab', { name: 'All Trends', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Needs editor review', pressed: true })).toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('row', { name: /Needs evidence checked/ })).toBeInTheDocument();
+    expect(within(table).queryByText(/Already surfaced|Keep watching|Closed review/)).not.toBeInTheDocument();
+    expect(services.askHelp).not.toHaveBeenCalled();
+  });
+
   it('shows confirmed news in List independently of Share of Voice rankings', async () => {
     const google = { ...theme('official', 'Google announces a rollout'), platforms: ['google'], breakingNews: { officialUpdateId: 'google' } };
     const stronger = theme('stronger', 'Larger opening');

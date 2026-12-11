@@ -101,7 +101,7 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
     const observed = trendOf(card);
     return { card, observed, momentum: observed?.momentum || (card.detectionCount === 1 ? 'new' : null) };
   });
-  const matches = rows.filter(row => (!reviewOnly || row.card.stage === 'potential') && (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
+  const matches = rows.filter(row => (!reviewOnly || (row.card.stage === 'potential' && row.card.canDecide)) && (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
   const isFading = row => row.momentum === 'fading' && row.observed?.momentumBasis?.missedRuns >= 2;
   const groups = [['Active', matches.filter(row => !isFading(row))], ['Fading', matches.filter(isFading)]].filter(([, items]) => items.length);
   const ordered = groups.flatMap(([, items]) => items);
