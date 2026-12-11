@@ -89,7 +89,7 @@ function publicKitRun(run, channelId, editionId = 'general') {
 // cancelled before any report, shows nothing ready; an approved theme is ready when the report run its research run lists
 // first for it succeeded. Across runs a theme is ready if any of those succeeded, and the newest one supplies readyAt
 // (its newest report file) and the report assets.
-function readyTrends(contentStudio = {}) {
+function readyTrends(contentStudio = {}, { includeApproved = false, perProgram = false } = {}) {
   const contentRuns = new Map(list(contentStudio.contentRuns).map((run) => [run.id, run]));
   // Report files grouped by run once, so finding a theme's brief is a lookup, not a scan of every asset.
   const reportFiles = new Map();
@@ -102,17 +102,21 @@ function readyTrends(contentStudio = {}) {
   const ready = new Map();
   for (const run of list(contentStudio.researchRuns)) {
     const discovered = list(run.discoveredThemes).length ? run.discoveredThemes : list(run.themes);
-    if (!discovered.length || run.status === 'awaiting-review' || (run.status === 'cancelled' && !list(run.reportRunIds).length)) continue;
+    if (!discovered.length || (!includeApproved && run.status === 'awaiting-review') || (run.status === 'cancelled' && !list(run.reportRunIds).length)) continue;
     const approved = new Map(list(run.themes).map((theme) => [theme.id, theme]));
     for (const original of discovered) {
-      const theme = approved.get(original?.id); if (!theme) continue;
+      const theme = approved.get(original?.id);
+      if (!theme || (includeApproved && run.archivedThemes?.[theme.id])) continue;
       const entry = list(run.reportRunIds).find((row) => row.themeId === theme.id);
       const report = entry && contentRuns.get(entry.runId);
-      if (report?.status !== 'succeeded') continue;
-      const files = reportFiles.get(report.id) || [];
+      const reportReady = report?.status === 'succeeded';
+      const approvedForHome = includeApproved && run.decisions?.[theme.id] === 'approved';
+      if (!reportReady && !approvedForHome) continue;
+      const files = reportReady ? reportFiles.get(report.id) || [] : [];
       const newestFile = [...files].sort(newestFirst('createdAt'))[0];
-      const readyAt = newestFile?.createdAt || report.updatedAt || report.createdAt || run.createdAt || '';
-      const previous = ready.get(theme.id);
+      const readyAt = newestFile?.createdAt || (reportReady ? report.updatedAt || report.createdAt : '') || run.createdAt || '';
+      const key = perProgram ? JSON.stringify([run.programId, theme.id]) : theme.id;
+      const previous = ready.get(key);
       if (previous && !(time(readyAt) > time(previous.readyAt))) continue;
       const primary = files.find((asset) => asset.deliverableId === 'editorial-toolkit') || files.find((asset) => asset.deliverableId === 'evidence-report') || null;
       const tracked = repository.get(theme.id) || {};
@@ -121,11 +125,11 @@ function readyTrends(contentStudio = {}) {
       // (autoApproveThemes) is said as such, not as a person.
       const by = run.decisionsBy?.[theme.id];
       const decidedBy = by ? { name: String(by.name || ''), at: by.at || null, auto: by.id === 'system', note: typeof by.note === 'string' ? by.note : '', channels: list(by.channels).filter((id) => typeof id === 'string') } : null;
-      ready.set(theme.id, {
+      ready.set(key, {
         themeId: theme.id, name: theme.name || tracked.name || 'Untitled trend', description: theme.description || tracked.description || '',
         category: theme.scoring?.taxonomy?.category && theme.scoring.taxonomy.category !== 'UNMAPPED' ? theme.scoring.taxonomy.category : theme.taxonomyCategory || '',
         priorityTier: tier, priority: PRIORITY[tier] || null, evidenceCount: Number(theme.evidenceCount ?? list(theme.evidenceIds).length) || 0,
-        readyAt, researchRunId: run.id, reportRunId: report.id,
+        readyAt, researchRunId: run.id, reportRunId: reportReady ? report.id : '',
         reportAssets: files.map(({ id, title, deliverableId }) => ({ id, title: title || '', deliverableId })),
         primaryReportId: primary?.id || null, briefEditedAt: primary?.edited?.at || null, decidedBy,
       });

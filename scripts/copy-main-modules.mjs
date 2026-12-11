@@ -118,6 +118,7 @@ const copies = [
   ['src/shared/research-quick-scan.js', 'out/shared/research-quick-scan.js'], // quick scans sized from chat
   ['src/shared/research-scan-report.js', 'out/shared/research-scan-report.js'], // a quick scan's short trends report
   ['src/shared/quick-scan.json', 'out/shared/quick-scan.json'],
+  ['src/shared/market-conversations.js', 'out/shared/market-conversations.js'],
   ['src/shared/trend-history.js', 'out/shared/trend-history.js'], // trends linked across runs (Trend tracker)
   ['src/shared/research-schedule.js', 'out/shared/research-schedule.js'],
   ['src/shared/recurring-trends.js', 'out/shared/recurring-trends.js'],

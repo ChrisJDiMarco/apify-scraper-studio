@@ -12,6 +12,7 @@ const voice = require('../shared/share-of-voice');
 const programScope = require('./program-scope');
 const { summarizeInfluencers } = require('./program-influencers');
 const recurring = require('../shared/recurring-trends');
+const { freshConversations, compareConversations, CONVERSATION_WINDOW } = require('../shared/market-conversations');
 const { matchingOfficialUpdate, sameBreakingStory } = require('../shared/news-identity');
 const { mergeOfficialSearchUpdates } = require('./official-search-updates');
 const { trendSimilarity } = require('../shared/trend-history');
@@ -92,7 +93,7 @@ const LEGACY_SEMRUSH_BRAND_FIELDS = Object.freeze({
 // onRunEvent (optional) hears when a run started from an Ask AI conversation reaches a point worth posting there (a quick
 // scan's trends report, trends waiting for an OK, reports written, a stop): { type, key, identityId, conversationId, run,
 // report?, error?, attempt? } → { messageId } | null (src/main/ask-followups.js). It never fails a run.
-function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerCapabilities, getCallerPrograms, trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates } = {}) {
+function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], readDataset, emit = () => {}, emitProgress = null, cancelProvider = () => {}, generateImage, publishCampaign, capabilities = () => ({}), importSource, openFile, clock = () => new Date(), defaultWorkspaceId = 'general', actor = () => SYSTEM, getAiProvider, getCallerRole, getCallerChannel = () => null, getCallerCapabilities, getCallerPrograms, trackJob, onRunEvent, routing: routingHost = null, generateVideo = null, hooks = {}, isWorkflowCall = () => false, workspacePolicy = null, saveCoalesceMs = 0, getWorkspaceId = () => '', isDraining = () => false, suggestVoiceTracking, voiceProfiles = () => [], studioOrigin = () => '', readOfficialSearchUpdates } = {}) {
   if (!root || typeof runAI !== 'function') throw new Error('Studio storage and AI host are required.');
   // One workspace or several (src/main/workspace-policy.js). Single mode keeps one workspace of the package's edition,
   // shown as policy.name (Main); the others are hidden (archived), never deleted. See migrateWorkspacePolicy below.
@@ -3557,6 +3558,70 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         if (posts.length >= limit) return copy(posts);
       }
       return copy(posts);
+    },
+    // This Home read uses saved evidence only. Channel owners see trends offered to their channel.
+    readMarketBriefing() {
+      const result = { news: [], lead: null, conversations: [], hasRecentSocialEvidence: false };
+      const studio = state.workspaces.find(row => row.id === currentWorkspaceId());
+      const channel = getCallerChannel();
+      const capabilities = callerCaps();
+      if (!studio || channel === '' || (!capabilities.has('*') && !capabilities.has(channel ? 'readAssets' : 'readResearch'))) return result;
+      const scope = callerPrograms();
+      const now = clock().getTime();
+      const programs = new Map(state.programs.filter(row => row.workspaceId === studio.id && (!scope || scope.has(row.id)))
+        .map(row => [row.id, row]));
+      const source = api.trendSource();
+      const researchRuns = source.researchRuns.filter(run => programs.has(run.programId) && run.origin !== 'quick-scan');
+      const runById = new Map(researchRuns.map(run => [run.id, run]));
+      const trends = require('./channel-view').readyTrends({ ...source, researchRuns }, { includeApproved: !channel, perProgram: true });
+      const candidates = [];
+      const evidence = new Map();
+      const conversations = new Map();
+      for (const trend of trends) {
+        const run = runById.get(trend.researchRunId);
+        if (run.archivedThemes?.[trend.themeId] || (channel && trend.decidedBy?.channels.length && !trend.decidedBy.channels.includes(channel))) continue;
+        const theme = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes).find(row => row.id === trend.themeId);
+        if (!theme) continue;
+        const target = { kind: 'trend', id: theme.id, runId: run.id, page: 'trends', tab: 'overview' };
+        const detail = theme.editorial?.newInformation || theme.editorialJudgement?.change || trend.description;
+        const readyAge = now - Date.parse(trend.readyAt);
+        if (!result.lead && readyAge >= 0 && readyAge < 7 * 86400000) {
+          result.lead = { title: trend.name, detail, kind: 'recent', at: trend.readyAt, target };
+        }
+        const news = theme.breakingNews;
+        const at = news?.officialUpdateId ? news.updatedAt || news.eventAt : news?.eventAt;
+        const age = now - Date.parse(at);
+        if (news?.key && age >= 0 && age < 48 * 3600000) {
+          candidates.push({ news, item: { key: news.key, title: news.headline || trend.name, detail: news.development || detail,
+            kind: news.officialUpdateId ? 'official' : 'breaking', at, target } });
+        }
+        if (run.origin === 'official-search' || Date.parse(run.createdAt) <= now - CONVERSATION_WINDOW) continue;
+        if (!evidence.has(run.id)) {
+          let items = [];
+          try { items = read(runPath(run.id, 'evidence.json')).items || []; }
+          catch (error) { if (error.code !== 'ENOENT') throw error; }
+          evidence.set(run.id, new Map(items.map(post => [post.id, post])));
+        }
+        const index = evidence.get(run.id);
+        const posts = (theme.evidenceIds || []).flatMap(id => index.has(id) ? [index.get(id)] : []);
+        const program = programs.get(run.programId);
+        const brand = program.shareOfVoice?.brands?.[0];
+        const brandName = brand?.name || program.brand?.name || studio.knowledge?.name || (studio.editionId === 'semrush' ? 'Semrush' : '');
+        for (const post of freshConversations(posts, now, [brandName, ...(brand?.aliases || [])])) {
+          if (!conversations.has(post.key)) conversations.set(post.key, { ...post, target, trend: trend.name, context: String(detail || '').slice(0, 180) });
+        }
+      }
+      const seen = [];
+      for (const { news, item } of candidates.sort((a, b) => Date.parse(b.item.at) - Date.parse(a.item.at))) {
+        if (seen.some(previous => sameBreakingStory(previous, news))) continue;
+        seen.push(news);
+        result.news.push(item);
+      }
+      result.conversations = [...conversations.values()].sort((a, b) => compareConversations(a, b, now));
+      result.hasRecentSocialEvidence = result.conversations.length > 0 || researchRuns.some(run =>
+        run.origin !== 'official-search' && Date.parse(run.createdAt) > now - CONVERSATION_WINDOW &&
+        ['x', 'linkedin', 'reddit'].some(platform => run.coverage?.platformCounts?.[platform] > 0));
+      return result;
     },
     // ---------- Prompt Library (SPEC-2 §A; the logic is in prompt-lab.js). Prompts are per workspace: the active one. ----------
     listPrompts: payload => promptLab().listPrompts(payload),

@@ -34,6 +34,29 @@ async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(pro
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it('limits Home opportunities to approved trends, recent evidence and the caller’s program and workspace', async () => {
+    let day = 20;
+    const h = harness({ clock: () => new Date(`2026-09-${day}T18:00:00Z`) });
+    const run = await discover(h);
+    const theme = run.themes[0];
+    expect(h.api.readMarketBriefing().conversations).toEqual([]);
+    h.api.decideResearchTheme({ runId: run.id, themeId: theme.id, decision: 'approved' });
+    expect(h.api.readMarketBriefing()).toMatchObject({
+      lead: { target: { id: theme.id, runId: run.id } },
+      conversations: expect.arrayContaining([expect.objectContaining({ platform: 'x', target: expect.objectContaining({ id: theme.id }) })]),
+    });
+    const scoped = createContentWorkspace({ ...h.deps, getCallerPrograms: () => new Set(['different-program']) });
+    expect(scoped.readMarketBriefing().conversations).toEqual([]);
+    const viewer = createContentWorkspace({ ...h.deps, getCallerCapabilities: () => ['core'] });
+    expect(viewer.readMarketBriefing().conversations).toEqual([]);
+    const channel = createContentWorkspace({ ...h.deps, getCallerChannel: () => 'channel-a' });
+    expect(channel.readMarketBriefing().conversations).toEqual([]);
+    const other = h.api.publicState().workspaces.find(row => row.id !== run.workspaceId);
+    expect(h.api.withWorkspace(other.id, () => h.api.readMarketBriefing().conversations)).toEqual([]);
+    day = 24;
+    expect(h.api.readMarketBriefing().conversations).toEqual([]);
+  });
+
   it('serves collected program evidence only in its workspace and program scope', async () => {
     const datasets = [{ id: 'dataset-a', name: 'Test evidence', platform: 'x', itemCount: 5 }];
     const h = harness({ datasets });

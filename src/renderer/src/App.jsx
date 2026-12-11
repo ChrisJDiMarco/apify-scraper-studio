@@ -34,6 +34,7 @@ import { useAnnouncingApi } from './help-images.js';
 import { defaultProgram, lastProgramId } from './choices.js';
 import { nextSteps, setupChecklist } from './next-steps.js';
 import { briefingData, briefingMarkdown } from './weekly-briefing.jsx';
+import { ConversationOpportunities, MarketAttention, useMarketBriefing } from './market-briefing.jsx';
 import { useConfirm } from './confirm-dialog.jsx';
 import { SheetsView } from './sheets-view.jsx';
 import { SimpleMode } from './simple-mode.jsx';
@@ -1583,13 +1584,19 @@ function StudioApp({ api }) {
   const voiceScopeKey = JSON.stringify([viewer.id, workspaceKey, roleKey, Boolean(viewer.preview), viewer.viewAs?.memberId, can('readTrendPosts'), can('saveShareOfVoice')]);
   const keepVoiceOnReload = web && Boolean(state.viewer?.id) && !viewer.preview;
   const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : '';
+  const channelView = studioState.channelView;
+  const marketBriefing = useMarketBriefing({
+    api, enabled: !loading && voiceTab === 'home' && can('readMarketBriefing') && (mode === 'channel' ? channelAllowed('trends') : can('readTrendPosts')),
+    scope: JSON.stringify([voiceScopeKey, viewer.programIds, voicePrograms.map(row => row.id)]),
+    revision: mode === 'channel' ? list(channelView?.trends).map(row => [row.themeId, row.readyAt, row.briefEditedAt]).join('|')
+      : list(studioState.researchRuns).map(run => [run.id, run.updatedAt, run.decidedAt]).join('|'),
+  });
   const voiceOverview = useShareOfVoiceOverview({
     api, programs: voicePrograms, scopeKey: voiceScopeKey,
     rememberOnReload: keepVoiceOnReload,
-    active: !loading && voiceAllowed && (voiceTab === 'home' || voiceTab === 'share-of-voice'),
+    active: !loading && voiceAllowed && (voiceTab === 'share-of-voice' || (voiceTab === 'home' && !marketBriefing)),
   });
   const askImagesReady = Boolean(studioState.capabilities?.askImagesConfigured ?? studioState.capabilities?.imagesConfigured);
-  const channelView = studioState.channelView;
   const dismiss = () => { setError(''); setNotice(''); };
   const inWorkspace = (run) => !studioState.activeWorkspaceId || !run.workspaceId || run.workspaceId === studioState.activeWorkspaceId;
   // New › Workspace and the switcher's New workspace: Brand knowledge's new-workspace form, for a real admin.
@@ -1698,7 +1705,9 @@ function StudioApp({ api }) {
           onOpenTrend={(themeId) => { goChannel('trends'); setChannelTrendFocus(themeId || ''); }} onOpenFolder={(themeId) => goChannel('assets', themeId || '')} onOpenTab={(tab) => goChannel(tab)} />
         : channelTab === 'home'
         ? <div className="wb-page simple-page"><header className="wb-head"><div><h1>Home</h1><p>{viewer.channelName || 'Your channel'}</p></div></header>
-          {voiceHome}
+          <MarketAttention briefing={marketBriefing} onOpen={openTarget} />
+          <ConversationOpportunities briefing={marketBriefing} onOpen={openTarget} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} />
+          {!marketBriefing && voiceHome}
           {channelNext.length > 0 && <section className="wb-card voice-roll-card" aria-labelledby="channel-home-next">
             <h2 id="channel-home-next">Next up</h2>
             <ul className="wb-list">{channelNext.map(({ label, request }) => <li key={label}>
@@ -1719,7 +1728,7 @@ function StudioApp({ api }) {
           : <ChannelTrends onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
     </main>
     : mode === 'simple'
-      ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={state} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>
+      ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={state} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} marketBriefing={marketBriefing} onOpenVoice={voiceAllowed ? () => goSimple('share-of-voice') : undefined} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>
       : <main className="workspace" key={`classic-${roleEpoch}`}>
         <Header title={classicTitle} workspaceName={contentWorkspace?.name || (web ? 'Shared studio' : 'Workspace')} busy={busy} background={backgroundLabels} onRefresh={() => runAction(refresh)} />
         <div className={`content${active === 'sheets' ? ' content-fill' : active === 'chat' ? ' content-fit' : ''}`} ref={contentRef}>

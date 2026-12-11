@@ -69,6 +69,7 @@
     "deletePlaybook": "studio:deletePlaybook",
     "readTrendHistory": "studio:readTrendHistory",
     "readTrendPosts": "studio:readTrendPosts",
+    "readMarketBriefing": "studio:readMarketBriefing",
     "readShareOfVoiceOverview": "studio:readShareOfVoiceOverview",
     "configureShareOfVoice": "studio:configureShareOfVoice",
     "readShareOfVoice": "studio:readShareOfVoice",
