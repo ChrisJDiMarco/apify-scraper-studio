@@ -68,3 +68,16 @@ describe('publication comparison coverage', () => {
     expect(results.marketMovement(report, '2026-11-18')).toMatchObject({ status: 'measured', delta: 0 });
   });
 });
+
+it('normalizes approved account profiles and verifies the exact public post author', () => {
+  const official = results.officialAccountUrl('https://linkedin.com/company/ExampleBrand/?trk=public', 'linkedin');
+  expect(official).toBe('https://www.linkedin.com/company/examplebrand');
+  expect(results.officialAccountUrl('https://linkedin.com/posts/examplebrand', 'linkedin')).toBe('');
+  expect(results.officialAccountUrl('https://twitter.com/ExampleBrand', 'x')).toBe('https://x.com/examplebrand');
+  const post = { url: 'https://www.linkedin.com/feed/update/urn:li:activity:7412345678901234567',
+    reactions: 10, comments: 3, scrapedAt: '2026-12-08T17:00:00Z', authorUrl: official };
+  const row = results.publicationLink(post.url);
+  expect(results.officialAccountFor(official, 'linkedin', [official])).toBe(official);
+  expect(results.linkedinMeasurement(post, row, official)).toMatchObject({ metrics: { reactions: 10, comments: 3 } });
+  expect(results.linkedinMeasurement({ ...post, authorUrl: 'https://www.linkedin.com/company/other' }, row, official)).toBeNull();
+});

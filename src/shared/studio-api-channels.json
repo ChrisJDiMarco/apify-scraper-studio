@@ -97,6 +97,7 @@
     "readTrendOpportunities": "studio:readTrendOpportunities",
     "readMarketBriefing": "studio:readMarketBriefing",
     "readPublicationResults": "studio:readPublicationResults",
+    "recordTrendPublication": "studio:recordTrendPublication",
     "refreshLinkedInPublication": "studio:refreshLinkedInPublication",
     "savePublicationObservation": "studio:savePublicationObservation",
     "savePublicationReminder": "studio:savePublicationReminder",

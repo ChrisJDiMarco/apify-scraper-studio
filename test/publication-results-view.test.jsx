@@ -134,3 +134,21 @@ it('keeps inputs when a publication save fails and disables recording in role pr
   open({ viewer: { preview: true, allowed: ['readPublicationResults'], roleAllowed: ['readPublicationResults', 'setAssetStatus'] } });
   expect(await screen.findByRole('button', { name: 'Record publication' })).toBeDisabled();
 });
+
+it('opens a channel owner’s reminder directly in the form and records external work', async () => {
+  const plan = { id: 'publication-plan:commitment:2026-12-08', themeId: 'theme-1', channelId: 'social', title: 'Search release',
+    dueAt: '2026-12-08T12:00:00Z' };
+  const recordTrendPublication = vi.fn(async () => ({ publicationId: 'publication-1' }));
+  render(<PublicationResultsView api={{ recordTrendPublication, readPublicationResults: async () => ({ entries: [], total: 0 }) }}
+    viewer={{ role: 'channel', channelId: 'social', allowed: ['readPublicationResults', 'recordTrendPublication'] }}
+    state={{ contentStudio: { activeWorkspaceId: 'semrush' }, resultNotices: { commitments: [plan], plans: [plan] } }}
+    request={{ section: 'upcoming', planId: plan.id }} onNavigate={() => {}} onOpenTarget={() => {}} />);
+  const form = within(screen.getByRole('dialog', { name: 'Record publication' }));
+  expect(form.getByText('Search release')).toBeVisible();
+  fireEvent.change(form.getByLabelText('Publication title'), { target: { value: 'Community post' } });
+  fireEvent.change(form.getByLabelText('Live link'), { target: { value: 'https://example.com/post' } });
+  fireEvent.click(form.getByRole('button', { name: 'Save publication' }));
+  await waitFor(() => expect(recordTrendPublication).toHaveBeenCalledWith(expect.objectContaining({
+    themeId: 'theme-1', channelId: 'social', title: 'Community post', publishedAt: '2026-12-08', link: 'https://example.com/post',
+  })));
+});

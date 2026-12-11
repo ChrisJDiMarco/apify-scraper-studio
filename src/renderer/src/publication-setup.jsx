@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { isSemrushLinkedInPost, publicationAccountKey, publicationLink, publicationReportingDay } from '../../shared/publication-placement.mjs';
+import { isSemrushLinkedInPost, officialAccountFor, publicationAccountKey, publicationLink, publicationReportingDay } from '../../shared/publication-placement.mjs';
 
 function localPublicationStamp(value) {
   if (!value?.includes('T')) return '';
@@ -27,7 +27,7 @@ export function publicationFields(fields, details = {}) {
   };
 }
 
-export function PublicationSetup({ link, details = {}, required = false, compact = false, linkedinRefreshAvailable }) {
+export function PublicationSetup({ link, details = {}, required = false, compact = false, linkedinRefreshAvailable, officialSocialAccounts = null }) {
   const knownAt = details.publishedAt || '';
   const localStamp = localPublicationStamp(knownAt);
   const today = localPublicationStamp(new Date().toISOString()).slice(0, 10);
@@ -39,7 +39,11 @@ export function PublicationSetup({ link, details = {}, required = false, compact
   const destination = publicationLink(raw && (/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw.replace(/^\/+/, '')}`));
   const linkedin = destination?.platform === 'linkedin';
   const semrush = publicationAccountKey(account, destination?.platform) === 'semrush';
-  const semrushPost = isSemrushLinkedInPost({ ...destination, account, distribution: sponsored ? 'paid' : 'organic' });
+  const officialProfiles = officialSocialAccounts?.[destination?.platform] || [];
+  const confirmedAccount = officialAccountFor(account, destination?.platform, officialProfiles);
+  const realLinkedInPost = officialSocialAccounts
+    ? linkedin && !sponsored && Boolean(confirmedAccount) && /^\d{15,22}$/.test(destination.providerId)
+    : isSemrushLinkedInPost({ ...destination, account, distribution: sponsored ? 'paid' : 'organic' });
   const reportingDay = publicationReportingDay(publishedAtFor(day, time, knownAt));
   const displayDay = reportingDay && new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(reportingDay));
   const field = compact ? 'studio-field' : undefined;
@@ -55,7 +59,10 @@ export function PublicationSetup({ link, details = {}, required = false, compact
     {time && displayDay && <p className={hint}>Reporting date · {displayDay} UTC in Results and Share of Voice.</p>}
     <label className={field}><span>Publishing account <small>(optional)</small></span><input name="account" type="text" maxLength={160}
       placeholder={linkedin ? 'e.g. Semrush' : 'Account or publication name'} value={account} onChange={event => setAccount(event.target.value)} /></label>
-    {linkedin && !semrush && <button className={compact ? 'studio-quiet small' : 'simple-quiet results-account-choice'} type="button" onClick={() => setAccount('Semrush')}>Use Semrush company account</button>}
+    {officialProfiles.length > 0 && <div className="results-actions">{officialProfiles.map(url =>
+      <button key={url} className={compact ? 'studio-quiet small' : 'simple-quiet results-account-choice'} type="button" onClick={() => setAccount(url)}
+        aria-pressed={confirmedAccount === url}>Use {url.split('/').at(-1)} account</button>)}</div>}
+    {!officialSocialAccounts && linkedin && !semrush && <button className={compact ? 'studio-quiet small' : 'simple-quiet results-account-choice'} type="button" onClick={() => setAccount('Semrush')}>Use Semrush company account</button>}
     <label className={compact ? 'studio-check' : 'results-checkbox'}><input type="checkbox" name="distribution" value="paid" checked={sponsored}
       onChange={event => setSponsored(event.target.checked)} /><span>Sponsored publication</span></label>
     {linkedin && <div className={`publication-measurement-hint ${hint}`}>
@@ -63,10 +70,10 @@ export function PublicationSetup({ link, details = {}, required = false, compact
         ? 'Add the publishing account and time to use day-7 benchmarks.'
         : !time ? 'Add the publication time to use day-7 benchmarks.'
           : 'Day-7 benchmarks appear after 10 comparable organic posts from this account.'}</p>
-      {semrushPost && linkedinRefreshAvailable !== undefined && <p>{linkedinRefreshAvailable
+      {realLinkedInPost && linkedinRefreshAvailable !== undefined && <p>{linkedinRefreshAvailable
         ? 'This post qualifies for public LinkedIn count refresh. Golden Thread verifies the author when it checks the post.'
         : 'Public LinkedIn refresh is unavailable in this workspace. You can record counts manually.'}</p>}
-      {semrush && !semrushPost && !sponsored && <p>Paste the direct LinkedIn post link to qualify for public-count refresh.</p>}
+      {(confirmedAccount || (!officialSocialAccounts && semrush)) && !realLinkedInPost && !sponsored && linkedin && <p>Paste the direct LinkedIn post link to qualify for public-count refresh.</p>}
     </div>}
   </>;
 }

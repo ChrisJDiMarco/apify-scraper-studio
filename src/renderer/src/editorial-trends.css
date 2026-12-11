@@ -54,7 +54,19 @@
 .recommended-item h3 { margin-block: 5px 3px; font-size: 17px; }
 .recommended-item h3 .simple-trend-open { font-size: inherit; }
 .recommended-item > p { margin: 0; color: var(--s-ink); font-size: 14px; }
-.recommended-item > .recommended-reason { margin-top: 4px; color: var(--s-muted); font-size: 13px; }
+.recommended-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.recommended-item { display: flex; flex-direction: column; align-items: stretch; }
+.recommended-reason { margin-block: 12px 8px; padding: 9px 11px; background: color-mix(in srgb, var(--s-card) 44%, var(--s-soft)); border-radius: 7px; font-size: 13px; }
+.recommended-reason strong { display: block; color: var(--s-soft-ink); }
+.recommended-reason p { margin: 3px 0 0; }
+.recommended-signals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 9px; }
+.recommended-signals > * { display: inline-flex; align-items: center; gap: 7px; color: var(--s-muted); font: inherit; font-size: 12px; line-height: 1.3; text-align: left; }
+.recommended-signals button { cursor: pointer; background: none; border: 0; padding-block: 3px; padding-inline-end: 0; }
+.recommended-signals > * + * { border-inline-start: 1px solid var(--s-line); padding-inline-start: 13px; }
+.recommended-signals button:hover span { color: var(--s-soft-ink); text-decoration: underline; }
+.recommended-signals > * > strong { color: var(--s-ink); font-size: 20px; font-variant-numeric: tabular-nums; }
+.recommended-signals small { display: block; font-size: 10px; }
+.recommended-item .recommended-actions { margin-top: auto; border-top: 1px solid var(--s-line); }
 .recommended-actions { margin-top: 9px; }
 .recommended-actions .simple-quiet { min-height: 36px; }
 .recommended-status { display: flex; align-items: flex-start; gap: 9px; color: var(--s-ink); }
@@ -64,3 +76,5 @@
   .recommended-item, .recommended-status { padding: 13px; }
   .recommended-actions .simple-quiet, .studio-frame .recommended-actions .market-text-button { min-height: 44px; }
 }
+
+@media (max-width: 760px) { .recommended-pair { grid-template-columns: 1fr; gap: 6px; } }

@@ -852,7 +852,7 @@ function StudioApp({ api }) {
     if (!target?.kind) return;
     const { kind, id = '', page = '' } = target;
     if (kind === 'prompt') { openPrompt(id); return; }
-    if (kind === 'publication' || kind === 'publication-plan') { openRoute({ kind: 'page', page: 'calendar', id, section: kind === 'publication-plan' ? 'upcoming' : '' }); return; }
+    if (kind === 'publication' || kind === 'publication-plan') { openRoute({ kind: 'page', page: 'calendar', id: kind === 'publication' ? id : '', planId: kind === 'publication-plan' ? id : '', section: kind === 'publication-plan' ? 'upcoming' : '' }); return; }
     // A note's Inbox row: the report (or the channel's brief) opens with its notes panel at that note.
     if (target.noteId && id) requestNoteFocus(id, target.noteId);
     if (mode === 'channel') {
@@ -1136,11 +1136,11 @@ function StudioApp({ api }) {
     if (page === 'share-of-voice' && simpleAllowed(page)) { goSimple(page, { voice: route.voice || null }); return; }
     if (mode === 'channel' && page === 'calendar' && channelAllowed('calendar')) {
       if (channelTab !== 'calendar' && !guard.confirmLeave()) return;
-      withViewTransition(() => { setResultsRequest({ id: route.id || '', section: route.section || '', voice: route.voice }); setChannelTab('calendar'); });
+      withViewTransition(() => { setResultsRequest({ id: route.id || '', planId: route.planId || '', section: route.section || '', voice: route.voice }); setChannelTab('calendar'); });
       return;
     }
     if (mode === 'channel') { if (page === 'program' && channelIds.includes('programs')) { goChannel('programs'); showChannelProgram(String(route.id || ''), route.section); } else goChannel(channelAllowed(page) ? page : channelIds.includes('home') ? 'home' : 'trends'); return; }
-    if (page === 'calendar') { if (simpleAllowed('calendar')) goSimple('calendar', { result: { id: route.id || '', section: route.section || '', voice: route.voice } }); return; }
+    if (page === 'calendar') { if (simpleAllowed('calendar')) goSimple('calendar', { result: { id: route.id || '', planId: route.planId || '', section: route.section || '', voice: route.voice } }); return; }
     if (page === 'program' && route.run) { if (!can('readStudioRun') || !openProgramPage(route.id, 'runs', route.run)) setNotice('This research run is unavailable.'); return; }
     if (page === 'program' && route.section === 'share-of-voice') { if (!openProgramPage(route.id, route.section)) setNotice('This research program is unavailable.'); return; }
     if (page === 'program') { if (route.section) openProgramSection(route.section, route.id); else openProgram(route.id); return; }

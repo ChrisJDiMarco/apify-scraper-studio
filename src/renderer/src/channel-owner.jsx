@@ -1,3 +1,4 @@
+import { PublicationRecordForm } from './publication-record-form.jsx';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, Clapperboard, ChevronDown, ChevronLeft, ChevronRight, CircleStop, ClipboardCopy, Clock, Download, ExternalLink, FileText, FolderDown, FolderOpen, Image as ImageIcon, LayoutList, LayoutTemplate, Link2, LoaderCircle, MessageSquareQuote, Pencil, RefreshCw, RotateCcw, Send, Sparkles, SquareKanban, TriangleAlert, TrendingUp } from 'lucide-react';
 import { MarkdownContent } from './markdown-content.jsx';
@@ -10,7 +11,6 @@ import { ReportDocument } from './report-editor/ReportDocument.jsx';
 import { liveDocsOn } from './report-editor/NoteCount.jsx';
 import { CalendarView } from './calendar-view.jsx';
 import { LINK_COPIED, linkFor } from './deep-links.js';
-import { FollowTrendButton } from './trend-page.jsx';
 import { decidedLine } from './trend-pulse.jsx';
 import { ConversationOpportunities, MarketAttention, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
 import { RecommendedTrends } from './editorial-trends.jsx';
@@ -241,6 +241,8 @@ function AnswerReadOnly({ api, answer, describedBy }) {
 function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describedBy, onAnswer }) {
   const [editing, setEditing] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const canRecord = typeof api?.recordTrendPublication === 'function' && can(viewer, 'recordTrendPublication');
   const [refocus, setRefocus] = useState(false);
   const after = useRef(null);
   const yes = useRef(null);
@@ -252,7 +254,7 @@ function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describ
   useEffect(() => { if (editing) yes.current?.focus(); }, [editing]);
   const answeredBy = answer && answer.byMe === false && answer.byName ? <p className="channel-answered-by">Answered by {answer.byName}{answer.at ? ` · ${formatDay(answer.at)}` : ''}</p> : null;
   const closeLink = () => { setLinkOpen(false); setRefocus(true); };
-  const addLink = <button ref={after} type="button" className="studio-link" data-spot="trends.link" aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => setLinkOpen(true)}><Link2 size={14} aria-hidden="true" />Add published link</button>;
+  const addLink = <button ref={after} type="button" className="studio-link" data-spot="trends.link" aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => canRecord ? setRecording(true) : setLinkOpen(true)}><Link2 size={14} aria-hidden="true" />{canRecord ? 'Record publication' : 'Add published link'}</button>;
   if (linkOpen) return <div className="channel-answer"><LinkField initial={answer?.link} using={using} viewer={viewer} describedBy={describedBy} onSave={async (link) => {
     const saved = await onAnswer({ status: 'using', link }, { saveFirst: true });
     if (saved !== false) { setEditing(false); closeLink(); }
@@ -260,15 +262,20 @@ function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describ
   }} onCancel={closeLink} /></div>;
   if (using && !editing) {
     return <div className="channel-answer is-using">
+      {recording && <PublicationRecordForm api={api} viewer={viewer} assets={[]} record={{ plan: { themeId: trend.themeId,
+        title: trend.name, channelId: channel.id, channelName: channel.name, link: answer.link } }}
+        onClose={() => setRecording(false)} onSaved={() => { setRecording(false); setRefocus(true); }} />}
       <div className="channel-answer-line">
         <span className="studio-chip using"><Check size={13} aria-hidden="true" />Using</span>
         {answer.link ? <button ref={after} type="button" className="channel-link-chip" aria-describedby={describedBy} title={answer.link} onClick={() => api?.openSourceUrl?.(answer.link)}><ExternalLink size={14} aria-hidden="true" /><span>{linkLabel(answer.link)}</span></button> : addLink}
         <MoreMenu label={`More for “${trend.name}”`} describedBy={describedBy} disabled={preview} title={preview ? PREVIEW_TITLE : undefined} items={[
           answer.link && { label: 'Change link', icon: Link2, onSelect: () => setLinkOpen(true) },
+          canRecord && answer.link && { label: 'Record publication', icon: Link2, onSelect: () => setRecording(true) },
           { label: 'Change my answer', icon: RotateCcw, onSelect: () => setEditing(true) },
         ]} />
       </div>
       <PlannedFor value={answer.plannedFor || ''} viewer={viewer} describedBy={describedBy} onSave={(day) => onAnswer({ status: 'using', link: answer.link || '', note: answer.note || '', plannedFor: day })} />
+      {canRecord && !answer.link && <p className="studio-hint">We’ll remind you in the studio on the planned date, or in three days if you leave it blank.</p>}
       {answeredBy}
     </div>;
   }
@@ -430,7 +437,6 @@ function TrendCard({ marketSignal, onOpenResults, row, api, channel, viewer, ima
       {trend.description && <p className="channel-card-summary">{trend.description}</p>}
       <button type="button" className="studio-link" data-spot="trends.brief" aria-describedby={hid} disabled={!trend.primaryReportId && !trend.surfaced} onClick={onRead}><FileText size={15} aria-hidden="true" />{trend.primaryReportId ? 'Read the brief' : 'Read trend'}{trend.briefEditedAt ? <span className="channel-edited"> · edited {formatDay(trend.briefEditedAt)}</span> : null}</button>
       <TrendMarketSignal signal={marketSignal} onOpenResults={onOpenResults} />
-      {trend.surfaced && <FollowTrendButton api={api} themeId={trend.themeId} />}
     </div>
     <div className="channel-card-side">
       <MakeSlot trend={trend} run={run} channel={channel} viewer={viewer} imagesReady={imagesReady} pending={pending} describedBy={hid} onGenerate={onGenerate} onAgain={onAgain} onOpenAssets={onOpenAssets} onStop={onStop} onFinish={onFinish} />

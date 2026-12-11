@@ -39,7 +39,7 @@ const AUDITED = new Set(['saveMember', 'removeMember', 'createSignInLink', 'revo
 // answers from the channel projection only (src/main/ask-channel.js), in that person's channel space of conversations
 // and memory (ask-store.js), with pictures only for a role that makes channel assets.
 const ASK_METHODS = Object.freeze(['readAskProgress', 'cancelAsk', 'askHelp', 'listAskConversations', 'readAskConversation', 'renameAskConversation', 'deleteAskConversation', 'recordAskOutcome', 'listAskMemory', 'saveAskMemory', 'forgetAskMemory', 'createHelpImage', 'saveHelpImage', 'listHelpImages', 'readHelpImage']);
-const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'readPublicationResults', 'savePublicationReminder', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelFormatExamples', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
+const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'readPublicationResults', 'recordTrendPublication', 'savePublicationReminder', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelFormatExamples', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
 // The methods that read a file the browser uploads first (web-api.js FILE_PICKERS), for studio-server's upload check.
 const UPLOAD_METHODS = Object.freeze(['importStudioSource', 'importWorkbook', 'pickImportFile', 'openSetupFile', 'applySetup', 'addBrandImage', 'addChannelReference', 'stageKitReference']);
 const osName = () => { try { return os.userInfo().username || 'You'; } catch (_) { return 'You'; } };
@@ -227,6 +227,9 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     stageKitReference: { channel: () => ({}) },
     readStudioAsset: { channel: (payload, viewer) => ({ ...channelFile(payload, viewer), ...(payload.preview === true ? { preview: true } : {}) }) },
     readPublicationResults: { channel: (payload, viewer) => ({ ...payload, channelId: viewer.channelId }) },
+    recordTrendPublication: { channel: (payload, viewer) => ({ channelId: viewer.channelId, themeId: text(payload.themeId),
+      assetId: text(payload.assetId), title: text(payload.title), link: text(payload.link), publishedAt: text(payload.publishedAt),
+      account: text(payload.account), distribution: text(payload.distribution) }) },
     savePublicationReminder: { channel: (payload) => ({ publicationId: text(payload.publicationId), checkpoint: text(payload.checkpoint), planId: text(payload.planId), action: text(payload.action) }) },
     openStudioAsset: { channel: channelFile },
     saveAssetKitFolder: { channel: (payload, viewer) => ({ runId: channelRun(payload, viewer).id }) },

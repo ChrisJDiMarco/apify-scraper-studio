@@ -27,10 +27,28 @@ export function publicationReportingDay(value) {
   return Number.isFinite(instant.getTime()) ? instant.toISOString().slice(0, 10) : '';
 }
 
+export function officialAccountUrl(value, platform) {
+  if (typeof value !== 'string') return '';
+  let url;
+  try { url = new URL(value.trim()); } catch { return ''; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return '';
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  const path = url.pathname.toLowerCase().replace(/\/$/, '');
+  if (platform === 'linkedin' && host === 'linkedin.com' && /^\/(?:company|in)\/[a-z0-9][a-z0-9-]{0,99}$/.test(path)) return 'https://www.linkedin.com' + path;
+  if (platform === 'x' && ['x.com', 'twitter.com'].includes(host) && /^\/[a-z0-9_]{1,15}$/.test(path)
+    && !/^\/(?:home|explore|notifications|messages|search|settings|compose|i|intent)$/.test(path)) return 'https://x.com' + path;
+  return '';
+}
+
+export function officialAccountFor(account, platform, profiles = []) {
+  const key = publicationAccountKey(account, platform);
+  return profiles.find(url => publicationAccountKey(url, platform) === key) || '';
+}
+
 export function publicationAccountKey(value, platform) {
   const account = String(value || '').trim().replace(/^@/, '').toLowerCase();
   return platform === 'linkedin' && /^(?:semrush(?: on linkedin)?|https:\/\/(?:www\.)?linkedin\.com\/company\/semrush\/?)$/.test(account)
-    ? 'semrush' : account;
+    ? 'semrush' : officialAccountUrl(account, platform) || account;
 }
 
 export function isSemrushLinkedInPost({ platform, providerId, account, distribution }) {

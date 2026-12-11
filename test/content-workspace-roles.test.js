@@ -110,6 +110,32 @@ function kitHarness({ hold = false, publishCampaign } = {}) {
 }
 const refusalOf = (fn) => { try { fn(); } catch (error) { return error; } return null; };
 
+it('ties an owner’s publication to their commitment and ends the reminder when saved', async () => {
+  const dataDir = tempRoot('publication-commitment-');
+  const { root } = seedStudio(dataDir, { team: false });
+  let now = new Date('2026-12-10T16:00:00Z');
+  let channel = 'social';
+  const plans = [{ id: 'adoption-test', themeId: 'theme-citations', channelId: 'social', status: 'using', trendName: TREND,
+    at: '2026-12-08T15:00:00Z', link: 'https://example.com/live' }];
+  const api = createContentWorkspace({ root, defaultWorkspaceId: 'semrush', actor: () => ALEX, getCallerChannel: () => channel,
+    getPublicationPlans: () => plans, clock: () => now, runAI: vi.fn() });
+  expect((await api.readPublicationResults({ remindersOnly: true })).plans).toEqual([]);
+  now = new Date('2026-12-11T16:00:00Z');
+  const due = (await api.readPublicationResults({ remindersOnly: true })).plans[0];
+  expect(due).toMatchObject({ themeId: 'theme-citations', plannedFor: '', link: 'https://example.com/live' });
+  channel = 'blog';
+  expect((await api.readPublicationResults({ remindersOnly: true })).plans).toEqual([]);
+  const submission = { title: 'An independently produced article', themeId: due.themeId, channelId: 'social', publishedAt: '2026-12-11', link: due.link };
+  expect(() => api.recordTrendPublication(submission)).toThrow();
+  channel = 'social';
+  expect(() => api.recordTrendPublication({ ...submission, assetId: 'asset-report' })).toThrow();
+  const { publicationId } = api.recordTrendPublication(submission);
+  expect(api.recordTrendPublication(submission).publicationId).toBe(publicationId);
+  const result = await api.readPublicationResults({ publicationId });
+  expect(result.entries[0].attachments).toMatchObject([{ title: submission.title, themeTitle: TREND, channelId: 'social' }]);
+  expect((await api.readPublicationResults({ remindersOnly: true })).plans).toEqual([]);
+});
+
 describe('reports edited in the studio', () => {
   it('saves an edit beside the generated files and every reader uses it', async () => {
     const h = kitHarness();

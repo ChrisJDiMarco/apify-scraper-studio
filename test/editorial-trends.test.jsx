@@ -7,7 +7,7 @@ import { EditorialTrends } from '../src/renderer/src/editorial-trends.jsx';
 
 afterEach(cleanup);
 
-it('preserves feed order and keeps editor review and followed trends accessible', () => {
+it('preserves feed order and keeps editor review accessible', () => {
   const first = { key: 'run:first', themeId: 'theme-first', name: 'First seen', stage: 'approved', evidenceCount: 10, description: 'A fresh discussion.' };
   const second = { key: 'run:second', themeId: 'theme-second', name: 'Earlier story', stage: 'approved', evidenceCount: 12, description: 'A new change.' };
   const third = { key: 'run:third', themeId: 'theme-third', name: 'Review coverage', stage: 'potential', description: 'A claim to verify.' };
@@ -19,8 +19,7 @@ it('preserves feed order and keeps editor review and followed trends accessible'
   expect(trendOrder[0]).toContain('First seen');
   expect(trendOrder[1]).toContain('Earlier story');
   expect(within(table).getByText('Needs editor review')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /Following/ }));
-  expect(within(table).queryByRole('button', { name: 'Earlier story' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Following/ })).not.toBeInTheDocument();
   fireEvent.click(within(table).getByRole('button', { name: 'First seen' }));
   expect(onOpen).toHaveBeenCalledWith(first);
 });

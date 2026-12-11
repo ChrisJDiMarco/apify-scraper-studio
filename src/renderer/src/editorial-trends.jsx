@@ -1,13 +1,12 @@
 import React, { useId, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Bell, Search, TriangleAlert } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, MessagesSquare, Search, TriangleAlert } from 'lucide-react';
 import { MomentumBadge, MOMENTUM_COPY, Sparkline } from './trend-pulse.jsx';
 import { stageOf } from './trend-stage.js';
 import { can, writeProps } from './viewer.js';
 import { number } from './ui.jsx';
 import { ShowMore } from './trend-kanban.jsx';
 import { PAGE } from './trend-filters.js';
-import { ConversationSourceLink, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
-import { FollowTrendButton } from './trend-page.jsx';
+import { ConversationCard, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
 import './editorial-trends.css';
 
 const FILTERS = ['new', 'rising', 'steady', 'fading'];
@@ -18,7 +17,7 @@ const RECOMMENDATION_LABELS = {
 };
 const SCAN_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll, onReview, reviewCount = 0, api }) {
+export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll, onReview, onConversations, reviewCount = 0 }) {
   const titleId = useId();
   const [expanded, setExpanded] = useState(false);
   const data = briefing?.data;
@@ -28,10 +27,13 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
   const scans = (data?.editorialScans || []).filter(inProgram);
   const incomplete = scans.filter(scan => scan.incomplete);
   const watched = scans.reduce((count, scan) => count + scan.watched, 0);
-  const postByTrend = new Map();
+  const conversations = new Map();
+  const rank = new Map((data?.ranked || []).filter(inProgram).map(row => [row.target.id, row]));
   for (const post of data?.conversations || []) {
-    const key = JSON.stringify([post.programId, post.target.id]);
-    if (inProgram(post) && Date.parse(post.expiresAt) > briefing.now && (!data.sample || post.publicExample) && !postByTrend.has(key)) postByTrend.set(key, post);
+    if (!inProgram(post) || Date.parse(post.expiresAt) <= briefing.now) continue;
+    const key = post.target.id;
+    if (!conversations.has(key)) conversations.set(key, []);
+    conversations.get(key).push(post);
   }
   return <section className="recommended-trends" aria-labelledby={titleId}>
     <header className="recommended-heading">
@@ -46,21 +48,32 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
     </div>}
     {rows.length > 0 ? <ul className="recommended-list">
       {rows.map(row => {
-        const post = postByTrend.get(JSON.stringify([row.programId, row.target.id]));
+        const posts = conversations.get(row.target.id) || [];
+        const post = posts[0];
+        const score = rank.get(row.target.id);
         const urgent = row.kind === 'official' || row.kind === 'breaking';
-        return <li key={`${row.programId}:${row.target.id}`} className="recommended-item" data-urgent={urgent || undefined}>
-          <div className="recommended-meta"><strong>{RECOMMENDATION_LABELS[row.kind]}</strong>{!programId && <span>{row.program}</span>}</div>
-          <h3><button type="button" className="simple-trend-open" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
-          {row.change && <p>{row.change}</p>}
-          {row.reason && row.reason.trim().replace(/[.!?]+$/, '') !== row.change?.trim().replace(/[.!?]+$/, '') && <p className="recommended-reason"><strong>Why it matters</strong> {row.reason}</p>}
-          <div className="recommended-actions">
-            {post && <ConversationSourceLink post={post} sample={data.sample} primary join />}
-            {row.evidence && row.evidence.url !== post?.url && <a className="market-text-button" href={row.evidence.url} target="_blank" rel="noopener noreferrer">
-              {row.kind === 'official' ? 'Read announcement' : 'Read evidence'} <ArrowUpRight size={14} aria-hidden="true" />
-            </a>}
-            {!post && !row.evidence && <button type="button" className="market-text-button" onClick={() => onOpen(row.target)}>View trend <ArrowRight size={14} aria-hidden="true" /></button>}
-            <FollowTrendButton api={api} themeId={row.target.id} />
-          </div>
+        const reason = row.reason || score?.reason || (urgent ? 'This time-sensitive update has new evidence.' : 'The latest research surfaced a material development.');
+        return <li key={`${row.programId}:${row.target.id}`} className="recommended-pair">
+          <article className="recommended-item" data-urgent={urgent || undefined}>
+            <div className="recommended-meta"><strong>{RECOMMENDATION_LABELS[row.kind]}</strong>{!programId && <span>{row.program}</span>}</div>
+            <h3><button type="button" className="simple-trend-open" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
+            {row.change && row.change !== reason && <p>{row.change}</p>}
+            <div className="recommended-reason"><strong>Why recommended</strong><p>{reason}</p></div>
+            <div className="recommended-signals">
+              <span title={score?.reason}><strong>{Number.isFinite(score?.score) ? `${score.score}/100` : '—'}</strong>
+                <span>Opportunity score{!Number.isFinite(score?.score) && <small>Insufficient comparable data</small>}</span></span>
+              {posts.length && onConversations ? <button type="button" onClick={() => onConversations(row.target.id)}><strong>{number(posts.length)}</strong><span>Active {posts.length === 1 ? 'conversation' : 'conversations'}<small>Past 72 hours</small></span></button>
+                : <span><strong>{number(posts.length)}</strong><span>Active conversations<small>Past 72 hours</small></span></span>}
+            </div>
+            <div className="recommended-actions">
+              <button type="button" className="market-text-button" onClick={() => onOpen(row.target)}>View trend <ArrowRight size={14} aria-hidden="true" /></button>
+              {row.evidence && row.evidence.url !== post?.url && <a className="market-text-button" href={row.evidence.url} target="_blank" rel="noopener noreferrer">
+                {row.kind === 'official' ? 'Read announcement' : 'Read evidence'} <ArrowUpRight size={14} aria-hidden="true" />
+              </a>}
+            </div>
+          </article>
+          {post ? <ConversationCard post={post} now={briefing.now} sample={data.sample} onOpen={onOpen} as="aside" join />
+            : <aside className="market-empty"><MessagesSquare size={17} aria-hidden="true" /><div><strong>No active conversation</strong><p>New conversations appear here when recent posts match this trend.</p></div></aside>}
         </li>;
       })}
     </ul> : <div className="recommended-status" role="status"><div>
@@ -77,11 +90,10 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
 
 
 // The caller provides the editorial feed order from the trend board, newest first.
-export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, onWrite, onReview, viewer, busy, marketBriefing, onOpenResults }) {
+export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, onWrite, onReview, viewer, busy, marketBriefing, onOpenResults, reviewOnly = false, onReviewFilter }) {
   const [momentum, setMomentum] = useState('all');
   const [category, setCategory] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const followed = new Set(viewer?.prefs?.followedTrends || []);
   const editor = can(viewer, 'decideResearchTheme');
   const writer = can(viewer, 'approveResearchThemes') && can(viewer, 'continueResearchRun');
   const categories = [...new Set(cards.map(card => card.category).filter(Boolean))].sort();
@@ -89,7 +101,7 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
     const observed = trendOf(card);
     return { card, observed, momentum: observed?.momentum || (card.detectionCount === 1 ? 'new' : null) };
   });
-  const matches = rows.filter(row => (momentum === 'all' || (momentum === 'following' ? followed.has(row.card.themeId) : row.momentum === momentum)) && (!category || row.card.category === category));
+  const matches = rows.filter(row => (!reviewOnly || row.card.stage === 'potential') && (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
   const isFading = row => row.momentum === 'fading' && row.observed?.momentumBasis?.missedRuns >= 2;
   const groups = [['Active', matches.filter(row => !isFading(row))], ['Fading', matches.filter(isFading)]].filter(([, items]) => items.length);
   const ordered = groups.flatMap(([, items]) => items);
@@ -125,10 +137,11 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
   return <section className="editorial-trends" aria-label="Trend feed">
     <div className="editorial-tools">
       <div className="editorial-segments" role="group" aria-label="Filter by momentum">
-        {[['all', 'All'], ...FILTERS.map(id => [id, MOMENTUM_COPY[id].label]), ['following', 'Following']].map(([id, label]) => {
-          const count = rows.filter(row => id === 'all' || (id === 'following' ? followed.has(row.card.themeId) : row.momentum === id)).length;
-          return <button type="button" key={id} aria-pressed={momentum === id} onClick={() => select(id)}>{id === 'following' && <Bell size={12} aria-hidden="true" />}{label}<span>{number(count)}</span></button>;
+        {[['all', 'All'], ...FILTERS.map(id => [id, MOMENTUM_COPY[id].label])].map(([id, label]) => {
+          const count = rows.filter(row => id === 'all' || row.momentum === id).length;
+          return <button type="button" key={id} aria-pressed={momentum === id} onClick={() => select(id)}>{label}<span>{number(count)}</span></button>;
         })}
+        {editor && onReviewFilter && <button type="button" aria-pressed={reviewOnly} onClick={() => { onReviewFilter(!reviewOnly); select('all'); setCategory(''); }}>Needs editor review</button>}
       </div>
       <div className="editorial-search-tools">
         {categories.length > 0 && <select aria-label="Category" value={category} onChange={event => { setCategory(event.target.value); setLimit(PAGE); }}><option value="">All categories</option>{categories.map(name => <option key={name}>{name}</option>)}</select>}
@@ -145,7 +158,7 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
             {displayed.map(renderRow)}
           </tbody>;
         })}
-        {!matches.length && <tbody><tr><td colSpan={6} className="editorial-empty">{momentum === 'following' ? 'Follow a trend from its overview to see it here.' : 'No trends match these filters.'}</td></tr></tbody>}
+        {!matches.length && <tbody><tr><td colSpan={6} className="editorial-empty">No trends match these filters.</td></tr></tbody>}
       </table>
     </div>
     <ShowMore left={matches.length - visible.size} onMore={() => setLimit(limit + PAGE * 2)} />

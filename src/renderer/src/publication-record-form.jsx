@@ -25,11 +25,12 @@ export function ResultsSheet({ title, onClose, busy = false, children }) {
   </dialog>;
 }
 
-export function PublicationRecordForm({ api, viewer, assets, record, linkedinRefreshAvailable, onClose, onSaved, onBrowse }) {
-  const { preset, details, candidates } = record;
+export function PublicationRecordForm({ api, viewer, assets, record, linkedinRefreshAvailable, officialSocialAccounts, onClose, onSaved, onBrowse }) {
+  const { preset, details, candidates, plan } = record;
   const [assetId, setAssetId] = useState(preset || '');
+  const [titleValue, setTitleValue] = useState('');
   const [search, setSearch] = useState('');
-  const [link, setLink] = useState(() => details?.url || assets.find(asset => asset.id === preset)?.review?.link || '');
+  const [link, setLink] = useState(() => details?.url || plan?.link || assets.find(asset => asset.id === preset)?.review?.link || '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const live = useRef(false);
@@ -44,15 +45,16 @@ export function PublicationRecordForm({ api, viewer, assets, record, linkedinRef
   const title = details ? 'Edit publication details' : 'Record publication';
   async function save(event) {
     event.preventDefault();
-    if (!selected || busy || !canRun(viewer, 'setAssetStatus')) return;
+    const method = plan ? 'recordTrendPublication' : 'setAssetStatus';
+    if ((!plan && !selected) || busy || !canRun(viewer, method)) return;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setProblem('');
     try {
-      const { result, notice } = await updateAssetStatus(api, viewer, {
-        assetId: selected.id, status: 'published', link: String(fields.get('link') || '').trim(),
-        ...publicationFields(fields, known),
-      });
+      const values = { link: String(fields.get('link') || '').trim(), ...publicationFields(fields, known) };
+      const { result, notice } = plan
+        ? { result: await api.recordTrendPublication({ ...values, themeId: plan.themeId, channelId: plan.channelId, assetId: selected?.id || '', title: titleValue.trim() }), notice: 'Publication saved.' }
+        : await updateAssetStatus(api, viewer, { ...values, assetId: selected.id, status: 'published' });
       if (live.current) onSaved(result?.publicationId, notice === 'Marked Published.' ? 'Publication saved.' : notice);
     } catch (error) {
       if (live.current) setProblem(friendlyMessage(error.message));
@@ -61,27 +63,29 @@ export function PublicationRecordForm({ api, viewer, assets, record, linkedinRef
     }
   }
   return <ResultsSheet title={title} busy={busy} onClose={onClose}>
-    <p className="results-description">{details ? 'Update the date or placement of this publication.' : 'Connect the live link and actual publication date to the asset you shipped.'}</p>
-    {!available.length ? <div className="results-subcard">
+    <p className="results-description">{details ? 'Update the date or placement of this publication.' : plan ? 'Enter the live link and the date it actually went out.' : 'Connect the live link and actual publication date to the asset you shipped.'}</p>
+    {!plan && !available.length ? <div className="results-subcard">
       <h3>No assets available</h3>
       <p className="results-meta">Create an asset in this workspace to record where it was published.</p>
       <button className="simple-quiet" type="button" onClick={onBrowse}>Go to Assets</button>
     </div> : <form className="results-record-form" onSubmit={save}>
       <fieldset disabled={busy}>
-        {preset && selected ? <div className="results-selection"><span>Asset</span><strong>{selected.title || 'Untitled asset'}</strong>{selected.channel && <small>{selected.channel}</small>}</div> : <>
+        {plan && <div className="results-selection"><span>Trend</span><strong>{plan.title}</strong>{plan.channelName && <small>{plan.channelName}</small>}</div>}
+        {(available.length > 0 || !plan) && (preset && selected ? <div className="results-selection"><span>Asset</span><strong>{selected.title || 'Untitled asset'}</strong>{selected.channel && <small>{selected.channel}</small>}</div> : <>
           {available.length > 8 && <label>Find an asset<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by title or channel" /></label>}
-          <label>Asset<select required value={assetId} onChange={event => setAssetId(event.target.value)}>
-            <option value="">{visible.length ? 'Choose an asset' : 'No matching assets'}</option>
+          <label>{plan ? 'Golden Thread asset (optional)' : 'Asset'}<select required={!plan} value={assetId} onChange={event => setAssetId(event.target.value)}>
+            <option value="">{plan ? 'Published independently' : visible.length ? 'Choose an asset' : 'No matching assets'}</option>
             {visible.map(asset => <option key={asset.id} value={asset.id}>{[asset.title || 'Untitled asset', asset.channel, statusLabel(statusOf(asset))].filter(Boolean).join(' · ')}</option>)}
           </select></label>
-        </>}
+        </>)}
+        {plan && !selected && <label>Publication title<input required maxLength={200} value={titleValue} onChange={event => setTitleValue(event.target.value)} /></label>}
         <label>Live link<input name="link" type="text" inputMode="url" autoComplete="off" placeholder="https://…" maxLength={2048}
           required value={link} onChange={event => setLink(event.target.value)} readOnly={Boolean(details)} /></label>
-        <PublicationSetup link={link} details={known} required linkedinRefreshAvailable={linkedinRefreshAvailable} />
+        <PublicationSetup link={link} details={known} required linkedinRefreshAvailable={linkedinRefreshAvailable} officialSocialAccounts={officialSocialAccounts} />
       </fieldset>
       {problem && <p className="results-error" role="alert">{problem}</p>}
       <div className="results-actions">
-        <button className="simple-primary" type="submit" {...writeProps(viewer, busy || !selected)}>{busy ? 'Saving…' : 'Save publication'}</button>
+        <button className="simple-primary" type="submit" {...writeProps(viewer, busy || (!selected && (!plan || !titleValue.trim())))}>{busy ? 'Saving…' : 'Save publication'}</button>
         <button className="simple-quiet" type="button" disabled={busy} onClick={onClose}>Cancel</button>
       </div>
     </form>}

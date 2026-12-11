@@ -51,8 +51,8 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
       target: { kind: 'publication', id: row.publicationId },
     });
     for (const row of list(reminders.plans)) push({ id: row.id, kind: 'publication-reminder', at: row.dueAt,
-      title: `Add the publication link for ${quote(row.title)}`, detail: 'A planned publication is due.',
-      target: { kind: 'publication-plan' } });
+      title: `Record the publication for ${quote(row.title)}`, detail: row.plannedFor ? 'Your planned publish date has arrived.' : 'Follow up on your publishing commitment.',
+      target: { kind: 'publication-plan', id: row.id } });
   }
 
   // A channel owner's inbox comes from their channel's view: new trends (routed to them, or to everyone) and their sets.

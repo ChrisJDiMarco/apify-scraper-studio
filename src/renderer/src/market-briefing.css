@@ -80,3 +80,7 @@
   .market-metrics dd { font-size: 22px; }
   .market-metrics small { display: none; }
 }
+
+.market-trend-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--s-muted); }
+.market-trend-filter select { background: var(--s-card); color: var(--s-ink); border: 1px solid var(--s-line); border-radius: 8px; min-height: 36px; max-width: 100%; padding: 4px 9px; font: inherit; }
+.studio-frame button.market-source-button { border: 0; cursor: pointer; }

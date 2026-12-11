@@ -103,7 +103,7 @@ function PublicationDetail({ row, market, programs, api, viewer, reload, voice, 
       {row.attachments[0]?.themeTitle && <p className="results-meta">From the research trend “{row.attachments[0].themeTitle}”</p>}
       <div className="results-actions">
         <a className="simple-link" href={row.url} target="_blank" rel="noreferrer">Open live publication <ExternalLink size={13} aria-hidden="true" /></a>
-        {typeof api.openStudioAsset === 'function' && canCall(viewer, 'openStudioAsset') && <button className="simple-link" type="button" onClick={() => {
+        {row.attachments[0]?.assetId && typeof api.openStudioAsset === 'function' && canCall(viewer, 'openStudioAsset') && <button className="simple-link" type="button" onClick={() => {
           api.openStudioAsset({ assetId: row.attachments[0].assetId }).catch(error => setProblem(friendlyMessage(error.message)));
         }}>Open asset file</button>}
         {onEdit && <button className="simple-link" type="button" {...writeProps(viewer)} onClick={onEdit}>{row.publishedAt ? 'Edit details' : 'Add publication date'}</button>}
@@ -111,6 +111,10 @@ function PublicationDetail({ row, market, programs, api, viewer, reload, voice, 
     </section>
     <section className="results-subcard">
       <h3>Post performance</h3>
+      {row.platform === 'linkedin' && row.distribution === 'organic' && <details className="results-more-fields">
+        <summary>How benchmarks work</summary>
+        <p className="results-meta">Golden Thread compares reactions and comments separately against organic LinkedIn posts from the same account and asset format. It considers the latest 30 posts from the preceding 120 days and needs at least 10 with a measurement between day 6 and day 8. A result is above typical when it beats the top of the middle-half range.</p>
+      </details>}
       {newest ? <>
         <dl className="results-metrics">{Object.entries(newest.metrics).map(([key, value]) => <div key={key}><dt>{METRICS[key]}</dt><dd>{number(value)}</dd></div>)}</dl>
         <p className="results-meta">Measured {at(newest.observedAt)} · {newest.source === 'manual' ? 'Entered by the team' : newest.source === 'linkedin-public' ? 'Public LinkedIn via Apify' : 'Saved collection'}{newest.sourceUrl && <> · <a href={newest.sourceUrl} target="_blank" rel="noreferrer">Measurement source</a></>}</p>
@@ -227,10 +231,15 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
   const channel = isChannelBase(viewer);
   const allowRead = typeof api.readPublicationResults === 'function' && canCall(viewer, 'readPublicationResults');
   const canRecord = typeof api.setAssetStatus === 'function' && canCall(viewer, 'setAssetStatus');
+  const canRecordPlan = typeof api.recordTrendPublication === 'function' && canCall(viewer, 'recordTrendPublication');
   const canMeasure = typeof api.savePublicationObservation === 'function' && canCall(viewer, 'savePublicationObservation');
   const assets = (studio.assets || []).slice().sort((a, b) => choiceRank[statusOf(a)] - choiceRank[statusOf(b)] || (b.createdAt || '').localeCompare(a.createdAt || ''));
   const runs = new Map((studio.contentRuns || []).map(run => [run.id, run]));
   const plans = (state.resultNotices?.plans || []).filter(plan => !handledPlans.includes(plan.id));
+  const commitments = (state.resultNotices?.commitments || state.resultNotices?.plans || [])
+    .filter(plan => !handledPlans.includes(plan.id));
+  const assetsForPlan = plan => assets.filter(asset => runs.get(asset.runId)?.kit?.themeId === plan.themeId
+    && channelOf(asset.deliverableId, edition) === plan.channelId).map(asset => asset.id);
   const from = range === 'custom' ? start : range ? daysAgo(Number(range) - 1) : '';
   const through = range === 'custom' ? end : range ? daysAgo(0) : '';
   const filtered = Boolean(programId || channelId || range);
@@ -259,6 +268,10 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
     go({ id });
   }
   const openRecord = (options = {}) => setRecord({ routeId: publicationId, upcoming, ...options });
+  const targetPlan = canRecordPlan && !publicationId && commitments.find(plan => plan.id === request.planId);
+  const planOptions = plan => ({ candidates: assetsForPlan(plan), planId: plan.id, plan: { ...plan, channelName: channels.get(plan.channelId) } });
+  const directRecord = !currentRecord && targetPlan ? planOptions(targetPlan) : null;
+  const formRecord = currentRecord || directRecord;
   const canUpdatePlans = typeof api.savePublicationReminder === 'function' && canCall(viewer, 'savePublicationReminder');
   const firstUse = all.data && !all.data.total && !baseline.length && !missingLinks.length;
   const recordButton = <button className="simple-primary" type="button" {...writeProps(viewer)} onClick={() => openRecord()}><Plus size={17} aria-hidden="true" />Record publication</button>;
@@ -267,28 +280,31 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
     setPlanProblem(''); setPlanPending(planId);
     try {
       await api.savePublicationReminder({ planId, action });
-      setHandledPlans(previous => [...previous, planId]);
       setNotice(action === 'snooze' ? 'Reminder snoozed.' : 'Reminder dismissed.');
     } catch (error) { setPlanProblem(friendlyMessage(error.message)); }
     finally { setPlanPending(''); }
   }
 
-  const planRows = plans.map(plan => {
-    const candidates = assets.filter(asset => runs.get(asset.runId)?.kit?.themeId === plan.themeId && channelOf(asset.deliverableId, edition) === plan.channelId).map(asset => asset.id);
+  const planRow = (plan, due) => {
+    const candidates = assetsForPlan(plan);
     return <ResultRow key={plan.id} symbol={CalendarDays} title={plan.title}
-      detail={`Publication link due · ${[channels.get(plan.channelId), date(plan.dueAt.slice(0, 10))].filter(Boolean).join(' · ')}`}>
+      detail={[(due ? 'Record publication' : plan.plannedFor ? 'Planned' : 'Follow-up'), channels.get(plan.channelId), date(plan.dueAt.slice(0, 10))].filter(Boolean).join(' · ')}>
       <div className="results-row-actions">
-        {canRecord && candidates.length > 0
+        {canRecordPlan ? <button type="button" className="simple-quiet" {...writeProps(viewer)} onClick={() => openRecord(planOptions(plan))}>Record publication</button>
+          : canRecord && candidates.length > 0
           ? <button type="button" className="simple-quiet" {...writeProps(viewer)} onClick={() => openRecord({ candidates, preset: candidates.length === 1 ? candidates[0] : undefined, planId: plan.id })}>Record publication</button>
           : <button type="button" className="simple-quiet" onClick={() => onOpenTarget({ kind: 'trend', id: plan.themeId, page: 'trends' })}>Open trend</button>}
-        {canUpdatePlans && <>
+        {due && canUpdatePlans && <>
           <button type="button" className="simple-link" {...writeProps(viewer, Boolean(planPending))} onClick={() => remindPlan(plan.id, 'snooze')}>Snooze</button>
           <button type="button" className="simple-link" {...writeProps(viewer, Boolean(planPending))} onClick={() => remindPlan(plan.id, 'dismiss')}>Dismiss</button>
         </>}
       </div>
     </ResultRow>;
-  });
-  const planList = plans.length > 0 && <section className="results-panel"><h2>Publication links due</h2><ul className="results-rows">{planRows}</ul></section>;
+  };
+  const planRows = plans.map(plan => planRow(plan, true));
+  const planList = commitments.length > 0 && <section className="results-panel"><h2>Publishing commitments</h2><ul className="results-rows">
+    {commitments.map(plan => planRow(plan, plans.some(row => row.id === plan.id)))}
+  </ul></section>;
   const attention = [
     ...missingLinks.map(asset => <ResultRow key={asset.id} symbol={Link2} title={asset.title || 'Untitled asset'} detail="Live link needed">
       {canRecord && assets.some(item => item.id === asset.id)
@@ -313,6 +329,7 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
       <div className="trend-page-title results-title">
         <div><h1>Results</h1><p className="trend-page-detail">Track what you published and how it performed.</p></div>
         {canRecord && (upcoming || (all.data && !firstUse)) && recordButton}
+        {canRecordPlan && !canRecord && !upcoming && commitments.length > 0 && <button type="button" className="simple-primary" onClick={() => go({ section: 'upcoming' })}><Plus size={17} aria-hidden="true" />Record publication</button>}
       </div>
       <nav aria-label="Results views" className="simple-segment results-tabs">
         <button type="button" aria-current={!upcoming ? 'page' : undefined} onClick={() => go()}><ChartNoAxesCombined size={16} aria-hidden="true" />Published</button>
@@ -374,7 +391,7 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
           {!invalidRange && list.data?.nextCursor != null && <button className="simple-quiet results-more" type="button" disabled={list.paging} onClick={list.more}><ArrowDown size={15} aria-hidden="true" />{list.paging ? 'Loading…' : 'More publications'}</button>}
         </section>
       </>}
-      {firstUse && planList}
+      {firstUse && planRows.length > 0 && <section className="results-panel"><h2>Needs attention</h2><ul className="results-rows">{planRows}</ul></section>}
     </>}
     {publicationId && !currentRecord && <ResultsSheet title="Publication result" onClose={() => go()}>
       {notice && <p className="results-notice" role="status">{notice}</p>}
@@ -385,11 +402,12 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
         channels={channels} voice={request.voice} reload={reload} measureFirst={measureId === selected.id}
         onEdit={canRecord && editableAsset ? () => openRecord({ preset: editableAsset.assetId, details: selected }) : undefined} />}
     </ResultsSheet>}
-    {currentRecord && <PublicationRecordForm api={api} viewer={viewer} assets={assets} record={currentRecord}
+    {formRecord && <PublicationRecordForm key={formRecord.planId || "publication"} api={api} viewer={viewer} assets={assets} record={formRecord}
+      officialSocialAccounts={all.data?.officialSocialAccounts}
       linkedinRefreshAvailable={canCall(viewer, 'refreshLinkedInPublication') ? all.data?.linkedinRefreshAvailable : false}
-      onClose={() => setRecord(null)} onBrowse={() => { setRecord(null); onOpenTarget({ kind: 'page', page: 'assets' }); }}
+      onClose={() => { setRecord(null); if (request.planId) go({ section: 'upcoming' }); }} onBrowse={() => { setRecord(null); onOpenTarget({ kind: 'page', page: 'assets' }); }}
       onSaved={(id, message) => {
-        if (currentRecord.planId) setHandledPlans(previous => [...previous, currentRecord.planId]);
+        if (formRecord.planId) setHandledPlans(previous => [...previous, formRecord.planId]);
         reload(); openResult(id, false, message);
       }} />}
   </main>;

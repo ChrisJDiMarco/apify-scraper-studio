@@ -43,13 +43,13 @@ describe('Simple Trends', () => {
       { ...programRun, id: 'google', createdAt: '2026-12-09T14:00:00Z', discoveredThemes: [google], decisions: { official: 'approved' } },
       { ...programRun, id: 'social', createdAt: '2026-12-08T14:00:00Z', discoveredThemes: [weaker, stronger, pending], decisions: { weaker: 'approved', stronger: 'approved' } },
     ] });
-    fireEvent.click(screen.getByRole('tab', { name: 'All trends' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'All Trends' }));
     const list = screen.getByRole('table');
     expect(within(list).getAllByRole('rowheader').filter(cell => cell.scope === 'row')[0]).toHaveTextContent(google.name);
     expect(within(list).getByRole('row', { name: /Google announces a rollout/ })).toHaveTextContent('Available to the team');
     expect(readTrendOpportunities).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Opportunities' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'All Opportunities' }));
     const ranked = await screen.findByRole('region', { name: 'Share of Voice opportunity' });
     await within(ranked).findByRole('heading', { name: stronger.name });
     fireEvent.click(within(ranked).getByText('Needs more evidence (1)'));
@@ -81,7 +81,7 @@ describe('Simple Trends', () => {
     expect(within(recommended).getByRole('link', { name: 'Read announcement' })).toHaveAttribute('href', readable);
     expect(within(recommended).getByRole('link', { name: 'Join on X' })).toHaveAttribute('href', url);
     expect(screen.queryByText(historical.name)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'All trends' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'All Trends' }));
     expect(within(screen.getByRole('table')).getByText(historical.name)).toBeVisible();
   });
 

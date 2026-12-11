@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { PILOT_ACCOUNT, publicationLink, publicationReportingDay, publicationAccountKey, isSemrushLinkedInPost } = require('../shared/publication-placement.mjs');
+const { PILOT_ACCOUNT, publicationLink, publicationReportingDay, publicationAccountKey, isSemrushLinkedInPost, officialAccountFor, officialAccountUrl } = require('../shared/publication-placement.mjs');
 const { singleCompleteRoster } = require('../shared/voice-coverage');
 
 const DAY = 86400000;
@@ -65,9 +65,9 @@ function recordPublication(rows, { workspaceId, attachment, input, link, by, now
   return next;
 }
 
-function linkedinMeasurement(value, publication) {
+function linkedinMeasurement(value, publication, authorUrl = PILOT_ACCOUNT) {
   const link = publicationLink(value?.url);
-  if (!link || link.platform !== 'linkedin' || link.key !== publication.key || value.authorUrl?.replace(/\/$/, '').toLowerCase() !== PILOT_ACCOUNT) return null;
+  if (!link || link.platform !== 'linkedin' || link.key !== publication.key || officialAccountUrl(value.authorUrl, 'linkedin') !== authorUrl) return null;
   const metrics = Object.fromEntries(['reactions', 'comments'].filter(key => Number.isSafeInteger(value[key]) && value[key] >= 0).map(key => [key, value[key]]));
   if (!Object.keys(metrics).length || !Number.isFinite(Date.parse(value.scrapedAt))) return null;
   return { observedAt: new Date(value.scrapedAt).toISOString(), source: 'linkedin-public', sourceUrl: link.url, metrics };
@@ -115,6 +115,7 @@ function typicalResults(publication, rows) {
   const checkpoint = CHECKPOINTS[1];
   if (!publication.account || publication.distribution !== 'organic' || publication.platform !== 'linkedin') return [];
   const format = publication.attachments[0]?.format;
+  if (!format) return [];
   const account = publicationAccountKey(publication.account, publication.platform);
   const older = rows.filter((row) => row.id !== publication.id && row.platform === publication.platform && publicationAccountKey(row.account, row.platform) === account
     && row.distribution === 'organic' && row.attachments[0]?.format === format && Date.parse(row.publishedAt) < Date.parse(publication.publishedAt)
@@ -167,4 +168,4 @@ function marketMovement(report, day) {
   };
 }
 
-module.exports = { publicationReportingDay, isSemrushLinkedInPost, marketMovement, PUBLICATION_METRICS, PILOT_ACCOUNT, linkedinCheckpoint, linkedinMeasurement, publicationLink, publicationDate, attachmentFor, recordPublication, observationFor, withObservation, typicalResults, dueCheckpoints };
+module.exports = { officialAccountFor, officialAccountUrl, publicationReportingDay, isSemrushLinkedInPost, marketMovement, PUBLICATION_METRICS, PILOT_ACCOUNT, linkedinCheckpoint, linkedinMeasurement, publicationLink, publicationDate, attachmentFor, recordPublication, observationFor, withObservation, typicalResults, dueCheckpoints };

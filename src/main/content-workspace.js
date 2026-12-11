@@ -326,8 +326,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     return program;
   }
   const linkedinMeasurements = new Set();
-  function eligibleLinkedIn(publication) {
-    return results.isSemrushLinkedInPost(publication) && workspace(publication.workspaceId).editionId === 'semrush' && canMeasureLinkedIn();
+  function linkedinAuthor(publication) {
+    const w = workspace(publication.workspaceId);
+    if (publication.platform !== 'linkedin' || publication.distribution !== 'organic' || !/^\d{15,22}$/.test(publication.providerId)) return '';
+    const profiles = w.officialSocialAccounts?.linkedin;
+    if (w.officialSocialAccounts) return canMeasureLinkedIn({ confirmed: true }) ? results.officialAccountFor(publication.account, 'linkedin', profiles || []) : '';
+    return w.editionId === 'semrush' && canMeasureLinkedIn() && results.isSemrushLinkedInPost(publication) ? results.PILOT_ACCOUNT : '';
   }
   function visiblePublications(channelId = '', programId = '') {
     const workspaceId = currentWorkspaceId();
@@ -356,46 +360,60 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     }
     return [...rows.values()].flatMap(row => {
       if (scope && row.ownerProgramId && !scope.has(row.ownerProgramId) || channel && row.ownerChannelId !== channel) return [];
-      const attachments = row.attachments.filter(item => assets.has(item.assetId) && (!scope || !item.programId || scope.has(item.programId))
+      const attachments = row.attachments.filter(item => (item.kind === 'trend' || assets.has(item.assetId)) && (!scope || !item.programId || scope.has(item.programId))
         && (!programId || item.programId === programId) && (!channel || item.channelId === channel));
       if (!attachments.length) return [];
       const { key: _key, ...result } = row;
       return [{ ...result, attachments, ...(savedIds.has(row.id) ? {} : { legacy: true }) }];
     });
   }
-  function publicationPlansDue(rows, now) {
-    const workspaceId = currentWorkspaceId();
+  function outstandingPublicationPlans(rows, now) {
     const ownChannel = getCallerChannel();
     const scope = callerPrograms();
     const index = scope ? programScope.indexStudio(state) : null;
-    const fulfilled = new Set(rows.flatMap(row => row.attachments.map(item => item.themeId + ':' + item.channelId)));
-    const today = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/New_York' }).format(new Date(now));
-    return getPublicationPlans(workspaceId).flatMap(plan => {
+    const fulfilled = new Set(rows.filter(row => row.publishedAt).flatMap(row => row.attachments.map(item => item.themeId + ':' + item.channelId)));
+    const today = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'America/New_York' }).format(new Date(now));
+    return getPublicationPlans(currentWorkspaceId()).flatMap(plan => {
       const key = plan.themeId + ':' + plan.channelId;
-      if (plan.status !== 'using' || !/^\d{4}-\d{2}-\d{2}$/.test(plan.plannedFor || '') || plan.plannedFor > today
-        || plan.link || fulfilled.has(key) || (ownChannel && ownChannel !== plan.channelId)
+      if (plan.status !== 'using' || fulfilled.has(key) || (ownChannel && ownChannel !== plan.channelId)
         || (scope && !index.ofTheme(plan.themeId).some(programId => scope.has(programId)))) return [];
-      return [{ id: 'publication-plan:' + key + ':' + plan.plannedFor, key, themeId: plan.themeId, channelId: plan.channelId,
-        title: plan.trendName || 'Planned trend', dueAt: plan.plannedFor + 'T05:00:00.000Z' }];
-    });
+      const committedAt = Date.parse(plan.at || plan.updatedAt);
+      const followUpDay = Number.isFinite(committedAt) ? new Intl.DateTimeFormat('en-CA', {
+        dateStyle: 'short', timeZone: 'America/New_York',
+      }).format(new Date(committedAt + 3 * 86400000)) : today;
+      const day = plan.plannedFor || followUpDay;
+      return [{ id: 'publication-plan:' + (plan.id || key) + ':' + day, themeId: plan.themeId, channelId: plan.channelId, link: plan.link || '',
+        title: plan.trendName || 'Planned trend', plannedFor: plan.plannedFor || '', due: day <= today, dueAt: day + 'T12:00:00.000Z' }];
+    }).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   }
+  const publicationPlansDue = (rows, now) => outstandingPublicationPlans(rows, now).filter(plan => plan.due);
   function activeReminder(item, now) {
     const entry = state.publicationReminderPrefs?.['member:' + who().id]?.[item.id];
     return !entry?.dismissed && (!entry?.until || entry.until <= now);
   }
   const datasetOwner = (dataset) => state.datasetOwners[dataset.id] || dataset.workspaceId || datasetFallback();
   function keepCollectedPublicationMeasurements(program, datasetIds, items) {
-    if (!datasetIds?.length || !state.publications.some(row => row.workspaceId === program.workspaceId && row.ownerProgramId === program.id && row.platform === 'linkedin')) return;
+    const profiles = workspace(program.workspaceId, false).officialSocialAccounts;
+    if (!datasetIds?.length) return;
     const selected = new Set(datasetIds);
     const dates = new Map(researchDatasets(program.workspaceId).filter(row => selected.has(row.id) && row.programId === program.id).map(row => [row.id, row.createdAt]));
-    const byKey = new Map(state.publications.flatMap((row, index) => row.workspaceId === program.workspaceId && row.ownerProgramId === program.id && row.platform === 'linkedin' ? [[row.key, index]] : []));
+    const byKey = new Map(state.publications.flatMap((row, index) => row.workspaceId === program.workspaceId && row.ownerProgramId === program.id && (row.platform === 'linkedin' || (profiles?.x?.length && row.platform === 'x')) ? [[row.key, index]] : []));
+    if (!byKey.size) return;
     const now = stamp();
     for (const item of items) {
-      if (item.platform !== 'linkedin' || (item.type && item.type !== 'post') || !item.raw) continue;
+      if (!['linkedin', 'x'].includes(item.platform) || (item.type && !['post', 'tweet'].includes(item.type)) || !item.raw) continue;
       const link = results.publicationLink(item.url);
       const index = byKey.get(link?.key);
       if (index === undefined) continue;
       const publication = state.publications[index];
+      if (profiles) {
+        const expected = results.officialAccountFor(publication.account, publication.platform, profiles[publication.platform] || []);
+        const raw = item.raw;
+        const actual = publication.platform === 'linkedin'
+          ? raw.author?.linkedinUrl || raw.authorProfileUrl || raw.author?.url || raw.authorUrl
+          : raw.author?.url || raw.author?.twitterUrl || raw.authorUrl || (raw.author?.userName ? `https://x.com/${raw.author.userName}` : '');
+        if (!expected || results.officialAccountUrl(actual, publication.platform) !== expected) continue;
+      }
       const observedAt = item.raw.scrapedAt || dates.get(item.datasetId);
       if (!Number.isFinite(Date.parse(observedAt)) || Date.parse(observedAt) > Date.parse(now) || !publication.publishedAt || Date.parse(observedAt) < Date.parse(publication.publishedAt)) continue;
       const { metrics } = research.researchMetrics(item);
@@ -2780,6 +2798,20 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const existing = payload.id ? workspace(payload.id) : null; const editionId = existing?.editionId || payload.editionId || 'general';
       staleSave(existing, payload.baseUpdatedAt, 'this workspace');
       const w = { id: existing?.id || id('workspace'), name: String(payload.name || '').trim().slice(0, 160), editionId, knowledge: content.validateBrandKnowledge(payload.knowledge || {}, { editionId }), products: content.validateProductRegistry(payload.products || [], { editionId }), ...(editionId === 'semrush' ? { brandDefaults: copy(content.SEMRUSH_BRAND_2026) } : {}), createdAt: existing?.createdAt || stamp(), updatedAt: stamp() };
+      if (payload.officialSocialAccounts !== undefined) {
+        const supplied = payload.officialSocialAccounts || {};
+        w.officialSocialAccounts = Object.fromEntries(['linkedin', 'x'].map(platform => {
+          const values = supplied[platform] || [];
+          if (!Array.isArray(values) || values.length > 12) throw new Error('Enter up to 12 official URLs per platform.');
+          const canonical = values.map(value => {
+            const url = results.officialAccountUrl(value, platform);
+            if (!url) throw new Error(platform === 'linkedin' ? 'Use a public LinkedIn company or profile URL.' : 'Use a public X account URL.');
+            return url;
+          });
+          return [platform, [...new Set(canonical)]];
+        }));
+        w.officialSocialAccountsConfirmedAt = stamp();
+      }
       if (payload.enterpriseProducts !== undefined) w.enterpriseProducts = enterpriseList(payload.enterpriseProducts);
       if (policy.mode === 'single') w.name = policy.name; // Main's name comes with the app
       if (!w.name) throw new Error('Name your workspace.'); if (existing) Object.assign(existing, w); else state.workspaces.push(w); if (!getWorkspaceId()) state.activeWorkspaceId = w.id; save(); return copy(w);
@@ -3918,6 +3950,48 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       asset.reviewStatus = status; asset.review = { status, by, at: stamp(), ...(unlinkedDate || {}), ...(kept ? { link: kept } : {}), ...(publication ? { publicationId: publication.id, publicationRevision: publication.metadataRevision || publication.revision, publishedAt: publication.publishedAt || '', account: publication.account, distribution: publication.distribution } : {}) }; save();
       return { asset: copy(asset), ...(publication ? { publicationId: publication.id } : {}), ...(status === 'published' && themeId && channelId ? { adoptionSuggested: true, themeId, channelId, link: kept } : {}) };
     },
+    recordTrendPublication({ themeId, channelId, assetId, title, link, publishedAt, account, distribution } = {}) {
+      const workspaceId = currentWorkspaceId();
+      const channel = getCallerChannel() || channelId;
+      const plan = getPublicationPlans(workspaceId).find(row => row.themeId === themeId && row.channelId === channel && row.status === 'using');
+      if (!plan) throw refusal('outOfScope', {}, 404);
+      const index = programScope.indexStudio(state);
+      const programIds = index.ofTheme(themeId);
+      const scope = callerPrograms();
+      const programId = programIds.find(id => !scope || scope.has(id)) || '';
+      if (scope && !programId) throw refusal('outOfProgram', {}, 403);
+      const input = String(link || '').trim();
+      const destination = results.publicationLink(/^[a-z][a-z0-9+.-]*:/i.test(input) ? input : `https://${input}`);
+      if (!destination) throw new Error('Enter the live publication link.');
+      if (!results.publicationDate(publishedAt)) throw new Error('Enter the actual publication date.');
+      if (assetId) {
+        const asset = owned(state.assets, assetId);
+        const run = state.contentRuns.find(row => row.id === asset.runId && row.workspaceId === workspaceId);
+        if (run?.kit?.themeId !== themeId || kit().kitFolderFor(asset.deliverableId, workspace().editionId)?.id !== channel) {
+          throw refusal('outOfScope', {}, 404);
+        }
+        return api.setAssetStatus({ assetId, status: 'published', link: destination.url, publishedAt, account, distribution });
+      }
+      const name = typeof title === 'string' ? title.trim().slice(0, 200) : '';
+      if (!name) throw new Error('Enter the publication title.');
+      const prior = state.publications.find(row => row.workspaceId === workspaceId && row.key === destination.key);
+      if (prior && !prior.attachments.some(item => item.themeId === themeId && item.channelId === channel)) {
+        throw Object.assign(new Error('This link is already recorded for another trend or channel.'), { status: 409 });
+      }
+      const attached = prior?.attachments.find(item => item.assetId && item.themeId === themeId && item.channelId === channel);
+      if (attached) {
+        if (prior.publishedAt) return { publicationId: prior.id };
+        return api.recordTrendPublication({ themeId, channelId: channel, assetId: attached.assetId, title, link, publishedAt, account, distribution });
+      }
+      const attachment = { kind: 'trend', assetId: '', title: name, themeId, themeTitle: plan.trendName || 'Trend', channelId: channel, programId, format: '' };
+      const row = results.recordPublication(state.publications, { workspaceId, attachment, input: { publishedAt, account, distribution },
+        link: destination, by: who(), now: stamp() });
+      state.publications = [...state.publications.filter(entry => entry.id !== row.id), row];
+      const program = state.programs.find(item => item.id === programId && item.workspaceId === workspaceId);
+      if (program) program.publicationDataAt = stamp();
+      save();
+      return { publicationId: row.id };
+    },
     async readPublicationResults({ programId = '', channelId = '', publicationId = '', start = '', end = '', cursor = 0, remindersOnly = false } = {}) {
       if (programId) scopedProgram(programId);
       for (const day of [start, end]) if (day && results.publicationDate(day)?.precision !== 'day') throw new Error('Use dates for publication filters.');
@@ -3935,6 +4009,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           reminders: reminders.map(item => ({ ...item, title: byId.get(item.publicationId)?.attachments[0]?.title || 'Published asset' }))
             .sort((a, b) => b.dueAt.localeCompare(a.dueAt)).slice(0, 60),
           plans: publicationPlansDue(rows, now).filter(row => activeReminder(row, now)).slice(0, 60),
+          commitments: outstandingPublicationPlans(rows, now).slice(0, 120),
         };
       }
       const dated = rows.filter(row => {
@@ -3967,11 +4042,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         && (!scope || !index.ofAsset(asset.id) || scope.has(index.ofAsset(asset.id))))
         .slice(0, 40).map(asset => ({ id: asset.id, title: asset.title, publishedAt: asset.review.publishedAt || '' }));
       return {
-        linkedinRefreshAvailable: workspace(currentWorkspaceId()).editionId === 'semrush' && canMeasureLinkedIn(),
+        linkedinRefreshAvailable: workspace().officialSocialAccounts
+          ? Boolean(workspace().officialSocialAccounts.linkedin?.length && canMeasureLinkedIn({ confirmed: true }))
+          : workspace().editionId === 'semrush' && canMeasureLinkedIn(),
+        officialSocialAccounts: workspace().officialSocialAccounts || null,
         total: dated.length, market, missingLinks, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
         entries: dated.slice(offset, offset + 40).map(row => ({
           ...copy(row), reportingDay: results.publicationReportingDay(row.publishedAt),
-          canMeasure: !row.legacy && eligibleLinkedIn(row), benchmark: results.typicalResults(row, cohort),
+          canMeasure: !row.legacy && Boolean(linkedinAuthor(row)), benchmark: results.typicalResults(row, cohort),
           reminders: reminders.filter(item => item.publicationId === row.id),
         })),
       };
@@ -3980,7 +4058,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const visible = visiblePublications().find(row => row.id === publicationId);
       const publication = state.publications.find(row => row.id === publicationId);
       if (!visible || !publication) throw refusal('outOfScope', {}, 404);
-      if (!eligibleLinkedIn(publication) || typeof measureLinkedInPublication !== 'function') throw new Error('Public LinkedIn collection is unavailable for this publication.');
+      const authorUrl = linkedinAuthor(publication);
+      if (!authorUrl || typeof measureLinkedInPublication !== 'function') throw new Error('Public LinkedIn collection is unavailable for this publication.');
       if (isDraining()) throw new Error('The studio is restarting. Try again after it is ready.');
       const by = who();
       const now = stamp();
@@ -4007,7 +4086,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           onRun: runId => { attempt.runId = runId; save(); flushSave(); },
         });
         attempt.status = 'failed';
-        const measured = results.linkedinMeasurement(value, publication);
+        const measured = results.linkedinMeasurement(value, publication, authorUrl);
         if (!measured) throw new Error('The public post returned no usable measurements. Check the link or enter results manually.');
         const index = state.publications.findIndex(row => row.id === publicationId);
         if (index < 0) throw refusal('outOfScope', {}, 404);

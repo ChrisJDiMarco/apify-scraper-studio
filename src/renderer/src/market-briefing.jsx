@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BellRing, MessagesSquare } from 'lucide-react';
 import { number } from './ui.jsx';
+import { ResultsSheet } from './publication-record-form.jsx';
 import linkedinMark from './assets/market-linkedin.png';
 import redditMark from './assets/market-reddit.png';
 import xMark from './assets/market-x.png';
@@ -101,14 +102,15 @@ export function ConversationSourceLink({ post, sample, primary = false, join = f
   </a>;
 }
 
-function ConversationCard({ post, related, now, sample, onOpen }) {
+export function ConversationCard({ post, related = [], now, sample, onOpen, as: Card = 'li', join = false }) {
+  const [preview, setPreview] = useState(false);
   const network = NETWORKS[post.platform];
   const networkName = network?.name || post.platform;
   const example = post.publicExample;
-  return <li className="market-conversation">
-    <h3>{example?.title || post.trend}</h3>
+  return <Card className="market-conversation">
+    <h3>{example?.title || (join ? 'Join the conversation' : post.trend)}</h3>
     {onOpen && <button type="button" className="market-post-trend market-post-topic" onClick={() => onOpen(post.target)}>
-      {example ? post.trend : 'View trend'} <ArrowRight size={13} aria-hidden="true" />
+      {example || join ? post.trend : 'View trend'} <ArrowRight size={13} aria-hidden="true" />
     </button>}
     <figure className="market-post-preview">
       <figcaption>
@@ -132,23 +134,32 @@ function ConversationCard({ post, related, now, sample, onOpen }) {
       </li>)}</ul>
     </details>}
     <div className="market-post-action">
-      <ConversationSourceLink post={post} sample={sample} primary />
+      {sample && !example ? <button type="button" className="market-source-button" onClick={() => setPreview(true)}>Preview conversation</button>
+        : <ConversationSourceLink post={post} sample={sample} primary join={join} />}
+      {sample && !example && <span className="market-sample-link">Sample conversation</span>}
       {example && <span className="market-sample-link">Public example</span>}
     </div>
-  </li>;
+    {preview && <ResultsSheet title="Sample conversation" onClose={() => setPreview(false)}>
+      <p className="results-meta">{[post.by, networkName].filter(Boolean).join(' · ')}</p><p>{post.text}</p>
+      {post.context && <p className="market-post-context">{post.context}</p>}
+    </ResultsSheet>}
+  </Card>;
 }
 
-export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpenResults, programId, compact = false, showRanks = false }) {
+export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpenResults, programId, initialTrendId = '', compact = false, showRanks = false }) {
   const titleId = useId();
   const [expanded, setExpanded] = useState(false);
   const [platform, setPlatform] = useState('');
+  const [trendId, setTrendId] = useState(initialTrendId);
   if (!briefing) return null;
   const { data, now, error } = briefing;
   const live = (data?.conversations || []).filter(post => (!programId || post.programId === programId) && Date.parse(post.expiresAt) > now);
   const trendCount = new Set(live.map(post => post.target.id)).size;
   const platforms = [...new Set(live.map(post => post.platform))];
   const selectedPlatform = platforms.includes(platform) ? platform : '';
-  const matches = live.filter(post => !selectedPlatform || post.platform === selectedPlatform);
+  const trendChoices = new Map(live.map(post => [post.target.id, post.trend]));
+  const selectedTrend = trendChoices.has(trendId) ? trendId : '';
+  const matches = live.filter(post => (!selectedPlatform || post.platform === selectedPlatform) && (!selectedTrend || post.target.id === selectedTrend));
   const limit = compact ? 3 : 12;
   const byTrend = new Map();
   for (const post of matches) {
@@ -170,6 +181,12 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
         ['Trends with opportunities', trendCount],
       ].map(([label, value, detail]) => <div key={label}><dt>{label}</dt><dd>{number(value)}{detail && <small>{detail}</small>}</dd></div>)}
     </dl>}
+    {!compact && trendChoices.size > 0 && <label className="market-trend-filter">Trend
+      <select value={selectedTrend} onChange={event => { setTrendId(event.target.value); setExpanded(false); }}>
+        <option value="">All trends</option>
+        {[...trendChoices.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, title]) => <option value={id} key={id}>{title}</option>)}
+      </select>
+    </label>}
     {platforms.length > 1 && <div className="market-platform-filter" role="group" aria-label="Filter opportunities by platform">
       {[['', 'All platforms'], ...platforms.map(id => [id, NETWORKS[id]?.name || id])].map(([id, label]) => <button type="button" key={id} aria-pressed={selectedPlatform === id}
         onClick={() => { setPlatform(id); setExpanded(false); }}>{label}</button>)}
@@ -178,7 +195,7 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
       <ConversationCard key={post.key} post={post} now={now} sample={data?.sample} onOpen={onOpen}
         related={compact && !expanded ? byTrend.get(post.target.id).slice(1).filter(item => !post.publicExample || item.publicExample) : []} />
     )}</ul> : <div className="market-empty" role="status"><MessagesSquare size={18} aria-hidden="true" />
-      <div><strong>{error ? 'Opportunities are temporarily unavailable' : !data ? 'Checking recent conversations…' : 'No active opportunities right now'}</strong>
+      <div><strong>{error ? 'Opportunities are temporarily unavailable' : selectedPlatform || selectedTrend ? 'No conversations match these filters' : !data ? 'Checking recent conversations…' : 'No active opportunities right now'}</strong>
         {data && <p>{data.hasRecentSocialEvidence ? 'No recent posts in the collected sample matched a surfaced trend.' : 'Opportunities will appear when recent social evidence is available.'}</p>}</div>
     </div>}
     {matches.length > Math.min(limit, featured.length) && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}

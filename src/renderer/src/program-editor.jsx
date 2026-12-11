@@ -65,7 +65,7 @@ export function ProgramSourceOptions({ sourceId, options = {}, keywordSearch = f
 // `onEdit()` hears typed changes to the plain fields (the page clears its error); `canEstimate` false shows a note in place
 // of the estimate (estimates belong to Start research); `onEstimate` hears each estimate; `nameRef` is the name input.
 // `errorGroup` marks the group holding the current error (grouped only).
-export function ProgramEditorFields({ draft, setDraft, programs = [], capabilities = {}, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '', activeGroup = '' }) {
+export function ProgramEditorFields({ draft, setDraft, programs = [], capabilities = {}, officialSocialAccounts, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '', activeGroup = '' }) {
   const p = idPrefix;
   function change(key, value) { setDraft((current) => ({ ...current, [key]: value })); onEdit?.(); }
   function nested(key, field, value) { setDraft((current) => ({ ...current, [key]: { ...current[key], [field]: value } })); }
@@ -85,7 +85,15 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
   const basics = <>
     <div className="cs-two-fields"><Field id={`${p}-program-name`} label="Program name"><input id={`${p}-program-name`} ref={nameRef} value={draft.name} maxLength={160} onChange={(event) => change('name', event.target.value)} placeholder="e.g. AI search market pulse" required /></Field><Field id={`${p}-program-query`} label="Research focus (optional)" hint="Guides the AI’s discovery. Accounts and communities are collected in full; LinkedIn keyword search uses it as the search term."><input id={`${p}-program-query`} value={draft.query} maxLength={500} onChange={(event) => change('query', event.target.value)} placeholder="e.g. AI search visibility and measurement" /></Field></div>{draft.query.trim() && <label className="cs-check cs-topic-filter"><input type="checkbox" checked={Boolean(draft.topicFiltersTargets)} onChange={(event) => change('topicFiltersTargets', event.target.checked)} /><span><strong>Also filter account and community collection by this focus</strong><small>Narrows X searches and switches Reddit from newest posts to a keyword search. Leave off to collect everything these sources post.</small></span></label>}
   </>;
-  const sourcesIntro = <><p className="cs-group-intro">Paste whole lists. Supported targets are normalized and deduplicated when saved.</p><ProgramOverlap draft={draft} programs={programs} /></>;
+  const officialTargets = { 'linkedin-profile': officialSocialAccounts?.linkedin || [], x: officialSocialAccounts?.x || [] };
+  const hasOfficial = Object.values(officialTargets).some(values => values.length > 0);
+  function addOfficial() {
+    change('sourceGroups', draft.sourceGroups.map(group => {
+      const values = officialTargets[group.sourceId] || [];
+      return values.length ? { ...group, enabled: true, targets: [...new Set([...targetsOf(group), ...values])] } : group;
+    }));
+  }
+  const sourcesIntro = <><p className="cs-group-intro">Paste whole lists. Supported targets are normalized and deduplicated when saved.</p>{hasOfficial && <button type="button" className="cs-quiet" onClick={addOfficial}>Add official social accounts</button>}<ProgramOverlap draft={draft} programs={programs} /></>;
   const sourceGroups = <div className="cs-source-groups">{SOURCE_TYPES.map((source) => { const group = draft.sourceGroups.find((item) => item.sourceId === source.sourceId); return <div className={`cs-source-group ${group.enabled ? 'selected' : ''}`} key={source.sourceId}><label className="cs-check"><input type="checkbox" checked={group.enabled} onChange={(event) => changeSource(source.sourceId, 'enabled', event.target.checked)} /><span><strong>{source.name}</strong><small>{group.enabled && source.sourceId !== 'linkedin-search' ? `${split(Array.isArray(group.targets) ? group.targets.join('\n') : group.targets).length} targets` : source.sourceId === 'linkedin-search' ? 'Uses the research topic' : 'Add a saved source list'}</small></span></label>{group.enabled && source.sourceId !== 'linkedin-search' && <Field id={`${p}-targets-${source.sourceId}`} label={source.label}><textarea id={`${p}-targets-${source.sourceId}`} rows={4} value={Array.isArray(group.targets) ? group.targets.join('\n') : group.targets} onChange={(event) => changeSource(source.sourceId, 'targets', event.target.value)} placeholder={source.placeholder} maxLength={100000} /></Field>}{group.enabled && <ProgramSourceOptions idPrefix={p} sourceId={source.sourceId} options={group.options} keywordSearch={Boolean(draft.topicFiltersTargets && draft.query.trim())} onChange={(value) => changeSource(source.sourceId, 'options', value)} />}</div>; })}</div>;
   const scheduleFields = <div className="cs-schedule-fields">
     <Field id={`${p}-schedule-frequency`} label="Run mode" hint={scheduleMode === 'paused' ? 'Keeps your run time and collection settings. You can still start a run manually.' : ''}>

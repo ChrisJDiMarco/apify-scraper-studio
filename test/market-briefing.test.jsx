@@ -66,7 +66,7 @@ it('offers a direct source for public examples and groups related posts in the c
   render(<ConversationOpportunities briefing={{ data, now: clock }} compact />);
   expect(screen.getAllByRole('figure')).toHaveLength(2);
   expect(screen.getByRole('link', { name: 'Join on Reddit' })).toHaveAttribute('href', data.conversations[0].url);
-  expect(screen.getByText('Sample post')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Preview conversation' })).toBeVisible();
   const related = screen.getByText('+1 related').closest('details');
   expect(related).not.toHaveAttribute('open');
   expect(within(related).getByRole('link', { name: 'Open post on X' })).toHaveAttribute('href', data.conversations[1].url);
