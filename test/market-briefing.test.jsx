@@ -12,13 +12,14 @@ afterEach(cleanup);
 
 it('summarizes the Home lead while keeping its full trend one click away', () => {
   const target = { kind: 'trend', id: 'maps', page: 'trends' };
-  const lead = { kind: 'recent', at: hoursAgo(12), title: 'Map Pack Review Signal Breakdown', target,
+  const lead = { kind: 'recent', at: hoursAgo(12), title: 'Map Pack Review Signal Breakdown', target, sourceCount: 8,
     detail: 'Observation: local practitioners report that review volume does not decide Maps rank (c19 p54; evidence-a). Richmond HVAC results varied. Inference: The ranking factors are unclear. Proposal: Try benchmarking. Limits: Small studies.' };
   const onOpen = vi.fn();
   render(<MarketAttention briefing={{ data: { news: [], lead }, now: clock }} lead onOpen={onOpen} />);
   const card = screen.getByRole('region', { name: lead.title });
-  expect(within(card).getByText('Local practitioners report that review volume does not decide Maps rank.')).toBeVisible();
-  expect(card).not.toHaveTextContent(/Richmond HVAC|c19|Inference:|Proposal:/);
+  expect(within(card).getByText('Local practitioners report that review volume does not decide Maps rank. Richmond HVAC results varied.')).toBeVisible();
+  expect(within(card).getByText('8 sources cited by research')).toBeVisible();
+  expect(card).not.toHaveTextContent(/c19|Inference:|Proposal:/);
   fireEvent.click(within(card).getByRole('button', { name: 'Open trend' }));
   expect(onOpen).toHaveBeenCalledWith(target);
 });

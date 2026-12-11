@@ -271,9 +271,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
   const liveTrendCard = trendOpen && tab === 'trends' ? cardForTheme(trendOpen.runId ? historicalCards : board.cards, trendOpen.themeId, trendOpen.runId) : null;
   if (liveTrendCard) lastTrendCard.current = liveTrendCard;
   const trendCard = liveTrendCard || (trendOpen && tab === 'trends' && lastTrendCard.current?.themeId === trendOpen.themeId ? lastTrendCard.current : null);
-  const trendRuns = trendCard ? historicalCards.filter((card) => card.themeId === trendCard.themeId) : [];
   const trendTab = trendCard ? trendOpen.tab || 'overview' : '';
-  useEffect(() => { onRouteDetail?.({ report: readingId, folder: tab === 'assets' && !readingId ? assetFolderKey : '', program: shownProgram, trend: trendCard?.themeId || '', trendTab, trendRun: trendCard && trendRuns.length > 1 ? trendCard.runId : '', programPage: openProgramRow?.id || '', programTab: openProgramRow ? programTab(programOpen.tab) : '', programRun: programRunId }); }, [readingId, tab, assetFolderKey, shownProgram, trendCard?.themeId, trendCard?.runId, trendTab, trendRuns.length, openProgramRow?.id, programOpen?.tab, programRunId]); // eslint-disable-line react-hooks/exhaustive-deps
   const programBoard = useMemo(() => (shownProgram ? { ...board, cards: board.cards.filter(inProgram), scouting: board.scouting.filter(inProgram), columns: Object.fromEntries(Object.entries(board.columns).map(([stage, cards]) => [stage, list(cards).filter(inProgram)])) } : board), [board, shownProgram]); // eslint-disable-line react-hooks/exhaustive-deps
   const retryRun = can('retryStudioRun') ? (runId) => Promise.resolve().then(() => runAiAction({ kind: 'retry-run', runId })).then((result) => { if (typeof result === 'string') onNotice?.(result); }, (failure) => onNotice?.(failure?.message || 'That run couldn’t be tried again.')) : undefined;
   // "Yes, with a note…": the sheet waits for the save and shows a refusal itself.
@@ -303,6 +301,10 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
     return () => { cancelled = true; };
   }, [historyOn, historyWanted, runsKey, workspace?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const trendOf = useMemo(() => trendIndex(history), [history]);
+  const aliases = trendCard ? new Set([trendCard.themeId, ...list(trendOf(trendCard)?.themeIds)]) : null;
+  const trendRuns = trendCard ? [...new Map([...historicalCards.filter(card => card.programId === trendCard.programId && aliases.has(card.themeId)), trendCard]
+    .map(card => [card.runId, card])).values()] : [];
+  useEffect(() => { onRouteDetail?.({ report: readingId, folder: tab === 'assets' && !readingId ? assetFolderKey : '', program: shownProgram, trend: trendCard?.themeId || '', trendTab, trendRun: trendCard && trendRuns.length > 1 ? trendCard.runId : '', programPage: openProgramRow?.id || '', programTab: openProgramRow ? programTab(programOpen.tab) : '', programRun: programRunId }); }, [readingId, tab, assetFolderKey, shownProgram, trendCard?.themeId, trendCard?.runId, trendTab, trendRuns.length, openProgramRow?.id, programOpen?.tab, programRunId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ask AI "Show me": each step first moves to the place its control lives (a tab, a report, a folder, the dialog).
   // Sidebar controls (nav.*) sit in a drawer below 860px, so App opens it for those steps and closes it after.
@@ -396,7 +398,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
   });
   const trendPage = trendCard ? <TrendPage shareTrend={can('decideResearchTheme') ? decideWithNote : undefined} channels={channels} onAddToBriefing={list(trendCard.reportAssets).length ? onAddToBriefing : undefined} earlierCoverage={earlierCoverage} onOpenPrior={({ card, tab }) => openTrend(card, tab)} card={trendCard} runs={trendRuns} stage={stageOf(trendCard, { can })} tab={trendTab} busy={busy} viewer={viewer} api={api} postsApi={postsApi}
     onTab={(next) => withViewTransition(() => setTrendOpen((current) => (current ? { ...current, tab: next } : current)))}
-    onRun={(runId) => setTrendOpen((current) => (current ? { ...current, runId, tab: 'overview' } : current))}
+    onRun={(runId) => { const appearance = trendRuns.find(card => card.runId === runId); if (appearance) openTrend(appearance, 'overview'); }}
     onBack={() => withViewTransition(() => setTrendOpen(null))}
     momentum={trendOf(trendCard)?.momentum ? <MomentumBadge momentum={trendOf(trendCard).momentum} /> : null}
     yes={!trendCard.editorialFlow && <TrendYesButton card={trendCard} channels={channels} className="simple-yes" size={16} spot="trends.yes" disabled={busy} onDecide={decideUndoable} onDecideWithNote={typeof api.decideResearchTheme === 'function' ? decideWithNote : undefined} />}

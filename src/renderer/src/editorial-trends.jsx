@@ -6,7 +6,8 @@ import { can, writeProps } from './viewer.js';
 import { number } from './ui.jsx';
 import { ShowMore } from './trend-kanban.jsx';
 import { PAGE } from './trend-filters.js';
-import { ConversationCard, TrendMarketSignal, trendMarketSignals, trendSummary } from './market-briefing.jsx';
+import { ConversationCard, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
+import { trendSummary } from './trend-copy.js';
 import './editorial-trends.css';
 
 const FILTERS = ['new', 'rising', 'steady', 'fading'];
@@ -53,14 +54,16 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
         const post = posts[0];
         const score = rank.get(row.target.id);
         const urgent = row.kind === 'official' || row.kind === 'breaking';
-        const reason = row.reason || score?.reason || (urgent ? 'This time-sensitive update has new evidence.' : 'The latest research surfaced a material development.');
-        const summary = trendSummary(row.change);
+        const summary = trendSummary(row.change, { limit: 155 });
+        const reason = trendSummary(row.reason, { limit: 160 });
+        const why = reason && reason.toLowerCase() !== summary.toLowerCase() ? reason
+          : score?.reason || (urgent ? 'New evidence supports a time-sensitive update.' : 'Recent research found supporting evidence.');
         return <li key={`${row.programId}:${row.target.id}`} className="recommended-pair">
           <article className="recommended-item" data-urgent={urgent || undefined}>
             <div className="recommended-meta"><strong>{RECOMMENDATION_LABELS[row.kind]}</strong>{!programId && <span>{row.program}</span>}</div>
             <h3><button type="button" className="simple-trend-open" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
-            {summary && summary !== reason && <p>{summary}</p>}
-            <div className="recommended-reason"><strong>Why recommended</strong><p>{reason}</p></div>
+            {summary && <p>{summary}</p>}
+            <div className="recommended-reason"><strong>Why recommended</strong><p>{why}</p></div>
             <div className="recommended-signals">
               <span title={score?.reason}><strong>{Number.isFinite(score?.score) ? `${score.score}/100` : '—'}</strong>
                 <span>Opportunity score{!Number.isFinite(score?.score) && <small>Insufficient comparable data</small>}</span></span>
@@ -74,7 +77,7 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
               </a>}
             </div>
           </article>
-          {post ? <ConversationCard post={post} now={briefing.now} sample={data.sample} onOpen={onOpen} as="aside" join />
+          {post ? <ConversationCard post={post} now={briefing.now} sample={data.sample} as="aside" join paired />
             : <aside className="market-empty"><MessagesSquare size={17} aria-hidden="true" /><div><strong>No active conversation</strong><p>New conversations appear here when recent posts match this trend.</p></div></aside>}
         </li>;
       })}
@@ -98,12 +101,20 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
   const [limit, setLimit] = useState(TREND_PAGE_SIZE);
   const editor = can(viewer, 'decideResearchTheme');
   const writer = can(viewer, 'approveResearchThemes') && can(viewer, 'continueResearchRun');
-  const categories = [...new Set(cards.map(card => card.category).filter(Boolean))].sort();
-  const rows = cards.filter(card => !['passed', 'archived'].includes(card.stage)).map(card => {
+  const stories = new Set();
+  const titles = new Set();
+  const rows = cards.filter(card => !['passed', 'archived'].includes(card.stage)).flatMap(card => {
     const observed = trendOf(card);
-    return { card, observed, momentum: observed?.momentum || (card.detectionCount === 1 ? 'new' : null) };
+    if (reviewOnly && (card.stage !== 'potential' || !card.canDecide)) return [];
+    const story = JSON.stringify([card.programId, observed?.trendId || card.themeId]);
+    const title = JSON.stringify([card.programId, card.name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()]);
+    if (!reviewOnly && (stories.has(story) || titles.has(title))) return [];
+    stories.add(story);
+    titles.add(title);
+    return [{ card, observed, momentum: observed?.momentum || (card.detectionCount === 1 ? 'new' : null) }];
   });
-  const matches = rows.filter(row => (!reviewOnly || (row.card.stage === 'potential' && row.card.canDecide)) && (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
+  const categories = [...new Set(rows.map(({ card }) => card.category).filter(Boolean))].sort();
+  const matches = rows.filter(row => (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
   const isFading = row => row.momentum === 'fading' && row.observed?.momentumBasis?.missedRuns >= 2;
   const groups = [['Active', matches.filter(row => !isFading(row))], ['Fading', matches.filter(isFading)]].filter(([, items]) => items.length);
   const ordered = groups.flatMap(([, items]) => items);
@@ -116,11 +127,12 @@ export function EditorialTrends({ cards, trendOf, filters, onFilters, onOpen, on
     const latestPosts = officialOnly ? null : observed?.latestPosts;
     const share = officialOnly ? null : observed?.latestSharePct;
     const newsLabel = card.breakingNews?.officialUpdateId ? 'Confirmed by Google' : card.breakingNews ? 'Breaking news' : '';
+    const summary = trendSummary(card.editorial?.newInformation || card.judgement?.change || card.description);
     return <tr key={card.key}>
       <td className="editorial-momentum">{momentum ? <MomentumBadge momentum={momentum} /> : <span className="editorial-muted">—</span>}</td>
       <th scope="row" className="editorial-story">
         <button type="button" className="simple-trend-open" onClick={() => onOpen(card)}>{card.name}</button>
-        <p title={card.editorial?.newInformation || card.judgement?.change || card.description}>{card.editorial?.newInformation || card.judgement?.change || card.description}</p>
+        {summary && <p>{summary}</p>}
         {newsLabel && <span className="editorial-news">{newsLabel}</span>}
         <TrendMarketSignal signal={marketSignals.get(card.themeId)} onOpenResults={onOpenResults} />
       </th>

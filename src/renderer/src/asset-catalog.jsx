@@ -24,7 +24,7 @@ function SortHeading({ field, sort, onSort, children }) {
   return <button type="button" className="asset-sort-heading" onClick={() => onSort(field)}>{children}<Icon size={13} aria-hidden="true" /></button>;
 }
 
-export function AssetCatalogTable({ groups, label, sort, onSort, selected, onPreview, onOpen, onTrend, onFolder }) {
+export function AssetCatalogTable({ groups, label, sort, onSort, selected, onPreview, onTrend, onFolder }) {
   const order = sort.direction === 'asc' ? 'ascending' : 'descending';
   return <div className="asset-catalog-table-wrap" data-spot="assets.files">
     <table className="asset-catalog-table" aria-label={label}>
@@ -49,12 +49,14 @@ export function AssetCatalogTable({ groups, label, sort, onSort, selected, onPre
         {rows.map(row => {
           const { item, title, trend, format, channel, asset } = row;
           const Icon = assetIcon(item);
-          return <tr key={item.key} className={selected === item.key ? 'is-selected' : undefined}>
+          return <tr key={item.key} className={`asset-catalog-row${selected === item.key ? ' is-selected' : ''}`} onClick={event => {
+            if (!event.target.closest('button, a')) onPreview(item);
+          }}>
             <th scope="row"><div className="asset-catalog-identity">
               <button type="button" className="asset-catalog-preview-button" aria-label={`Preview ${title}`} title={`Preview ${title}`}
                 aria-pressed={selected === item.key} onClick={() => onPreview(item)}><Icon size={17} aria-hidden="true" /></button>
               <div className="asset-catalog-name">
-                <button type="button" className="asset-catalog-title" data-spot="assets.result" data-spot-item={title} onClick={() => onOpen(item)}>{title}</button>
+                <button type="button" className="asset-catalog-title" data-spot="assets.result" data-spot-item={title} onClick={() => onPreview(item)}>{title}</button>
                 {trend && <button type="button" className="asset-catalog-trend" onClick={() => onTrend(trend)}><TrendingUp size={12} aria-hidden="true" />{trend.title}</button>}
                 <small className="asset-catalog-mobile-format">{[format, channel].filter(Boolean).join(' · ')}</small>
               </div>

@@ -73,6 +73,8 @@
 .asset-catalog-table tbody:last-child tr:last-child :is(th,td) { border-bottom: 0; }
 .asset-catalog-table tbody tr:not(.asset-catalog-group):hover { background: color-mix(in srgb, var(--s-soft) 27%, var(--s-card)); }
 .asset-catalog-table tr.is-selected { background: color-mix(in srgb, var(--s-soft) 53%, var(--s-card)); }
+.asset-catalog-row { cursor: pointer; }
+.asset-catalog-row:not(.is-selected):hover { background: var(--s-soft); }
 .asset-catalog-table tr.is-selected th { box-shadow: inset 3px 0 var(--s-soft-ink); }
 .asset-heading-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0 7px; }
 .simple-shell .asset-sort-heading { display: inline-flex; align-items: center; gap: 3px; border: 0; color: var(--s-muted); background: transparent; min-height: 31px; padding: 3px 0; font-size: 12px; font-weight: 650; white-space: nowrap; }

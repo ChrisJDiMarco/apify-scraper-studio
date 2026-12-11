@@ -3663,6 +3663,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         && (!selected || row.id === selected)).map(program => [program.id, program]));
       const researchRuns = state.researchRuns.filter(run => run.workspaceId === studio.id && programs.has(run.programId) && run.origin !== 'quick-scan');
       const runById = new Map(researchRuns.map(run => [run.id, run]));
+      const socialRuns = researchRuns.filter(run => run.origin !== 'official-search' &&
+        ['succeeded', 'awaiting-review', 'partial'].includes(run.status) && Date.parse(run.createdAt) > now - CONVERSATION_WINDOW)
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const latestSocial = socialRuns[0];
+      if (latestSocial) result.latestSocialScan = {
+        at: latestSocial.createdAt,
+        incomplete: latestSocial.analysisCoverageComplete === false || latestSocial.collectionReceipt?.coverageComplete === false,
+      };
       const latestScans = new Map();
       const recordScan = run => {
         const previous = latestScans.get(run.programId);
@@ -3693,19 +3701,31 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const covered = researchRuns.some(run => Date.parse(run.createdAt) > now - CONVERSATION_WINDOW && run.origin !== 'official-search' &&
         (run.collectionReceipt?.sourceCoverage?.some(source => source.status === 'complete') || ['x', 'linkedin', 'reddit'].some(platform => run.coverage?.platformCounts?.[platform] > 0)));
       const evidence = new Map();
+      const postsFor = (run, theme) => {
+        if (!evidence.has(run.id)) {
+          let posts = [];
+          try { posts = read(runPath(run.id, 'evidence.json')).items || []; }
+          catch (error) { if (error.code !== 'ENOENT') throw error; }
+          evidence.set(run.id, new Map(posts.map(post => [post.id, post])));
+        }
+        const index = evidence.get(run.id);
+        return (theme.evidenceIds || []).map(id => index.get(id)).filter(Boolean);
+      };
       const conversations = new Map();
       const seenNews = [];
       const eligible = new Set();
       const scoreInputs = [];
       const scoredThemes = new Set();
+      const visibleStory = new Map();
       for (const trend of trends) {
         const run = runById.get(trend.researchRunId);
         const theme = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes).find(theme => theme.id === trend.themeId);
         if (!theme) continue;
         eligible.add(theme.id);
         const target = { kind: 'trend', id: theme.id, runId: run.id, page: 'trends', tab: 'overview' };
+        visibleStory.set(JSON.stringify([run.programId, theme.id]), { target, trend: trend.name, detail: trend.change || trend.description });
         if (!result.lead && now - Date.parse(trend.readyAt) >= 0 && now - Date.parse(trend.readyAt) < 7 * 86400000) {
-          result.lead = { title: trend.name, detail: trend.change || trend.description, kind: 'recent', at: trend.readyAt, target, programId: run.programId };
+          result.lead = { title: trend.name, detail: trend.change || trend.description, kind: 'recent', at: trend.readyAt, target, programId: run.programId, sourceCount: trend.evidenceCount };
         }
         const news = theme.breakingNews;
         const at = news?.officialUpdateId ? news.updatedAt || news.eventAt : news?.eventAt;
@@ -3720,14 +3740,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const recommended = theme.disposition !== 'watch' && (run.editorialFlow ? (urgent || latestScan) : (latestScan && trend.primaryReportId));
         const recentSocial = run.origin !== 'official-search' && Date.parse(run.createdAt) > now - CONVERSATION_WINDOW;
         if (!recentSocial && !recommended) continue;
-        if (!evidence.has(run.id)) {
-          let posts = [];
-          try { posts = read(file(run.id, 'evidence.json')).items || []; }
-          catch (error) { if (error.code !== 'ENOENT') throw error; }
-          evidence.set(run.id, new Map(posts.map(post => [post.id, post])));
-        }
-        const postIndex = evidence.get(run.id);
-        const posts = (theme.evidenceIds || []).flatMap(id => postIndex.has(id) ? [postIndex.get(id)] : []);
+        const posts = postsFor(run, theme);
         const program = programs.get(run.programId);
         if (recommended) {
           const citations = new Set(theme.editorial?.evidenceIds || []);
@@ -3754,19 +3767,33 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
             priority: theme.scoring?.priorityScore || 0,
           });
         }
-        if (!recentSocial) continue;
-        const brand = program.shareOfVoice?.brands?.[0];
-        const brandName = brand?.name || program.brand?.name || studio.knowledge?.name || (studio.editionId === 'semrush' ? 'Semrush' : '');
-        if (program.shareOfVoice?.enabled && !scoredThemes.has(theme.id)) {
+        if (recentSocial && program.shareOfVoice?.enabled && !scoredThemes.has(theme.id)) {
           scoredThemes.add(theme.id);
           scoreInputs.push({ program, theme, posts, target });
         }
-        for (const post of freshConversations(posts, now, [brandName, ...(brand?.aliases || [])])) {
-          if (conversations.has(post.key)) continue;
-          const publicExample = publicExampleFor?.(post.url);
-          conversations.set(post.key, { ...post, target, trend: trend.name,
-            context: String(trend.change || trend.description || '').slice(0, 180), brand: brandName, programId: run.programId,
-            ...(publicExample ? { publicExample } : {}) });
+      }
+      // The date a post was published is independent of when a trend next gets a report.
+      // Use new observations of already-visible stories, plus legacy trends an editor has explicitly cleared.
+      for (const run of socialRuns) {
+        const program = programs.get(run.programId);
+        const brand = program.shareOfVoice?.brands?.[0];
+        const brandName = brand?.name || program.brand?.name || studio.knowledge?.name || (studio.editionId === 'semrush' ? 'Semrush' : '');
+        for (const theme of trendModule().runThemes(run)) {
+          const decision = run.decisions?.[theme.id];
+          if (run.archivedThemes?.[theme.id] || decision === 'passed' || (theme.disposition === 'review' && decision !== 'approved')) continue;
+          const routed = run.decisionsBy?.[theme.id]?.channels;
+          if (channel && routed?.length && !routed.includes(channel)) continue;
+          const story = visibleStory.get(JSON.stringify([run.programId, theme.id]));
+          const approvedForEditor = !channel && run.status === 'awaiting-review' && decision === 'approved';
+          if (!story && !approvedForEditor) continue;
+          const target = story?.target || { kind: 'trend', id: theme.id, runId: run.id, page: 'trends', tab: 'overview' };
+          for (const post of freshConversations(postsFor(run, theme), now, [brandName, ...(brand?.aliases || [])])) {
+            if (conversations.has(post.key)) continue;
+            const publicExample = publicExampleFor?.(post.url);
+            conversations.set(post.key, { ...post, target, trend: story?.trend || theme.name,
+              context: String(story?.detail || theme.description || '').slice(0, 220), brand: brandName, programId: run.programId,
+              ...(publicExample ? { publicExample } : {}) });
+          }
         }
       }
       result.news.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -4380,9 +4407,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const themeId = String(payload?.themeId || '').slice(0, 200); const trendId = String(payload?.trendId || '').slice(0, 200); const name = String(payload?.name || '').slice(0, 300);
       if (!themeId && !trendId && !name.trim()) return [];
       const scope = callerPrograms(); const runs = trendRunList(scope); const byId = new Map(runs.map(run => [run.id, run]));
-      if (payload.followUp === true) {
+      if (payload.followUp === true || payload.cited === true) {
         const run = byId.get(payload.runId);
-        return run && themeId ? copy(trendPostsFor(run, themeId, { followUp: true }).slice(0, limit)) : [];
+        return run && themeId ? copy(trendPostsFor(run, themeId, { followUp: payload.followUp === true, cited: payload.cited === true }).slice(0, limit)) : [];
       }
       let pairs = themeId ? runs.filter(run => trendModule().runThemes(run).some(theme => theme.id === themeId)).map(run => ({ run, themeId })) : [];
       if (!pairs.length) {
@@ -4625,7 +4652,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   // One run's posts per theme for readTrendPosts, cached by the run's version and its evidence file: [{ platform, author,
   // text (280 characters at most), url, publishedAt, engagement }], most engaged first, ten per theme.
   const trendPostCache = new Map();
-  function trendPostsFor(run, themeId, { followUp = false } = {}) {
+  function trendPostsFor(run, themeId, { followUp = false, cited = false } = {}) {
     const evidencePath = runPath(run.id, 'evidence.json'); const assignmentsPath = runPath(run.id, 'assignments.json');
     const key = `${trendRunVersion(run)}|${mtime(evidencePath)}`;
     let memo = trendPostCache.get(run.id);
@@ -4643,15 +4670,16 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       };
       const viewsFor = (ids) => [...new Set(ids)].map(itemId => rows.get(itemId)).filter(item => item && (item.text || item.title)).map(view)
         .sort((a, b) => b.engagement - a.engagement || b.publishedAt.localeCompare(a.publishedAt)).slice(0, 10);
-      memo = { key, byTheme: new Map(), followUps: new Map() };
+      memo = { key, byTheme: new Map(), followUps: new Map(), cited: new Map() };
       for (const theme of trendModule().runThemes(run)) {
-        const ids = tagged.get(theme.id)?.length ? tagged.get(theme.id) : Array.isArray(theme.evidenceIds) ? theme.evidenceIds : [];
-        memo.byTheme.set(theme.id, viewsFor(ids));
+        const sources = viewsFor(Array.isArray(theme.evidenceIds) ? theme.evidenceIds : []);
+        memo.cited.set(theme.id, sources);
+        memo.byTheme.set(theme.id, tagged.get(theme.id)?.length ? viewsFor(tagged.get(theme.id)) : sources);
         if (theme.editorial?.evidenceIds?.length) memo.followUps.set(theme.id, viewsFor(theme.editorial.evidenceIds));
       }
       trendPostCache.delete(run.id); trendPostCache.set(run.id, memo); while (trendPostCache.size > 8) trendPostCache.delete(trendPostCache.keys().next().value);
     }
-    return (followUp ? memo.followUps : memo.byTheme).get(themeId) || [];
+    return (cited ? memo.cited : followUp ? memo.followUps : memo.byTheme).get(themeId) || [];
   }
   function runPosts(run) {
     const target = runPath(run.id, 'evidence.json'); const key = mtime(target); if (!key) return [];

@@ -16,6 +16,7 @@ import { LINK_COPIED, linkFor } from './deep-links.js';
 import { decidedLine } from './trend-pulse.jsx';
 import { ConversationOpportunities, MarketAttention, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
 import { RecommendedTrends } from './editorial-trends.jsx';
+import { trendNotes, trendSummary } from './trend-copy.js';
 import './channel-owner.css';
 
 // The channel owner's whole studio: Trends (read the brief, Generate for my channel, say whether it was used) and
@@ -330,8 +331,8 @@ export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '', onAdd
     {(linkCopied || trend.suggestion) && <div className="channel-brief-notes">{trend.suggestion && <Suggestion trend={trend} />}<p className="channel-brief-status" role="status">{linkCopied}</p></div>}
     <div className="studio-dialog-body studio-reading">
       {!trend.primaryReportId && trend.surfaced ? <div>
-        <p>{trend.description}</p>
-        {trend.change && trend.change !== trend.description && <p><strong>What changed</strong><br />{trend.change}</p>}
+        {trendNotes(trend.description).map(({ title, text }, index) => <section key={index}>{title && <h3>{title}</h3>}<p>{text}</p></section>)}
+        {trend.change && trend.change !== trend.description && <p><strong>What changed</strong><br />{trendSummary(trend.change, { limit: 330, sentences: 2 })}</p>}
         {trend.source && <a href={trend.source} target="_blank" rel="noreferrer">Open source</a>}
       </div> : error ? <p className="studio-error" role="alert">{error}</p>
         : !payload ? <div className="studio-skeleton" role="status" aria-label="Opening the brief"><span /><span /><span /><span /></div>
@@ -912,7 +913,7 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
       </div>}
       {files.length > 0 ? <AssetCatalogTable groups={[{ id: 'channel-files', rows: files }]} label="Channel assets" sort={sort}
         onSort={field => setSort(current => ({ field, direction: current.field === field && current.direction === 'asc' ? 'desc' : 'asc' }))}
-        onOpen={openCatalogAsset} onPreview={openCatalogAsset} onTrend={trend => setBrief(trend.source)} />
+        onPreview={openCatalogAsset} onTrend={trend => setBrief(trend.source)} />
         : <div className="studio-empty big"><FolderOpen size={28} aria-hidden="true" /><p>{assets.length ? 'No assets match these filters.' : 'Assets will appear here once they’re made for this channel.'}</p>{!assets.length && groups.length > 0 && <button type="button" className="studio-quiet" onClick={() => setAssetView('sets')}>View sets by trend</button>}</div>}
     </section>}
     {showSets && !groups.length && <div className="studio-empty big"><FolderOpen size={28} aria-hidden="true" /><p>{mayMake

@@ -17,6 +17,7 @@ import { writeProps } from './viewer.js';
 import { formatDate, number } from './ui.jsx';
 import { TrendPosts } from './trend-pulse.jsx';
 import { TrendDecisionSheet } from './trend-decision-sheet.jsx';
+import { stripEvidenceReferences, trendNotes } from './trend-copy.js';
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
@@ -59,6 +60,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
     ['Keywords', list(card.keywords).join(', ')],
   ].filter(([, value]) => value);
   const editorial = card.editorial;
+  const notes = trendNotes(card.description);
   const editorialLabel = editorialStatus(card);
   const otherRuns = list(runs).filter((row) => row.runId !== card.runId);
   return <div className="simple-page trend-page" data-stage={stage?.id}>
@@ -105,11 +107,14 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
     <div id="trend-panel" role="tabpanel" aria-labelledby={`trend-tab-${shown}`} className="trend-page-panel">
       {shown === 'overview' && <div className="trend-overview">
         <div className="trend-overview-main">
-          {card.description && <p className="trend-overview-summary">{card.description}</p>}
+          {notes.map(({ title, text }, index) => title
+            ? <section className="trend-overview-note" key={index}><h2>{title}</h2><p>{text}</p></section>
+            : <p className="trend-overview-summary" key={index}>{text}</p>)}
+          {notes.length > 0 && postsApi && card.evidenceCount > 0 && <TrendPosts key={card.key} api={postsApi} card={card} cited />}
           {card.judgement?.reason && !editorialLabel && <section aria-label={card.stage === 'potential' ? 'Why it needs review' : 'What changed'}>
             <h2>{card.stage === 'potential' ? 'Why it needs review' : 'What changed'}</h2>
-            {card.judgement.change && card.judgement.change !== card.description && <p>{card.judgement.change}</p>}
-            <p>{card.judgement.reason}</p>
+            {card.judgement.change && card.judgement.change !== card.description && <p>{stripEvidenceReferences(card.judgement.change)}</p>}
+            <p>{stripEvidenceReferences(card.judgement.reason)}</p>
           </section>}
           {card.reportSkipped && <p>No report was generated for this trend.</p>}
           {card.breakingNews && <section aria-label={card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}>
@@ -122,8 +127,8 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
           {editorialLabel && <section className="trend-follow-up" aria-label="What changed">
             <h2>What changed</h2>
             <p><strong>{editorialLabel}</strong></p>
-            {editorial.newInformation && <p>{editorial.newInformation}</p>}
-            {editorial.reason && editorial.reason !== editorial.newInformation && <p>{editorial.reason}</p>}
+            {editorial.newInformation && <p>{stripEvidenceReferences(editorial.newInformation)}</p>}
+            {editorial.reason && editorial.reason !== editorial.newInformation && <p>{stripEvidenceReferences(editorial.reason)}</p>}
             {editorial.freshPosts > 0 && <p className="trend-follow-up-meta">{plural(editorial.freshPosts, 'fresh post')}{editorial.freshAuthors > 0 ? ` from ${plural(editorial.freshAuthors, 'author')}` : ''} in the cited evidence</p>}
             {postsApi && editorial.evidenceIds?.length > 0 && <TrendPosts key={card.key} api={postsApi} card={card} followUp />}
             {earlierCoverage.map(({ prior, destination }) => <p key={`${prior.runId}:${prior.themeId}`}>

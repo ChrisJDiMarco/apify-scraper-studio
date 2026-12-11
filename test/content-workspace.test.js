@@ -36,6 +36,23 @@ async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(pro
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it('counts fresh posts for a recurring trend before the legacy observation has a report', async () => {
+    let day = 21;
+    const legacy = harness({ clock: () => new Date(`2026-09-${day}T18:00:00Z`) });
+    const first = await approveAndContinue(legacy, await discover(legacy));
+    day++;
+    legacy.items.forEach((item, index) => Object.assign(item, { id: `new-${index}`, externalId: String(100 + index),
+      url: `https://x.com/person${index}/status/${100 + index}`, publishedAt: '2026-09-22T15:00:00Z' }));
+    const scan = await discover(legacy);
+    expect(scan.status).toBe('awaiting-review');
+    expect(scan.themes[0].id).toBe(first.themes[0].id);
+    const api = createContentWorkspace({ ...legacy.deps, editorialTrends: true });
+    const briefing = await api.readMarketBriefing();
+    expect(briefing.latestSocialScan.at).toEqual(scan.createdAt);
+    expect(briefing.conversations[0]).toMatchObject({ at: '2026-09-22T15:00:00.000Z', target: { id: scan.themes[0].id, runId: first.id } });
+    expect(api.readTrendPosts({ themeId: scan.themes[0].id, runId: scan.id, cited: true })[0].publishedAt).toMatch(/^2026-09-22/);
+  });
+
   it('recommends completed legacy reports before the first editorial scan and honors a later quiet scan', async () => {
     let day = 21;
     const legacy = harness({ clock: () => new Date(`2026-09-${day}T18:00:00Z`) });

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BellRing, MessagesSquare } from 'lucide-react';
 import { number } from './ui.jsx';
 import { ResultsSheet } from './publication-record-form.jsx';
+import { trendSummary } from './trend-copy.js';
 import linkedinMark from './assets/market-linkedin.png';
 import redditMark from './assets/market-reddit.png';
 import xMark from './assets/market-x.png';
@@ -9,8 +10,7 @@ import './market-briefing.css';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
-const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
-const SUMMARY_LENGTH = 220;
+const COLLECTED_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const NETWORKS = {
   linkedin: { name: 'LinkedIn', action: 'Open post on LinkedIn', mark: linkedinMark },
   x: { name: 'X', action: 'Open post on X', mark: xMark },
@@ -47,21 +47,6 @@ function ageText(at, now) {
   return hours < 1 ? 'Less than an hour ago' : hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
-export function trendSummary(detail) {
-  const text = String(detail || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
-  const observation = /^Observation:\s*/i.test(text);
-  const takeaway = text.replace(/^Observation:\s*/i, '')
-    .split(/\s+(?:Inference|Proposal|Limits):\s*/i)[0]
-    .replace(/\s*\((?:c\d+\s+p\d+|evidence-[\w-]+)[^()]*\)/gi, '').trim();
-  if (!takeaway) return '';
-  const sentences = Array.from(SENTENCES.segment(takeaway), ({ segment }) => segment.trim());
-  const first = sentences[0].replace(/^\p{Ll}/u, letter => letter.toUpperCase());
-  const two = [first, sentences[1]].filter(Boolean).join(' ');
-  if (!observation && two.length <= SUMMARY_LENGTH) return two;
-  if (first.length <= SUMMARY_LENGTH) return first;
-  return `${first.slice(0, SUMMARY_LENGTH).replace(/\s+\S*$/, '').trimEnd()}…`;
-}
-
 export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
   const titleId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -72,7 +57,9 @@ export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
   const top = first || (lead && recent && briefing.now - Date.parse(recent.at) < 7 * DAY ? recent : null);
   if (!top) return null;
   const label = row => ({ official: 'Confirmed by Google', breaking: 'Breaking news', recent: 'Latest trend' }[row.kind]);
-  const summary = trendSummary(top.detail);
+  const summary = trendSummary(top.detail, { limit: lead ? 330 : 210, sentences: 2 });
+  const livePosts = lead ? (briefing.data.conversations || []).filter(post => post.target.id === top.target.id
+    && post.programId === top.programId && Date.parse(post.expiresAt) > briefing.now).length : 0;
   return <section className={`market-attention${lead ? ' market-lead' : ''}${first ? '' : ' market-recent'}`} aria-labelledby={titleId}>
     <div className="market-attention-main">
       <span className="market-attention-icon"><BellRing size={19} aria-hidden="true" /></span>
@@ -80,6 +67,10 @@ export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
         <div className="market-meta"><strong>{label(top)}</strong><time dateTime={top.at}>{ageText(top.at, briefing.now)}</time>{briefing.data.sample && <span>Sample data</span>}</div>
         <h2 id={titleId}>{top.title}</h2>
         {summary && <p>{summary}</p>}
+        {lead && (livePosts > 0 || top.sourceCount > 0) && <p className="market-meta market-lead-evidence">
+          {livePosts > 0 && <span>{number(livePosts)} matching {livePosts === 1 ? 'post' : 'posts'} in the past 72 hours</span>}
+          {!livePosts && top.sourceCount > 0 && <span>{number(top.sourceCount)} {top.sourceCount === 1 ? 'source' : 'sources'} cited by research</span>}
+        </p>}
       </div>
       <button type="button" className="market-action" onClick={() => onOpen(top.target)}>{first ? 'Read the update' : 'Open trend'} <ArrowRight size={15} aria-hidden="true" /></button>
     </div>
@@ -120,14 +111,15 @@ export function ConversationSourceLink({ post, sample, primary = false, join = f
   </a>;
 }
 
-export function ConversationCard({ post, related = [], now, sample, onOpen, as: Card = 'li', join = false }) {
+export function ConversationCard({ post, related = [], now, sample, onOpen, as: Card = 'li', join = false, paired = false }) {
   const [preview, setPreview] = useState(false);
   const network = NETWORKS[post.platform];
   const networkName = network?.name || post.platform;
   const example = post.publicExample;
-  return <Card className="market-conversation">
-    <h3>{example?.title || (join ? 'Join the conversation' : post.trend)}</h3>
-    {onOpen && <button type="button" className="market-post-trend market-post-topic" onClick={() => onOpen(post.target)}>
+  const context = paired ? '' : example?.reason;
+  return <Card className={`market-conversation${paired ? ' market-conversation-paired' : ''}`}>
+    <h3>{example?.title || (paired ? 'Top opportunity' : join ? 'Join the conversation' : post.trend)}</h3>
+    {!paired && onOpen && <button type="button" className="market-post-trend market-post-topic" onClick={() => onOpen(post.target)}>
       {example || join ? post.trend : 'View trend'} <ArrowRight size={13} aria-hidden="true" />
     </button>}
     <figure className="market-post-preview">
@@ -137,12 +129,12 @@ export function ConversationCard({ post, related = [], now, sample, onOpen, as: 
           <strong>{post.by || 'Public post'}</strong>
           <span>{[networkName, example?.channel].filter(Boolean).join(' · ')}</span>
         </span>
-        <time dateTime={post.at}>{example ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(post.at)) : ageText(post.at, now)}</time>
+        <time dateTime={post.at} title={`Posted ${COLLECTED_DATE.format(Date.parse(post.at))}`}>{example ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(post.at)) : ageText(post.at, now)}</time>
       </figcaption>
       <blockquote>{post.text}</blockquote>
       {Number.isFinite(post.comments) && <p className="market-post-replies">{number(post.comments)} {post.comments === 1 ? 'reply' : 'replies'} when collected</p>}
     </figure>
-    {(example?.reason || post.context) && <p className="market-post-context">{example?.reason || post.context}</p>}
+    {context && <p className="market-post-context">{context}</p>}
     {related.length > 0 && <details className="market-post-related">
       <summary aria-label={`Show ${related.length} related conversations for ${post.trend}`}>+{related.length} related</summary>
       <ul>{related.map(item => <li key={item.key}>
@@ -159,7 +151,7 @@ export function ConversationCard({ post, related = [], now, sample, onOpen, as: 
     </div>
     {preview && <ResultsSheet title="Sample conversation" onClose={() => setPreview(false)}>
       <p className="results-meta">{[post.by, networkName].filter(Boolean).join(' · ')}</p><p>{post.text}</p>
-      {post.context && <p className="market-post-context">{post.context}</p>}
+      {context && <p className="market-post-context">{context}</p>}
     </ResultsSheet>}
   </Card>;
 }
@@ -171,6 +163,7 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
   const [trendId, setTrendId] = useState(initialTrendId);
   if (!briefing) return null;
   const { data, now, error } = briefing;
+  const lastScan = data?.latestSocialScan;
   const live = (data?.conversations || []).filter(post => (!programId || post.programId === programId) && Date.parse(post.expiresAt) > now);
   const trendCount = new Set(live.map(post => post.target.id)).size;
   const platforms = [...new Set(live.map(post => post.platform))];
@@ -189,13 +182,16 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
   const ranked = (data?.ranked || []).filter(row => !programId || row.programId === programId);
   return <section className="market-opportunities" aria-labelledby={titleId}>
     <header className="market-section-head">
-      <div><h2 id={titleId}>Share of Conversation opportunities</h2><p>{data?.sample ? 'Sample conversations and illustrative scores.' : 'Fresh conversations your brand can join.'}</p></div>
+      <div><h2 id={titleId}>Share of Conversation opportunities</h2>
+        <p>{data?.sample ? 'Sample conversations and illustrative scores.' : lastScan
+          ? <>Last research scan <time dateTime={lastScan.at}>{COLLECTED_DATE.format(Date.parse(lastScan.at))}</time>{lastScan.incomplete && ' · Some sources incomplete'}</>
+          : 'Fresh conversations your brand can join.'}</p></div>
       {onOpenVoice && <button type="button" className="market-text-button" onClick={onOpenVoice}>View Share of Conversation <ArrowRight size={15} aria-hidden="true" /></button>}
     </header>
     {data && <dl className="market-metrics">
       {[
         ['Active opportunities', live.length, 'Direct posts from the last 72 hours'],
-        ['Posted in the last 24h', live.filter(post => now - Date.parse(post.at) < DAY).length],
+        ['Posted in the last 24h', live.filter(post => now - Date.parse(post.at) < DAY).length, 'Matching posts by original publish time'],
         ['Trends with opportunities', trendCount],
       ].map(([label, value, detail]) => <div key={label}><dt>{label}</dt><dd>{number(value)}{detail && <small>{detail}</small>}</dd></div>)}
     </dl>}

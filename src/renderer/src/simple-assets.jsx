@@ -543,7 +543,7 @@ export function SimpleAssets({ onCreateContent, onBrandImages, api, web, tree, r
         {results.length > 0 && <div className="asset-catalog-split">
           <div>
             <AssetCatalogTable groups={[...groups.values()]} label={collectionLabel} sort={sort} onSort={sortBy} selected={narrowCatalog ? inspecting : preview?.key}
-              onPreview={selectPreview} onOpen={openItem} onTrend={openSourceTrend} onFolder={(node) => go({ node: node.id })} />
+              onPreview={selectPreview} onTrend={openSourceTrend} onFolder={(node) => go({ node: node.id })} />
             {results.length > visibleLimit && <div className="asset-catalog-count">
               <small>Showing {number(visibleLimit)} of {number(results.length)}</small>
               <button type="button" className="simple-quiet" onClick={() => setVisibleLimit(limit => limit + ROW_BATCH)}>Show more assets</button>
