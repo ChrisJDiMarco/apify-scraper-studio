@@ -45,8 +45,7 @@ import { ChannelPrograms } from './programs-page.jsx';
 import { WorkspaceTour, tourKey } from './workspace-tour.jsx';
 import { ShareOfVoiceDashboard, ShareOfVoiceHome, useShareOfVoiceOverview } from './share-of-voice-overview.jsx';
 import { InboxRecent, InboxView, inboxUnread, markInboxRead } from './inbox-view.jsx';
-import { CalendarView } from './calendar-view.jsx';
-import { CalendarPublicationDialog } from './publication-results-view.jsx';
+import { PublicationResultsView } from './publication-results-view.jsx';
 import { PromptLibrary } from './prompt-library.jsx';
 import { LINK_COPIED, deepLinkTarget, hashForRoute, linkFor, routeLink, shareOrigin, useRoutes } from './deep-links.js';
 import { NoAccess, PreviewBanner, copyText, useNarrow, useToast } from './role-screens.jsx';
@@ -107,7 +106,7 @@ const TREND_DOCS = new Set(['evidence-report', 'editorial-toolkit']);
 // mounts each one. A studio too old for a page's methods (an older main process) shows what it holds instead.
 const SHARED_PAGES = {
   inbox: { title: 'Inbox', icon: Inbox, detail: 'Trends that need your OK, what the channels used, edits to reports and finished runs show up here.' },
-  calendar: { title: 'Calendar', icon: CalendarDays, detail: 'When a channel says it’s using a trend and adds a date, it shows up here, week by week.' },
+  calendar: { title: 'Results', icon: CalendarDays, detail: 'See what went live, follow up on publishing plans and record how it performed.' },
   plan: { title: 'My plan', icon: CalendarDays, detail: 'Trends your channel is using, by the date you planned them for.' },
   prompts: { title: 'Prompts', icon: ScrollText, detail: 'The instructions behind research, reports and channel assets, with their versions. This version of the studio can’t open them yet.' },
 };
@@ -1437,12 +1436,7 @@ function StudioApp({ api }) {
   // Prompts. Their links go through openTarget and openPrompt (read through refs: the Advanced page is memoized).
   function renderSharedPage(id) {
     if (id === 'inbox') return <InboxView state={inboxState} viewer={viewer} api={api} onOpenTarget={(target) => openTargetRef.current(target)} onMarkRead={() => setInboxSeen((value) => value + 1)} />;
-    if (id === 'calendar') return <React.Fragment key={workspaceKey}>
-      <CalendarView state={state} viewer={viewer} api={api} mode={mode === 'channel' ? 'channel' : 'team'} onOpenTarget={(target) => openTargetRef.current(target)} />
-      {canResults && (resultsRequest.id || resultsRequest.planId) && <CalendarPublicationDialog
-        key={resultsRequest.id || resultsRequest.planId} api={api} state={inboxState} viewer={viewer} request={resultsRequest}
-        onClose={() => setResultsRequest({})} />}
-    </React.Fragment>;
+    if (id === 'calendar') return <PublicationResultsView key={workspaceKey} state={inboxState} viewer={viewer} api={api} request={resultsRequest} onNavigate={setResultsRequest} onOpenTarget={(target) => openTargetRef.current(target)} />;
     if (id === 'plan') return <ChannelPlan state={state} api={api} viewer={viewer} />;
     if (id === 'prompts' && typeof api.listPrompts === 'function') return <PromptLibrary api={api} state={state} viewer={viewer} can={can} request={promptRequest} onAsk={askAllowed ? (text, context) => openAskAiRef.current(text, { context }) : undefined} onNotice={setNotice} linkOrigin={linkOrigin} />;
     return <PagePlaceholder id={id} />;
@@ -1713,7 +1707,7 @@ function StudioApp({ api }) {
   const quickWork = backgroundLabels.length === 1 ? `${backgroundLabels[0]}…` : backgroundLabels.length > 1 ? `${backgroundLabels.length} tasks running` : mode !== 'classic' && busy ? 'Working…' : '';
   const working = { label: liveRows.length ? `${new Intl.NumberFormat().format(liveRows.length)} running` : quickWork, runs: liveRows };
   const classicTitle = active === 'datasets' ? 'Evidence library' : active === 'workflows' ? 'Automations' : active === 'playbooks' ? 'Workflow templates' : active === 'runs' ? 'Run history' : active === 'content-studio' ? (semrushShell ? PAGE_LABELS[studioView] || 'Home' : 'Content studio') : semrushShell && active === 'dashboard' ? 'Collection overview' : PAGE_LABELS[active] || 'Overview';
-  const pageTitle = mode === 'channel' ? (channelTab === 'home' ? 'Home' : channelTab === 'share-of-voice' ? 'Share of Conversation' : channelTab === 'calendar' || channelTab === 'plan' ? 'Calendar' : viewer.channelName || 'Your channel')
+  const pageTitle = mode === 'channel' ? (channelTab === 'home' ? 'Home' : channelTab === 'share-of-voice' ? 'Share of Conversation' : viewer.channelName || 'Your channel')
     : mode === 'simple' ? (navPages(nav).find((row) => row.id === simpleTab)?.label || (simpleTab === 'share-of-voice' ? 'Share of Conversation' : simpleTab === 'briefing' ? 'Briefing' : simpleTab === 'ask' ? 'Ask AI' : simpleTab === 'settings' ? 'Settings' : ''))
     : classicTitle;
   const signOut = web && api.signOut ? () => api.signOut() : undefined;

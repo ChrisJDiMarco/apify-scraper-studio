@@ -43,7 +43,7 @@ const navLabels = () => within(screen.getByRole('navigation', { name: 'Main' }))
 describe('workspace navigation', () => {
   it('lists Home, the pipeline and Settings in the compact sidebar', async () => {
     await openApp();
-    expect(navLabels()).toEqual(['Home', 'Trends', 'Assets', 'Calendar', 'Settings']);
+    expect(navLabels()).toEqual(['Home', 'Trends', 'Assets', 'Results', 'Settings']);
     expect(screen.getByRole('button', { name: /Open evidence library/ })).toBeVisible();
     expect(screen.queryByRole('radiogroup', { name: 'Layout' })).not.toBeInTheDocument();
     // Search and Ask AI moved from the top bar into the sidebar.
@@ -186,7 +186,7 @@ describe('Semrush studio shell', () => {
     expect(container.querySelector('.app-shell')).toHaveAttribute('data-edition', 'semrush');
     expect(screen.getByRole('img', { name: 'Semrush' })).toHaveAttribute('src', expect.stringContaining('semrush-2026-logo.svg'));
     expect(container.querySelector('.cs-hero-art')).not.toBeInTheDocument();
-    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Calendar', 'Workbench', 'Studio setup']);
+    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Results', 'Workbench', 'Studio setup']);
     expect(screen.queryByRole('navigation', { name: 'Content studio' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Workspace:/ })).toHaveLength(1);
     window.location.hash = '#/workbench/create';
@@ -256,7 +256,7 @@ describe('Simple mode', () => {
 
   it('opens in Simple mode by default with its pages, Settings, and Ask AI pinned above them', async () => {
     await openSimple();
-    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Calendar', 'Workbench', 'Studio setup']);
+    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Results', 'Workbench', 'Studio setup']);
     expect(screen.getByRole('button', { name: 'Ask AI' })).toHaveAttribute('data-spot', 'nav.ask');
     expect(nav('Trends')).toHaveAccessibleName('Trends, 1 needs your OK');
     expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByRole('group', { name: 'Research' })).not.toBeInTheDocument();

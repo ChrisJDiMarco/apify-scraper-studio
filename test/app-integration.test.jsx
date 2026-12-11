@@ -70,16 +70,17 @@ describe('pages both layouts share', () => {
     await waitFor(() => expect(api.setViewPrefs).toHaveBeenCalledWith({ inboxSeenAt: expect.any(String) }));
   });
 
-  it('opens Calendar directly in simple and advanced layouts', async () => {
-    for (const uiMode of ['simple', 'classic']) {
-      await openStudio({ uiMode });
-      fireEvent.click(navButton('Calendar'));
-      expect(await screen.findByRole('region', { name: 'Calendar, weeks by channel' })).toBeInTheDocument();
-      expect(navButton('Calendar')).toHaveAttribute('aria-current', 'page');
-      expect(screen.queryByRole('heading', { level: 1, name: 'Results' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Upcoming' })).not.toBeInTheDocument();
-      cleanup(); delete window.apifyStudio;
-    }
+  it('opens Results and retains Upcoming in both layouts', async () => {
+    await openStudio();
+    fireEvent.click(navButton('Results'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Results' })).toBeInTheDocument();
+    cleanup(); delete window.apifyStudio;
+    await openStudio({ uiMode: 'classic' });
+    fireEvent.click(navButton('Results'));
+    expect((await screen.findAllByRole('heading', { level: 1, name: 'Results' })).length).toBeGreaterThan(0); // the top bar names the page too
+    fireEvent.click(screen.getByRole('button', { name: 'Upcoming' }));
+    expect(document.querySelector('.cal-page')).toBeInTheDocument();
+    expect(navButton('Results')).toHaveAttribute('aria-current', 'page');
   });
 
   it('lists Prompts in Studio setup and opens the Prompt Library there', async () => {
@@ -106,7 +107,7 @@ describe('share links', () => {
     fireEvent.click(document.querySelector('[data-spot="nav.trends"]'));
     await waitFor(() => expect(window.location.hash).toBe('#/trends'));
     fireEvent.click(document.querySelector('[data-spot="nav.calendar"]'));
-    await waitFor(() => expect(window.location.hash).toBe('#/calendar'));
+    await waitFor(() => expect(window.location.hash).toBe('#/results'));
     act(() => { window.history.back(); });
     await waitFor(() => expect(document.querySelector('[data-spot="nav.trends"]')).toHaveAttribute('aria-current', 'page'));
     expect(window.location.hash).toBe('#/trends');
@@ -148,40 +149,6 @@ describe('the New menu', () => {
     expect(within(dialog).getByText(/New research program|Set up Golden Thread/)).toBeInTheDocument();
     expect(within(dialog).getByRole('textbox', { name: 'Company' })).toHaveValue('');
     expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent('1. About2. Sources3. Brand4. Schedule5. Review');
-  });
-});
-
-describe('publication follow-ups with Calendar', () => {
-  const dialog = HTMLDialogElement.prototype;
-  const { showModal, close } = dialog;
-  beforeAll(() => {
-    dialog.showModal = function () { this.open = true; };
-    dialog.close = function () { this.open = false; };
-  });
-  afterAll(() => { dialog.showModal = showModal; dialog.close = close; });
-
-  it('opens a recording form from a publication reminder and returns to Calendar', async () => {
-    const plan = { id: 'publication-plan:adoption-a:2026-12-11', title: 'AI search visibility',
-      themeId: 't1', channelId: 'blog', due: true };
-    const api = await openStudio({
-      hash: '#/results/upcoming?plan=publication-plan%3Aadoption-a%3A2026-12-11',
-      api: {
-        readPublicationResults: vi.fn(async ({ remindersOnly }) => remindersOnly
-          ? { reminders: [], plans: [plan], commitments: [plan] }
-          : { entries: [], officialSocialAccounts: {} }),
-        recordTrendPublication: vi.fn(async () => ({ publicationId: 'publication-1' })),
-      },
-    });
-    const sheet = await screen.findByRole('dialog', { name: 'Record publication' });
-    fireEvent.change(within(sheet).getByLabelText('Publication title'), { target: { value: 'AI search guide' } });
-    fireEvent.change(within(sheet).getByLabelText('Live link'), { target: { value: 'https://example.com/guide' } });
-    fireEvent.change(within(sheet).getByLabelText('Publication date'), { target: { value: '2026-12-01' } });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Save publication' }));
-    await waitFor(() => expect(api.recordTrendPublication).toHaveBeenCalledWith(expect.objectContaining({
-      themeId: 't1', channelId: 'blog', title: 'AI search guide', link: 'https://example.com/guide',
-    })));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('region', { name: 'Calendar, weeks by channel' })).toBeInTheDocument();
   });
 });
 
