@@ -96,6 +96,7 @@ describe('page addresses', () => {
       ['#/trends?program=p-1', { kind: 'page', page: 'trends', program: 'p-1' }], ['#/assets', { kind: 'page', page: 'assets' }],
       ['#/results', { kind: 'page', page: 'calendar' }],
       ['#/results/upcoming', { kind: 'page', page: 'calendar', section: 'upcoming' }],
+      ['#/results/upcoming?plan=publication-plan%3Aadoption-a%3A2026-12-11', { kind: 'page', page: 'calendar', section: 'upcoming', planId: 'publication-plan:adoption-a:2026-12-11' }],
       ['#/results/publication-1?platform=linkedin&start=2026-12-01&end=2026-12-08', { kind: 'page', page: 'calendar', id: 'publication-1', voice: { platform: 'linkedin', start: '2026-12-01', end: '2026-12-08' } }], ['#/inbox', { kind: 'page', page: 'inbox' }], ['#/ask', { kind: 'page', page: 'ask' }],
       ['#/programs/p-1', { kind: 'page', page: 'program', id: 'p-1', section: '' }], ['#/programs/p-1/edit/sources', { kind: 'page', page: 'program', id: 'p-1', section: 'sources' }],
       ['#/programs/p-1/runs/research-09', { kind: 'page', page: 'program', id: 'p-1', section: '', run: 'research-09' }],

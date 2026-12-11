@@ -141,10 +141,15 @@ it('opens a channel owner’s reminder directly in the form and records external
   const recordTrendPublication = vi.fn(async () => ({ publicationId: 'publication-1' }));
   render(<PublicationResultsView api={{ recordTrendPublication, readPublicationResults: async () => ({ entries: [], total: 0 }) }}
     viewer={{ role: 'channel', channelId: 'social', allowed: ['readPublicationResults', 'recordTrendPublication'] }}
-    state={{ contentStudio: { activeWorkspaceId: 'semrush' }, resultNotices: { commitments: [plan], plans: [plan] } }}
+    state={{ contentStudio: { activeWorkspaceId: 'semrush', channelView: { assets: [
+      { ...asset, themeId: 'theme-1' }, { id: 'unrelated', title: 'Other trend asset', themeId: 'theme-2' },
+    ] } }, resultNotices: { commitments: [plan], plans: [plan] } }}
     request={{ section: 'upcoming', planId: plan.id }} onNavigate={() => {}} onOpenTarget={() => {}} />);
   const form = within(screen.getByRole('dialog', { name: 'Record publication' }));
   expect(form.getByText('Search release')).toBeVisible();
+  const assets = form.getByLabelText('Golden Thread asset (optional)');
+  expect(within(assets).getByRole('option', { name: /Social article response/ })).toBeVisible();
+  expect(within(assets).queryByRole('option', { name: /Other trend asset/ })).not.toBeInTheDocument();
   fireEvent.change(form.getByLabelText('Publication title'), { target: { value: 'Community post' } });
   fireEvent.change(form.getByLabelText('Live link'), { target: { value: 'https://example.com/post' } });
   fireEvent.click(form.getByRole('button', { name: 'Save publication' }));

@@ -233,13 +233,14 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
   const canRecord = typeof api.setAssetStatus === 'function' && canCall(viewer, 'setAssetStatus');
   const canRecordPlan = typeof api.recordTrendPublication === 'function' && canCall(viewer, 'recordTrendPublication');
   const canMeasure = typeof api.savePublicationObservation === 'function' && canCall(viewer, 'savePublicationObservation');
-  const assets = (studio.assets || []).slice().sort((a, b) => choiceRank[statusOf(a)] - choiceRank[statusOf(b)] || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const assets = (channel ? studio.channelView?.assets || [] : studio.assets || []).slice().sort((a, b) => choiceRank[statusOf(a)] - choiceRank[statusOf(b)] || (b.createdAt || '').localeCompare(a.createdAt || ''));
   const runs = new Map((studio.contentRuns || []).map(run => [run.id, run]));
   const plans = (state.resultNotices?.plans || []).filter(plan => !handledPlans.includes(plan.id));
   const commitments = (state.resultNotices?.commitments || state.resultNotices?.plans || [])
     .filter(plan => !handledPlans.includes(plan.id));
-  const assetsForPlan = plan => assets.filter(asset => runs.get(asset.runId)?.kit?.themeId === plan.themeId
-    && channelOf(asset.deliverableId, edition) === plan.channelId).map(asset => asset.id);
+  const assetsForPlan = plan => assets.filter(asset => channel
+    ? asset.themeId === plan.themeId && viewer.channelId === plan.channelId
+    : runs.get(asset.runId)?.kit?.themeId === plan.themeId && channelOf(asset.deliverableId, edition) === plan.channelId).map(asset => asset.id);
   const from = range === 'custom' ? start : range ? daysAgo(Number(range) - 1) : '';
   const through = range === 'custom' ? end : range ? daysAgo(0) : '';
   const filtered = Boolean(programId || channelId || range);

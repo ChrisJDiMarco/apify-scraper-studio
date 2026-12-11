@@ -224,9 +224,9 @@ function PlannedFor({ value = '', viewer, describedBy, onSave }) {
 // "Yes, I'm using this trend" / "Not for us", then the link once it's live and the date it goes out. Shared by Trends
 // and My assets. A role without Mark trends used (a custom channel role) sees the answer read-only, with no buttons the
 // server would refuse; `can`, not canRun, so an admin's preview shows the previewed role's controls.
-export function AnswerRow({ api, trend, answer, channel = {}, viewer = {}, describedBy, onAnswer }) {
+export function AnswerRow({ api, trend, answer, channel = {}, viewer = {}, describedBy, onAnswer, publicationAssets = [] }) {
   if (!can(viewer, 'setTrendAdoption')) return <AnswerReadOnly api={api} answer={answer} describedBy={describedBy} />;
-  return <AnswerControls api={api} trend={trend} answer={answer} channel={channel} viewer={viewer} describedBy={describedBy} onAnswer={onAnswer} />;
+  return <AnswerControls api={api} trend={trend} answer={answer} channel={channel} viewer={viewer} describedBy={describedBy} onAnswer={onAnswer} publicationAssets={publicationAssets} />;
 }
 function AnswerReadOnly({ api, answer, describedBy }) {
   const answeredBy = answer?.byName ? <p className="channel-answered-by">Answered by {answer.byName}{answer.at ? ` · ${formatDay(answer.at)}` : ''}</p> : null;
@@ -238,7 +238,7 @@ function AnswerReadOnly({ api, answer, describedBy }) {
   if (answer?.status === 'not-using') return <div className="channel-answer"><div className="channel-answer-line"><span className="studio-chip plain">Not for us</span></div>{answeredBy}</div>;
   return answeredBy;
 }
-function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describedBy, onAnswer }) {
+function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describedBy, onAnswer, publicationAssets }) {
   const [editing, setEditing] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -262,7 +262,7 @@ function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describ
   }} onCancel={closeLink} /></div>;
   if (using && !editing) {
     return <div className="channel-answer is-using">
-      {recording && <PublicationRecordForm api={api} viewer={viewer} assets={[]} record={{ plan: { themeId: trend.themeId,
+      {recording && <PublicationRecordForm api={api} viewer={viewer} assets={publicationAssets} record={{ plan: { themeId: trend.themeId,
         title: trend.name, channelId: channel.id, channelName: channel.name, link: answer.link } }}
         onClose={() => setRecording(false)} onSaved={() => { setRecording(false); setRefocus(true); }} />}
       <div className="channel-answer-line">
@@ -285,7 +285,7 @@ function AnswerControls({ api, trend, answer, channel = {}, viewer = {}, describ
       <button ref={yes} type="button" className="channel-yes" aria-pressed={using} aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => { setEditing(false); setRefocus(true); if (!using) onAnswer({ status: 'using', link: answer?.link || '', note: answer?.note || '' }); }}><Check size={16} aria-hidden="true" />Yes, I’m using this trend</button>
       <button type="button" className="channel-no" aria-pressed={notUsing} aria-describedby={describedBy} {...writeProps(viewer)} onClick={() => { setEditing(false); onAnswer(notUsing ? null : { status: 'not-using', link: '', note: answer?.note || '' }); }}>Not for us</button>
     </div>
-    {addLink}
+    {!canRecord && addLink}
     {editing && <button type="button" className="studio-link" onClick={() => { setEditing(false); setRefocus(true); }}>Keep my answer</button>}
     {answeredBy}
   </div>;
@@ -418,7 +418,7 @@ function Suggestion({ trend, channel = {} }) {
   return <p className={`channel-suggestion${forUs ? ' is-for-us' : names.length ? ' is-elsewhere' : ''}`}>{forUs || !names.length ? <MessageSquareQuote size={14} aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}<span><strong>{lead}</strong>{suggestion.note ? <>: “{suggestion.note}”</> : null}</span></p>;
 }
 
-function TrendCard({ marketSignal, onOpenResults, row, api, channel, viewer, imagesReady, run, pending, onRead, onGenerate, onAgain, onOpenAssets, onStop, onFinish, onAnswer }) {
+function TrendCard({ marketSignal, onOpenResults, row, api, channel, viewer, publicationAssets, imagesReady, run, pending, onRead, onGenerate, onAgain, onOpenAssets, onStop, onFinish, onAnswer }) {
   const { trend, answer, isNew } = row;
   const hid = headingId(trend.themeId);
   const decided = decidedLine(trend.decidedBy, 'approved');
@@ -440,7 +440,7 @@ function TrendCard({ marketSignal, onOpenResults, row, api, channel, viewer, ima
     </div>
     <div className="channel-card-side">
       <MakeSlot trend={trend} run={run} channel={channel} viewer={viewer} imagesReady={imagesReady} pending={pending} describedBy={hid} onGenerate={onGenerate} onAgain={onAgain} onOpenAssets={onOpenAssets} onStop={onStop} onFinish={onFinish} />
-      {(!trend.surfaced || trend.primaryReportId) && <AnswerRow api={api} trend={trend} answer={answer} channel={channel} viewer={viewer} describedBy={hid} onAnswer={onAnswer} />}
+      {(!trend.surfaced || trend.primaryReportId) && <AnswerRow api={api} trend={trend} answer={answer} channel={channel} viewer={viewer} describedBy={hid} onAnswer={onAnswer} publicationAssets={publicationAssets} />}
     </div>
   </article>;
 }
@@ -588,7 +588,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   }
 
   const marketSignals = trendMarketSignals(marketBriefing);
-  const card = (row) => <TrendCard marketSignal={marketSignals.get(row.trend.themeId)} onOpenResults={onOpenResults} key={row.trend.themeId} row={row} api={api} channel={channel} viewer={viewer} imagesReady={imagesReady} run={runOf(row.trend)} pending={pending[row.trend.themeId]}
+  const card = (row) => <TrendCard marketSignal={marketSignals.get(row.trend.themeId)} onOpenResults={onOpenResults} key={row.trend.themeId} row={row} api={api} channel={channel} viewer={viewer} publicationAssets={list(view?.assets).filter(asset => asset.themeId === row.trend.themeId)} imagesReady={imagesReady} run={runOf(row.trend)} pending={pending[row.trend.themeId]}
     onRead={() => setReading(row.trend)} onGenerate={() => generate(row.trend)} onAgain={() => again(row.trend)} onOpenAssets={() => onOpenAssets?.(row.trend.themeId)}
     onStop={() => stop(row.trend)} onFinish={() => finish(row.trend)} onAnswer={(next, options) => answer(row, next, options)} />;
   const openMarketTrend = ({ id }) => { const trend = trends.find(row => row.themeId === id); if (trend) setReading(trend); };
@@ -872,7 +872,7 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
           <div><h2 id={hid} tabIndex={-1}>{group.title}</h2><p>{[plural(group.runs.length, 'set'), plural(group.files.length, 'file')].join(' · ')}</p></div>
           {group.trend && <button type="button" className="studio-quiet small" aria-describedby={hid} disabled={!group.trend.primaryReportId} onClick={() => setBrief(group.trend)}><FileText size={15} aria-hidden="true" />Read the brief</button>}
         </header>
-        {group.trend && <AnswerRow api={api} trend={group.trend} answer={answers.of(group.trend)} channel={channel} viewer={viewer} describedBy={hid} onAnswer={(next, options) => answers.save(group.trend, next, options)} />}
+        {group.trend && <AnswerRow api={api} trend={group.trend} answer={answers.of(group.trend)} channel={channel} viewer={viewer} describedBy={hid} publicationAssets={group.files} onAnswer={(next, options) => answers.save(group.trend, next, options)} />}
         <div className="channel-sets">{group.runs.map((run) => <ChannelSet key={run.id} api={api} onNotice={(text) => showToast(text)} run={run} assets={assets.filter((asset) => asset.runId === run.id)} web={web} cache={images} saving={saving === run.id || busy} onCard={can(viewer, 'retryStudioRun') && group.trend?.latestRun?.id === run.id} maySave={can(viewer, 'saveAssetKitFolder')} onSave={() => save(run)} onOpenFile={(asset) => setReading({ asset, run })} onOpenPicture={(asset, pictures) => setPicture({ asset, pictures, run })} />)}</div>
       </section>;
     })}

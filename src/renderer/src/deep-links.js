@@ -82,7 +82,11 @@ export function parseRoute(hash) {
   if (head === 'results') {
     if (!parts.length) return { kind: 'page', page: 'calendar' };
     if (parts.length !== 1 || !ID.test(parts[0])) return null;
-    return parts[0] === 'upcoming' ? { kind: 'page', page: 'calendar', section: 'upcoming' } : { kind: 'page', page: 'calendar', id: parts[0], ...filters };
+    if (parts[0] === 'upcoming') {
+      const planId = new URLSearchParams(query).get('plan') || '';
+      return { kind: 'page', page: 'calendar', section: 'upcoming', ...(ID.test(planId) ? { planId } : {}) };
+    }
+    return { kind: 'page', page: 'calendar', id: parts[0], ...filters };
   }
   if (head === 'programs') {
     if (!parts.length) return { kind: 'page', page: 'programs' };
@@ -111,7 +115,10 @@ export function hashForRoute(route) {
   if (route.kind === 'trend') return ID.test(String(route.id || '')) ? trendHash(route) : '';
   if (route.kind !== 'page') return LINK_KINDS.includes(route.kind) && validId(route.kind, route.id) ? hashFor(route.kind, route.id ?? '') : '';
   const id = String(route.id || '');
-  if (route.page === 'calendar') return route.section === 'upcoming' ? '#/results/upcoming' : ID.test(id) ? withVoiceQuery(`#/results/${encodeURIComponent(id)}`, route.voice) : '#/results';
+  if (route.page === 'calendar') {
+    if (route.section === 'upcoming') return '#/results/upcoming' + (ID.test(route.planId || '') ? '?plan=' + encodeURIComponent(route.planId) : '');
+    return ID.test(id) ? withVoiceQuery(`#/results/${encodeURIComponent(id)}`, route.voice) : '#/results';
+  }
   if (route.page === 'program' && ID.test(id) && ID.test(String(route.run || ''))) return `#/programs/${encodeURIComponent(id)}/runs/${encodeURIComponent(route.run)}`;
   if (route.page === 'program' && route.section === 'share-of-voice' && ID.test(id)) return `#/programs/${encodeURIComponent(id)}/share-of-voice`;
   if (route.page === 'program') return ID.test(id) ? (route.section && PAGE_ID.test(route.section) ? `#/programs/${encodeURIComponent(id)}/edit/${route.section}` : `#/programs/${encodeURIComponent(id)}`) : '#/programs';
