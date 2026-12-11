@@ -110,11 +110,15 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram =
       if (!theme || (run.editorialFlow && run.decisions?.[theme.id] !== 'approved')) continue;
       const entry = list(run.reportRunIds).find((row) => row.themeId === theme.id);
       const report = entry && contentRuns.get(entry.runId);
-      if (report?.status !== 'succeeded' && !(includeSurfaced && run.editorialFlow)) continue;
+      // Older approvals were visible to channels once a report existed. Retiring their queue
+      // keeps the approvals on record without expanding what channels can read.
+      const surfaced = includeSurfaced && run.editorialFlow &&
+        (run.origin === 'official-search' || ['surface', 'review'].includes(original.disposition));
+      if (report?.status !== 'succeeded' && !surfaced) continue;
       const files = report?.status === 'succeeded' ? reportFiles.get(report.id) || [] : [];
       const newestFile = [...files].sort(newestFirst('createdAt'))[0];
       const trendAt = original.breakingNews?.updatedAt || run.createdAt || '';
-      const readyAt = includeSurfaced && run.editorialFlow ? trendAt : newestFile?.createdAt || report?.updatedAt || report?.createdAt || trendAt;
+      const readyAt = surfaced ? trendAt : newestFile?.createdAt || report?.updatedAt || report?.createdAt || trendAt;
       const key = perProgram ? JSON.stringify([run.programId, theme.id]) : theme.id;
       const previous = ready.get(key);
       if (previous && !(time(readyAt) > time(previous.readyAt))) continue;
