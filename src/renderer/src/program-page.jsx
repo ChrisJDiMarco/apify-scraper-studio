@@ -30,7 +30,7 @@ const conflictOf = (error) => error?.status === 409 || error?.code === 'saveConf
 const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value) || 0);
 // Shorter names on the tabs than the form's own group titles.
 const TAB_LABELS = { basics: 'Name & focus', sources: 'Sources', when: 'Schedule', budgets: 'Budget', ai: 'AI models', automation: 'Automation', advanced: 'Advanced' };
-export const PROGRAM_TABS = Object.freeze([['runs', 'Runs'], ['influencers', 'Influencers'], ['share-of-voice', 'Share of voice'], ...PROGRAM_GROUPS.map(([id, label]) => [id, TAB_LABELS[id] || label])]);
+export const PROGRAM_TABS = Object.freeze([['runs', 'Runs'], ['influencers', 'Influencers'], ['share-of-voice', 'Share of Conversation'], ...PROGRAM_GROUPS.map(([id, label]) => [id, TAB_LABELS[id] || label])]);
 export const programTab = (value) => (PROGRAM_TABS.some(([id]) => id === value) ? value : 'runs');
 const RUN_TONE = { queued: 'working', running: 'working', 'awaiting-review': 'action', succeeded: 'done', partial: 'attention', failed: 'attention', cancelled: 'muted' };
 

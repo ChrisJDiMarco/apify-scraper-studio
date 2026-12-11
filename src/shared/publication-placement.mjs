@@ -20,7 +20,7 @@ export function publicationLink(value) {
   };
 }
 
-// Publication dates use the same UTC calendar as the Share of Voice coverage and series.
+// Publication dates use the same UTC calendar as the Share of Conversation coverage and series.
 export function publicationReportingDay(value) {
   if (!value) return '';
   const instant = new Date(value);

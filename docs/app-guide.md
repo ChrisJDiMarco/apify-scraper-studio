@@ -406,17 +406,17 @@ Research programs are the starting point for the pipeline. A workspace can have 
 
 **A program's page** has its name, schedule, caps and **Run now** at the top, then tabs. **Runs** (where **Runs and results** opens) lists each run: started, how it ended, trends found and approved, reports and, for people who see costs, cost; **Open** shows that run. The other tabs are its settings: **Name & focus**, **Sources**, **Schedule**, **Budget**, **AI models**, **Automation**, **Advanced**. It is one draft: an edit on any tab shows one bar with **Discard** and **Save program** (Run now waits for it; a failed check opens its tab; a newer save by someone else offers **Use their version** or **Save mine anyway**). Its prompts are in **Studio setup → Prompts**.
 
-### Share of voice
+### Share of Conversation
 
-**Home → Share of Voice** summarizes the last 30 days across the programs you can access. **View dashboard** compares programs. Select a program for its report and posts.
+**Home → Share of Conversation** summarizes the last 30 days across the programs you can access. **View dashboard** compares programs. Select a program for its report and posts.
 
 The index compares own-brand mentions with the largest competitor count. A tie scores 50. Programs with at least 10 combined mentions count equally.
 
-New programs use their focus and brand to set up tracking. For an existing program, choose **Set up automatically** on its **Share of voice** tab. Confirm competitors when asked. Use **Tracking settings** to edit topics, brands, aliases or sources.
+New programs use their focus and brand to set up tracking. For an existing program, choose **Set up automatically** on its **Share of Conversation** tab. Confirm competitors when asked. Use **Tracking settings** to edit topics, brands, aliases or sources.
 
 Choose **Saved program collections** to measure the posts already collected by that program or **Tracker CSV export** to load the social team’s keyword-search sample. For the import, include all on-topic posts, including those with no tracked brand. CSV columns are `platform`, `published_at`, and `text`. Optional columns are `post_id`, `url`, `author`, and `type`. Re-importing overlapping posts merges duplicates.
 
-**Share of conversation** divides posts mentioning your brand by all on-topic posts. **Competitive share of voice** divides that brand’s mentions by mentions of all tracked brands. One post can contribute a mention to each brand it names. The dashboard reports the collected sample and shows available history and incomplete collections.
+**Share of Conversation** divides posts mentioning your brand by all on-topic posts. **Competitive share** divides that brand’s mentions by mentions of all tracked brands. One post can contribute a mention to each brand it names. The dashboard reports the collected sample and shows available history and incomplete collections.
 
 Use the date and platform filters to change the sample. Select a brand, platform share, or topic to inspect matching posts. Topics count posts containing your configured keywords. **Volume signals** highlight changes in topic activity when both date ranges have comparable coverage. Use the daily, brand, and topic CSVs to export the corresponding counts.
 

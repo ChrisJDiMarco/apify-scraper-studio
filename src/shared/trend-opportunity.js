@@ -64,7 +64,7 @@ function trendOpportunity({ theme, report, posts = [], now, program }) {
   const brand = report?.settings?.brands?.[0] || program?.shareOfVoice?.brands?.[0];
   const action = freshConversations(posts, now, [brand?.name, ...(brand?.aliases || []), program?.brand?.name])[0];
   if (!topic || topic.posts < 10 || mentionTotal < 10 || !fullComparison || (report.settings?.brands?.length || 0) < 2) return {
-    score: null, reason: !topic ? 'Link this trend to a tracked topic.' : 'More comparable Share of Voice data is needed.',
+    score: null, reason: !topic ? 'Link this trend to a tracked topic.' : 'More comparable Share of Conversation data is needed.',
     ...(action ? { action } : {}), version: VERSION,
   };
   const growth = (topic.posts - previous) / Math.max(10, previous);

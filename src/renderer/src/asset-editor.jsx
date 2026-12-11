@@ -206,7 +206,7 @@ export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNoti
       choose('published', link.trim(), publicationFields(new FormData(event.currentTarget), details)); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setAsking(false); button.current?.focus(); } }}>
       <label className="studio-field"><span id={`${id}-live`}>Where is it live? <em>(optional)</em></span><input ref={input} type="text" inputMode="url" placeholder="linkedin.com/posts/…" value={link} onChange={(event) => setLink(event.target.value)} /></label>
       <PublicationSetup link={link} details={details} compact />
-      <p className="studio-hint">A live link adds this asset to Results. Add the publication date for the Share of Voice timeline.</p>
+      <p className="studio-hint">A live link adds this asset to Results. Add the publication date for the Share of Conversation timeline.</p>
       {asset.review?.publicationId && <a className="simple-link" href={`#/results/${asset.review.publicationId}`}>View results</a>}
       <span className="studio-status-form-actions"><button type="button" className="studio-quiet small" onClick={() => { setAsking(false); button.current?.focus(); }}>Cancel</button><button type="submit" className="studio-primary small">Mark published</button></span>
     </form>}

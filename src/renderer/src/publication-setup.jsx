@@ -56,7 +56,7 @@ export function PublicationSetup({ link, details = {}, required = false, compact
   </>;
   return <>
     {compact ? dateFields : <div className="results-form-grid">{dateFields}</div>}
-    {time && displayDay && <p className={hint}>Reporting date · {displayDay} UTC in Results and Share of Voice.</p>}
+    {time && displayDay && <p className={hint}>Reporting date · {displayDay} UTC in Results and Share of Conversation.</p>}
     <label className={field}><span>Publishing account <small>(optional)</small></span><input name="account" type="text" maxLength={160}
       placeholder={linkedin ? 'e.g. Semrush' : 'Account or publication name'} value={account} onChange={event => setAccount(event.target.value)} /></label>
     {officialProfiles.length > 0 && <div className="results-actions">{officialProfiles.map(url =>

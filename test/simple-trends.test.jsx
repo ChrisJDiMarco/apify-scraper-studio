@@ -58,7 +58,7 @@ describe('Simple Trends', () => {
     expect(services.askHelp).not.toHaveBeenCalled();
   });
 
-  it('shows confirmed news in List independently of Share of Voice rankings', async () => {
+  it('shows confirmed news in List independently of Share of Conversation rankings', async () => {
     const google = { ...theme('official', 'Google announces a rollout'), platforms: ['google'], breakingNews: { officialUpdateId: 'google' } };
     const stronger = theme('stronger', 'Larger opening');
     const weaker = theme('weaker', 'Smaller opening');
@@ -81,7 +81,7 @@ describe('Simple Trends', () => {
     expect(readTrendOpportunities).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('tab', { name: 'All Opportunities' }));
-    const ranked = await screen.findByRole('region', { name: 'Share of Voice opportunity' });
+    const ranked = await screen.findByRole('region', { name: 'Share of Conversation opportunity' });
     await within(ranked).findByRole('heading', { name: stronger.name });
     fireEvent.click(within(ranked).getByText('Needs more evidence (1)'));
     expect(within(ranked).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([stronger.name, weaker.name, google.name]);

@@ -17,7 +17,7 @@ describe('workspace and role walkthrough', () => {
     expect(screen.getByRole('dialog', { name: 'Welcome to Adobe' })).toHaveTextContent('Channel owner');
     fireEvent.click(screen.getByRole('button', { name: 'Start walkthrough' }));
     expect(open).toHaveBeenLastCalledWith('home', '');
-    expect(screen.getByRole('region', { name: 'Workspace walkthrough' })).toHaveTextContent('Share of voice');
+    expect(screen.getByRole('region', { name: 'Workspace walkthrough' })).toHaveTextContent('Share of Conversation');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(open).toHaveBeenLastCalledWith('programs', '');
     expect(screen.getByRole('region')).toHaveTextContent('See what research tracks');

@@ -21,7 +21,7 @@ export function useTrendOpportunities({ api, program, workspaceKey, cardsKey }) 
 
 export function OpportunityScore({ entry }) {
   if (!entry || entry.score === null) return null;
-  return <p className="trend-opportunity-note"><strong>Share of Voice opportunity {entry.score}/100</strong><span>{entry.reason}</span></p>;
+  return <p className="trend-opportunity-note"><strong>Share of Conversation opportunity {entry.score}/100</strong><span>{entry.reason}</span></p>;
 }
 
 export function TrendOpportunities({ program, result, retry, onOpen, cards, showConversations = true }) {
@@ -44,7 +44,7 @@ export function TrendOpportunities({ program, result, retry, onOpen, cards, show
     </li>;
   }
   return <section className="trend-opportunities" aria-labelledby="opportunity-title">
-    <h2 id="opportunity-title">{showConversations ? 'Share of Voice opportunity' : 'Ranked trends'}</h2>
+    <h2 id="opportunity-title">{showConversations ? 'Share of Conversation opportunity' : 'Ranked trends'}</h2>
     <p>Ranked by discussion demand, room for your brand to be heard, topic fit, and an available conversation.</p>
     {result?.error ? <p role="alert">{result.error} <button type="button" className="simple-link" onClick={retry}>Try again</button></p>
       : !result ? <p role="status">Checking comparable evidence…</p>

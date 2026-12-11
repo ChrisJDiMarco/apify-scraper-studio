@@ -337,7 +337,7 @@ describe('asset status', () => {
     expect(() => h.api.setAssetStatus({ assetId: 'asset-report', status: 'published', link: 'javascript:alert(1)' })).toThrow('That doesn’t look like a web link.');
   });
 
-  it('uses the same UTC reporting day for a saved publication, Results filters and the Share of Voice marker', async () => {
+  it('uses the same UTC reporting day for a saved publication, Results filters and the Share of Conversation marker', async () => {
     const h = kitHarness();
     h.person.current = CHRIS;
     const { publicationId } = h.api.setAssetStatus({

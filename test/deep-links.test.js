@@ -32,6 +32,16 @@ describe('share links', () => {
     expect(takeStashedDeepLink(storage, 2000)).toEqual({ kind: 'settings', id: '' });
   });
 
+  it('uses Share of Conversation addresses and opens older bookmarks', () => {
+    const old = parseRoute('#/home/share-of-voice?platform=linkedin');
+    expect(old).toEqual(parseRoute('#/home/share-of-conversation?platform=linkedin'));
+    expect(old.voice).toEqual({ platform: 'linkedin' });
+    expect(hashForRoute(old)).toBe('#/home/share-of-conversation?platform=linkedin');
+    const program = parseRoute('#/programs/research-1/share-of-voice');
+    expect(program).toEqual(parseRoute('#/programs/research-1/share-of-conversation'));
+    expect(hashForRoute(program)).toBe('#/programs/research-1/share-of-conversation');
+  });
+
   it('turns a link into the place it opens', () => {
     expect(deepLinkTarget({ kind: 'report', id: 'asset-1' })).toEqual({ kind: 'report', id: 'asset-1', page: 'trends' });
     expect(deepLinkTarget({ kind: 'trend', id: 'theme-1' })).toEqual({ kind: 'trend', id: 'theme-1', page: 'trends' });

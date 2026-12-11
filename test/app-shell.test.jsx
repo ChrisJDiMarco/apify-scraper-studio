@@ -51,7 +51,7 @@ describe('workspace navigation', () => {
     expect(document.querySelector('.topbar [data-spot="top.search"]')).toBeNull();
   });
 
-  it('keeps the Share of Voice numbers on return to Home and clears them on a workspace switch', async () => {
+  it('keeps the Share of Conversation numbers on return to Home and clears them on a workspace switch', async () => {
     const programs = [{ id: 'shared-id', name: 'Market' }];
     const state = (workspace) => ({ ...emptyState(), contentStudio: { activeWorkspaceId: workspace, programs } });
     const summary = (score) => ({ score, total: 1, measured: 1, leading: 0, rows: [{ ...programs[0], rival: 'Competitor', status: 'measured' }] });
@@ -72,13 +72,13 @@ describe('workspace navigation', () => {
       readShareOfVoice: vi.fn(),
     };
     render(<App />);
-    const card = () => within(screen.getByRole('region', { name: 'Share of Voice summary' }));
+    const card = () => within(screen.getByRole('region', { name: 'Share of Conversation summary' }));
     expect(await screen.findByText('33', { selector: 'strong' })).toBeVisible();
     fireEvent.click(nav('Trends'));
-    expect(screen.queryByRole('region', { name: 'Share of Voice summary' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Share of Conversation summary' })).not.toBeInTheDocument();
     fireEvent.click(nav('Home'));
     expect(card().getByText('33')).toBeVisible();
-    expect(card().queryByText('Reading Share of Voice…')).not.toBeInTheDocument();
+    expect(card().queryByText('Reading Share of Conversation…')).not.toBeInTheDocument();
     await waitFor(() => expect(readOverview).toHaveBeenCalledTimes(2));
     await act(() => refresh.resolve(summary(41)));
     expect(card().getByText('41')).toBeVisible();
@@ -93,12 +93,12 @@ describe('workspace navigation', () => {
 
     act(() => onState(state('other-workspace')));
     expect(card().queryByText('46')).not.toBeInTheDocument();
-    expect(card().getByText('Reading Share of Voice…')).toBeVisible();
+    expect(card().getByText('Reading Share of Conversation…')).toBeVisible();
     await act(() => otherWorkspace.resolve(summary(52)));
     expect(card().getByText('52')).toBeVisible();
   });
 
-  it('restores Share of Voice on browser reload only for the signed-in viewer', async () => {
+  it('restores Share of Conversation on browser reload only for the signed-in viewer', async () => {
     const today = new Date().toISOString().slice(0, 10);
     const program = { id: 'market', name: 'Market', shareOfVoiceRevision: 'rules' };
     const summary = (score) => ({
@@ -126,18 +126,18 @@ describe('workspace navigation', () => {
     const fresh = Promise.withResolvers();
     const read = vi.fn(() => fresh.promise);
     const reloadedPage = openBrowser('member-one', read);
-    const restored = within(await screen.findByRole('region', { name: 'Share of Voice summary' }));
+    const restored = within(await screen.findByRole('region', { name: 'Share of Conversation summary' }));
     expect(restored.getByText('33')).toBeVisible();
-    expect(restored.queryByText('Reading Share of Voice…')).not.toBeInTheDocument();
+    expect(restored.queryByText('Reading Share of Conversation…')).not.toBeInTheDocument();
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     await act(() => fresh.resolve(summary(41)));
     expect(restored.getByText('41')).toBeVisible();
     reloadedPage.unmount();
 
     openBrowser('member-two', vi.fn(() => new Promise(() => {})));
-    const otherViewer = within(await screen.findByRole('region', { name: 'Share of Voice summary' }));
+    const otherViewer = within(await screen.findByRole('region', { name: 'Share of Conversation summary' }));
     expect(otherViewer.queryByText('41')).not.toBeInTheDocument();
-    expect(otherViewer.getByText('Reading Share of Voice…')).toBeVisible();
+    expect(otherViewer.getByText('Reading Share of Conversation…')).toBeVisible();
   });
 
   it('folds overlapping tools into their new homes instead of listing them separately', async () => {

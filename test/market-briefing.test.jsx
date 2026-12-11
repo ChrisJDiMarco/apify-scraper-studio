@@ -41,7 +41,7 @@ it('shows urgent and actionable items independently of numeric opportunity ranki
     <ConversationOpportunities briefing={{ data, now: clock }} onOpen={open} onOpenResults={results} showRanks /></>);
   fireEvent.click(screen.getByRole('button', { name: 'Read the update' }));
   expect(open).toHaveBeenCalledWith(target);
-  const feed = screen.getByRole('region', { name: 'Share of Voice opportunities' });
+  const feed = screen.getByRole('region', { name: 'Share of Conversation opportunities' });
   const source = within(feed).getByRole('link', { name: 'Open post on X' });
   expect(source).toHaveAttribute('href', active.url);
   expect(source).toHaveAttribute('target', '_blank');

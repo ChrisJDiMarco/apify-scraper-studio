@@ -147,16 +147,16 @@ function PublicationDetail({ row, market, programs, api, viewer, reload, voice, 
     <section className="results-subcard">
       <h3>Market conversation</h3>
       {market?.status === 'measured' ? <>
-        <p><strong>{market.delta > 0 ? '+' : ''}{market.delta.toFixed(1)} percentage points</strong> in Share of Voice across the 7 days before and after publication.</p>
+        <p><strong>{market.delta > 0 ? '+' : ''}{market.delta.toFixed(1)} percentage points</strong> in competitive share across the 7 days before and after publication.</p>
         <p className="results-meta">{market.before.brand} of {market.before.mentions} tracked mentions before · {market.after.brand} of {market.after.mentions} after. The comparison excludes publication day.{market.nearby > 1 && ` ${market.nearby} publications landed in this period.`}</p>
       </> : <p className="results-meta">{
         market?.status === 'waiting' ? 'Waiting for the full 7-day follow-up window.' :
-        market?.status === 'unavailable' ? 'Share of Voice data is temporarily unavailable.' :
+        market?.status === 'unavailable' ? 'Share of Conversation data is temporarily unavailable.' :
         market ? 'Comparable collection coverage and mentions are needed on both sides of the publication.' :
-        !row.publishedAt ? 'Add a publication date to compare the surrounding Share of Voice periods.' :
-        'A comparison is available for publications linked to a program that tracks Share of Voice.'
+        !row.publishedAt ? 'Add a publication date to compare the surrounding periods.' :
+        'A comparison is available for publications linked to a program that tracks Share of Conversation.'
       }</p>}
-      {program?.shareOfVoiceEnabled && canCall(viewer, 'readShareOfVoice') && <a className="simple-link" href={hashForRoute({ kind: 'page', page: 'share-of-voice', voice: { ...voice, program: program.id } })}>View Share of Voice <ArrowUpRight size={14} aria-hidden="true" /></a>}
+      {program?.shareOfVoiceEnabled && canCall(viewer, 'readShareOfVoice') && <a className="simple-link" href={hashForRoute({ kind: 'page', page: 'share-of-voice', voice: { ...voice, program: program.id } })}>View Share of Conversation <ArrowUpRight size={14} aria-hidden="true" /></a>}
     </section>
   </>;
 }
@@ -380,7 +380,7 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
             </>}
             {filtered && <button type="button" className="simple-link" onClick={clear}>Clear filters</button>}
           </div>
-          {range && <p className="results-meta">Dates use UTC, matching the Share of Voice chart.</p>}
+          {range && <p className="results-meta">Dates use UTC, matching the Share of Conversation chart.</p>}
           {invalidRange ? <p className="results-error" role="alert">Choose an end date on or after the start date.</p> :
             list.loading ? <p className="results-meta" role="status">Finding publications…</p> :
             entries.length ? <ul className="results-rows">{entries.map(row => {

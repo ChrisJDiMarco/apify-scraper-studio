@@ -548,7 +548,7 @@ function SimpleTrends({ reviewRequested = false, onOpenTracker, board, waiting, 
     recommended: 'The stories most worth your attention from the latest research.',
     list: 'See the latest stories and meaningful updates found by research.',
     board: 'Track trends from editorial review through reports and assets.',
-    opportunities: 'See where your brand has room to grow its Share of Voice.',
+    opportunities: 'See where your brand has room to grow its Share of Conversation.',
   };
   return <div className={`simple-page${layout === 'board' ? ' simple-page-wide' : ''}${editorialList || recommended ? ' editorial-page' : ''}`}>
     <div className="simple-page-head"><div><h1>Trends</h1><p>{board.editorialFlow ? editorialDescription[layout] : canDecide ? 'Research finds them. You decide which ones become reports.' : 'Research finds them. Editors decide which ones become reports.'}</p></div>

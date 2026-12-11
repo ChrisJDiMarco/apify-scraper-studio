@@ -77,6 +77,7 @@ export function parseRoute(hash) {
   let parts;
   try { parts = rest.split('/').filter(Boolean).map((part) => decodeURIComponent(part).trim()); } catch { return null; }
   if (head === 'calendar' && !parts.length) return { kind: 'page', page: 'calendar', section: 'upcoming' };
+  const conversationPath = (part) => part === 'share-of-conversation' || part === 'share-of-voice';
   const voice = readVoiceQuery(query);
   const filters = Object.keys(voice).length ? { voice } : {};
   if (head === 'results') {
@@ -93,14 +94,15 @@ export function parseRoute(hash) {
     if (!ID.test(parts[0])) return null;
     if (parts.length === 1) return { kind: 'page', page: 'program', id: parts[0], section: '' };
     if (parts.length === 3 && parts[1] === 'runs' && ID.test(parts[2])) return { kind: 'page', page: 'program', id: parts[0], section: '', run: parts[2] };
-    if (parts.length === 2 && parts[1] === 'share-of-voice') return { kind: 'page', page: 'program', id: parts[0], section: 'share-of-voice' };
+    if (parts.length === 2 && conversationPath(parts[1])) return { kind: 'page', page: 'program', id: parts[0], section: 'share-of-voice' };
     const section = parts[2] || 'basics';
     return parts[1] === 'edit' && parts.length <= 3 && PAGE_ID.test(section) ? { kind: 'page', page: 'program', id: parts[0], section } : null;
   }
   if (head === 'studio') return parts.length === 1 && STUDIO_ROUTES.has(parts[0]) ? { kind: 'page', page: parts[0] } : null;
   if (head === 'data' && parts.length <= 1 && (!parts.length || ['signals', 'conversations', 'topics', 'coverage', 'reports', 'compare', 'search', 'automation', 'imports', 'templates', 'overview'].includes(parts[0]))) return { kind: 'page', page: 'data', id: parts[0] || '' };
   if (head === 'automations' && (!parts.length || parts.length === 1 && parts[0] === 'templates')) return { kind: 'page', page: 'automations', id: parts[0] || '' };
-  if (head === 'home' && parts.length === 1 && ['share-of-voice', 'briefing'].includes(parts[0])) return { kind: 'page', page: parts[0], ...(parts[0] === 'share-of-voice' ? filters : {}) };
+  if (head === 'home' && parts.length === 1 && conversationPath(parts[0])) return { kind: 'page', page: 'share-of-voice', ...filters };
+  if (head === 'home' && parts.length === 1 && parts[0] === 'briefing') return { kind: 'page', page: 'briefing' };
   if (head === 'home' && parts.length === 1 && parts[0] === 'activity') return { kind: 'page', page: 'home', section: 'activity' };
   if (head === 'ask' && parts.length === 1 && parts[0] === 'datasets') return { kind: 'page', page: 'ask', section: 'datasets' };
   if (head === 'workbench') return parts.length === 1 && PAGE_ID.test(parts[0]) ? { kind: 'page', page: 'workbench', id: parts[0] } : null;
@@ -120,11 +122,12 @@ export function hashForRoute(route) {
     return ID.test(id) ? withVoiceQuery(`#/results/${encodeURIComponent(id)}`, route.voice) : '#/results';
   }
   if (route.page === 'program' && ID.test(id) && ID.test(String(route.run || ''))) return `#/programs/${encodeURIComponent(id)}/runs/${encodeURIComponent(route.run)}`;
-  if (route.page === 'program' && route.section === 'share-of-voice' && ID.test(id)) return `#/programs/${encodeURIComponent(id)}/share-of-voice`;
+  if (route.page === 'program' && route.section === 'share-of-voice' && ID.test(id)) return `#/programs/${encodeURIComponent(id)}/share-of-conversation`;
   if (route.page === 'program') return ID.test(id) ? (route.section && PAGE_ID.test(route.section) ? `#/programs/${encodeURIComponent(id)}/edit/${route.section}` : `#/programs/${encodeURIComponent(id)}`) : '#/programs';
   if (STUDIO_ROUTES.has(route.page)) return `#/studio/${route.page}`;
   if (route.page === 'data' || route.page === 'automations') return `#/${route.page}${id && PAGE_ID.test(id) ? `/${id}` : ''}`;
-  if (['share-of-voice', 'briefing'].includes(route.page)) return withVoiceQuery(`#/home/${route.page}`, route.voice);
+  if (route.page === 'share-of-voice') return withVoiceQuery('#/home/share-of-conversation', route.voice);
+  if (route.page === 'briefing') return withVoiceQuery('#/home/briefing', route.voice);
   if (route.page === 'home' && route.section === 'activity') return '#/home/activity';
   if (route.page === 'ask' && route.section === 'datasets') return '#/ask/datasets';
   if (route.page === 'workbench') return PAGE_ID.test(id) ? `#/workbench/${id}` : '';

@@ -75,7 +75,7 @@ export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
 export function TrendMarketSignal({ signal, onOpenResults }) {
   if (!signal || (!signal.count && !Number.isFinite(signal.score) && !signal.publication)) return null;
   return <div className="market-trend-signal">
-    {Number.isFinite(signal.score) && <span title="Share of Voice opportunity score"><strong>{signal.score}/100</strong> opportunity score</span>}
+    {Number.isFinite(signal.score) && <span title="Share of Conversation opportunity score"><strong>{signal.score}/100</strong> opportunity score</span>}
     {signal.count > 0 && <span><strong>{signal.count}</strong> {signal.count === 1 ? 'active conversation' : 'active conversations'}</span>}
     {signal.publication && onOpenResults && <button type="button" className="market-text-button" onClick={() => onOpenResults(signal.publication.id)}>
       View results · {number(signal.publication.count)} published <ArrowRight size={14} aria-hidden="true" />
@@ -171,8 +171,8 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
   const ranked = (data?.ranked || []).filter(row => !programId || row.programId === programId);
   return <section className="market-opportunities" aria-labelledby={titleId}>
     <header className="market-section-head">
-      <div><h2 id={titleId}>Share of Voice opportunities</h2><p>{data?.sample ? 'Sample conversations and illustrative scores.' : 'Fresh conversations your brand can join.'}</p></div>
-      {onOpenVoice && <button type="button" className="market-text-button" onClick={onOpenVoice}>View Share of Voice <ArrowRight size={15} aria-hidden="true" /></button>}
+      <div><h2 id={titleId}>Share of Conversation opportunities</h2><p>{data?.sample ? 'Sample conversations and illustrative scores.' : 'Fresh conversations your brand can join.'}</p></div>
+      {onOpenVoice && <button type="button" className="market-text-button" onClick={onOpenVoice}>View Share of Conversation <ArrowRight size={15} aria-hidden="true" /></button>}
     </header>
     {data && <dl className="market-metrics">
       {[
@@ -201,7 +201,7 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
     {matches.length > Math.min(limit, featured.length) && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}
       onClick={() => setExpanded(value => !value)}>{expanded ? 'Show fewer opportunities' : `Show all ${number(matches.length)} opportunities`} <ArrowRight size={15} aria-hidden="true" /></button>}
     {showRanks && ranked.length > 0 && <div className="market-ranks">
-      <h3>Top Share of Voice opportunities by trend</h3>
+      <h3>Top Share of Conversation opportunities by trend</h3>
       <ol>{ranked.slice(0, 8).map(row => <li key={row.target.id}>
         <span><strong>{row.score}/100</strong></span>
         <div>{onOpen ? <button type="button" className="market-post-trend" onClick={() => onOpen(row.target)}>{row.trend}</button> : <strong>{row.trend}</strong>}
