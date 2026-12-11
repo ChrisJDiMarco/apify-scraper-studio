@@ -110,7 +110,7 @@ export function briefingMarkdown(data, { changes = null, origin = '' } = {}) {
   const parts = [
     title,
     section('Needs attention', list(data.stopped).map((scout) => `Research stopped: ${scout.title}${scout.message || scout.error ? ` (${scout.message || scout.error})` : ''}`)),
-    section(`Needs your OK (${data.waiting.length})`, data.waiting.slice(0, 8).map((card) => `${card.name}${slack('trend', card.themeId, 'Review')}`)),
+    section(`${data.board.editorialFlow ? 'Needs editor review' : 'Needs your OK'} (${data.waiting.length})`, data.waiting.slice(0, 8).map((card) => `${card.name}${slack('trend', card.themeId, 'Review')}`)),
     section('What changed since the last research run', changeRows),
     section('Ready for channels', data.ready.map((row) => `${row.card.name}${row.report ? slack('report', row.report.id, 'Read') : ''}${row.using.length ? ` · Using: ${row.using.map((channel) => channel.short).join(', ')}` : ''}${row.quiet.length ? ` · No answer: ${row.quiet.length > 3 ? plural(row.quiet.length, 'channel') : row.quiet.map((channel) => channel.short).join(', ')}` : ''}${row.by?.note ? ` · Note: “${row.by.note}”` : ''}`)),
     section('Shipped', data.shipped.map((row) => `${row.channel} ${row.verb || 'used'} ${quote(row.title)}${row.link ? ` ${row.link}` : ''}`)),
@@ -125,6 +125,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   const can = (method) => canCall(viewer, method); const canRun = (method) => canRunCall(viewer, method);
   const data = useMemo(() => briefingData({ state, viewer, now: now || new Date(), board }), [state.contentStudio, viewer, board, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const { workspace, week, channels, waiting, ready, forYou, shipped, live, stopped, latestRun, researching, lastResearch, programs } = data;
+  const reviewTitle = data.board.editorialFlow ? 'Needs editor review' : 'Needs your OK';
   const askAdmin = adminNames(state, 'an admin');
   const needsSetup = state.keys && !state.keys.APIFY_API_TOKEN;
   const open = (target) => onOpenTarget?.(target);
@@ -209,7 +210,8 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   // At a glance: the week in four numbers, each opening the page that holds them. The cards below show only what has
   // something in it, so a zero lives here as one quiet tile instead of an empty card.
   const tiles = [
-    canDecide && { id: 'needs', label: 'Needs your OK', value: number(waiting.length), hint: waiting.length ? `${waiting.length === 1 ? 'Trend' : 'Trends'} waiting for a yes` : 'All caught up', icon: TrendingUp, tone: 'purple', hot: waiting.length > 0, target: page('trends') },
+    canDecide && { id: 'needs', label: reviewTitle, value: number(waiting.length), hint: waiting.length ? (data.board.editorialFlow
+      ? 'Trends flagged for review' : `${waiting.length === 1 ? 'Trend' : 'Trends'} waiting for a yes`) : 'All caught up', icon: TrendingUp, tone: 'purple', hot: waiting.length > 0, target: { ...page('trends'), ...(data.board.editorialFlow ? { section: 'review' } : {}) } },
     { id: 'ready', label: 'Ready for channels', value: number(ready.length), hint: ready.length ? 'Briefs ready this week' : latestReady ? `None new · latest ${latestReady}` : 'No briefs yet', icon: FileText, tone: 'mint', target: page('trends') },
     { id: 'shipped', label: 'Shipped', value: number(shipped.length), hint: shipped.length ? 'Used by channels this week' : 'Nothing yet this week', icon: Rocket, tone: 'mint', target: page('assets') },
     { id: 'research', label: 'Research', value: researching ? 'Running' : lastResearch ? (Number.isFinite(time(lastResearch.createdAt)) ? dayLabel(new Date(time(lastResearch.createdAt))) : 'Earlier') : 'None yet', hint: researching ? (researching.message || (researching.stage ? `${readable(researching.stage)}…` : 'Working…')) : lastResearch ? `Last run · ${readable(lastResearch.status)}` : 'No research runs yet', icon: Radar, tone: 'ink', target: can('saveResearchProgram') ? page('programs') : page('trends') },
@@ -287,7 +289,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
     <div className="wb-layout">
       <div className="wb-col wb-col-main">
         {canDecide && waiting.length > 0 && <section className="wb-card wb-needs" aria-labelledby="wb-needs-title" data-spot="home.trends">
-          <header className="wb-card-head"><span className="wb-icon tone-purple" aria-hidden="true"><TrendingUp size={17} /></span><h2 id="wb-needs-title"><span className="wb-title-text">Needs your OK</span> <span className="wb-count">{number(waiting.length)}</span></h2>{waiting.length > 3 && <button type="button" className="wb-link" onClick={() => open({ kind: 'page', id: 'trends', page: 'trends' })}>See all<ArrowRight size={14} aria-hidden="true" /></button>}</header>
+          <header className="wb-card-head"><span className="wb-icon tone-purple" aria-hidden="true"><TrendingUp size={17} /></span><h2 id="wb-needs-title"><span className="wb-title-text">{reviewTitle}</span> <span className="wb-count">{number(waiting.length)}</span></h2>{waiting.length > 3 && <button type="button" className="wb-link" onClick={() => open({ kind: 'page', id: 'trends', page: 'trends', ...(data.board.editorialFlow ? { section: 'review' } : {}) })}>See all<ArrowRight size={14} aria-hidden="true" /></button>}</header>
           <ul className="wb-list">{waiting.slice(0, 3).map((card) => <li key={card.key} className="wb-trend">
             <div className="wb-trend-copy"><button type="button" className="wb-title-link" onClick={() => open({ kind: 'trend', id: card.themeId, page: 'trends' })}>{card.name}</button><WhyItMatters card={card} trend={trendOf(card)} api={postsApi} onAsk={onAsk && can('askHelp') ? (text) => onAsk(text, '') : undefined} /></div>
             <div className="wb-trend-actions"><TrendYesButton card={card} channels={channels} className="wb-yes" size={14} disabled={busy} onDecide={decide} onDecideWithNote={decideWithNote} /><button type="button" className="wb-skip" aria-label={`Skip ${card.name}`} {...writeProps(viewer, busy)} onClick={() => decide(card, 'passed')}>Skip</button></div>

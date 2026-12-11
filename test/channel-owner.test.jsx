@@ -28,6 +28,15 @@ const view = (trends, extra = {}) => ({ channel, counts: { newTrends: trends.fil
 const card = (name) => screen.getByRole('article', { name });
 
 describe('the channel board and Assets generation', () => {
+  it('opens research recommendations in the Channel Owner view with the three editorial tabs', async () => {
+    const target = { id: 'theme-1', runId: 'research-1' };
+    const data = { recommendations: [{ title: 'AI Overviews', target, kind: 'recent', change: 'Answers at the top of search.', reason: 'Research has a full report.' }] };
+    render(<ChannelTrends api={api()} view={view([trend()])} viewer={viewer({ preview: true })} marketBriefing={{ data, now: Date.now() }} />);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Recommended', 'All Trends', 'All Opportunities']);
+    fireEvent.click(screen.getByRole('button', { name: 'View trend' }));
+    expect(await screen.findByRole('dialog', { name: 'AI Overviews' })).toBeVisible();
+  });
+
   it('starts with a board of shared channel decisions and moves a card without workspace approval', async () => {
     const services = api();
     render(<ChannelTrends api={services} view={view([trend(), trend({ themeId: 'theme-using', name: 'Using already', adoption: { status: 'using', byName: 'Riley', byMe: false } }), trend({ themeId: 'theme-skip', name: 'Passed over', adoption: { status: 'not-using', byName: 'Sam', byMe: false } }), trend({ themeId: 'theme-other', name: 'Other channel only', offered: false })])} viewer={viewer({ prefs: { welcomedAt: now } })} />);
@@ -360,6 +369,26 @@ describe('ChannelTrends: preview, groups and empty states', () => {
 describe('ChannelAssets', () => {
   const assets = [{ id: 'asset-short', runId: 'kit-1', themeId: 'theme-1', deliverableId: 'blogshort', title: 'AI Overviews change the click', kind: 'text', format: 'md', createdAt: now, variantIndex: null, edited: null }];
   const done = run({ status: 'succeeded', progress: { done: 1, total: 2 }, jobs: [{ id: 'blogshort', label: 'Blog — Short News Update', kind: 'text', status: 'succeeded', assetId: 'asset-short', assetIds: [] }, { id: 'bloglong', label: 'Blog — Long-form Article', kind: 'text', status: 'failed', assetId: '', assetIds: [] }] });
+
+  it('sorts channel files and opens the asset and source trend independently', async () => {
+    const services = api();
+    render(<ChannelAssets editorial api={services} view={view([trend()], { runs: [done], assets: [
+      { ...assets[0], id: 'asset-z', title: 'Z draft' }, assets[0],
+    ] })} viewer={viewer({ preview: true })} />);
+    const table = screen.getByRole('table', { name: 'Channel assets' });
+    const sort = within(table).getByRole('button', { name: 'Asset', exact: true });
+    fireEvent.click(sort);
+    expect(within(table).getAllByRole('rowheader')[0]).toHaveTextContent(assets[0].title);
+    fireEvent.click(sort);
+    expect(within(table).getAllByRole('rowheader')[0]).toHaveTextContent('Z draft');
+    fireEvent.click(within(table).getByRole('button', { name: assets[0].title }));
+    const file = await screen.findByRole('dialog', { name: assets[0].title });
+    expect(await within(file).findByText('Body of asset-short.')).toBeVisible();
+    fireEvent.keyDown(file, { key: 'Escape' });
+    fireEvent.click(within(table).getAllByRole('button', { name: 'AI Overviews' })[0]);
+    const brief = await screen.findByRole('dialog', { name: 'AI Overviews' });
+    expect(await within(brief).findByText('Body of asset-toolkit-1.')).toBeVisible();
+  });
 
   it('groups sets by trend with the answer row, reads a draft, and saves the folder', async () => {
     const services = api();

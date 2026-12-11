@@ -38,6 +38,7 @@ export const NEXT_STEP_KINDS = Object.freeze(['stopped', 'decide', 'write-report
  */
 export function nextSteps({ state = {}, viewer = {}, can = () => false, board: given = null, now = Date.now(), askAdmin = 'an admin', origin = '', exclude = [] } = {}) {
   const studio = state.contentStudio || {};
+  const editorial = Boolean(studio.capabilities?.editorialTrends);
   const workspace = list(studio.workspaces).find((row) => row.id === studio.activeWorkspaceId) || null;
   const mine = (row) => !workspace || !row?.workspaceId || row.workspaceId === workspace.id;
   const researchRuns = list(studio.researchRuns).filter(mine); const contentRuns = list(studio.contentRuns).filter(mine);
@@ -75,11 +76,14 @@ export function nextSteps({ state = {}, viewer = {}, can = () => false, board: g
 
   // 2. Trends waiting for this person's OK.
   const waiting = list(board.cards).filter((card) => card.stage === 'potential' && card.canDecide);
-  if (waiting.length && can('decideResearchTheme')) add({ id: 'decide', kind: 'decide', tone: 'action', title: `${plural(waiting.length, 'trend')} need${waiting.length === 1 ? 's' : ''} your OK`, detail: quoted(waiting.map((card) => card.name)), action: { kind: 'open', target: { kind: 'page', page: 'trends' }, label: 'Review' } });
+  if (waiting.length && can('decideResearchTheme')) add({ id: 'decide', kind: 'decide', tone: 'action', title: `${plural(waiting.length, 'trend')} need${waiting.length === 1 ? 's' : ''} ${editorial ? 'editor review' : 'your OK'}`, detail: quoted(waiting.map((card) => card.name)), action: { kind: 'open', target: { kind: 'page', page: 'trends', ...(editorial ? { section: 'review' } : {}) }, label: 'Review' } });
 
   // 3. Approved trends waiting for Write reports (a role needs Approve trends and Start research to write them).
   const approved = list(board.cards).filter((card) => card.stage === 'approved' && card.canDecide);
-  if (approved.length && can('approveResearchThemes') && can('continueResearchRun')) add({ id: 'write-reports', kind: 'write-reports', tone: 'action', title: `${plural(approved.length, 'approved trend')} ${approved.length === 1 ? 'is' : 'are'} waiting for reports`, detail: `${quoted(approved.map((card) => card.name))}. You’ll see the cost first.`, action: { kind: 'write-reports', label: 'Write reports' } });
+  if (approved.length && can('approveResearchThemes') && can('continueResearchRun')) add({ id: 'write-reports', kind: 'write-reports', tone: 'action', title: editorial
+    ? `Reports can be written for ${plural(approved.length, 'trend')}`
+    : `${plural(approved.length, 'approved trend')} ${approved.length === 1 ? 'is' : 'are'} waiting for reports`,
+  detail: `${quoted(approved.map((card) => card.name))}. You’ll see the cost first.`, action: { kind: 'write-reports', label: 'Write reports' } });
 
   // 4. A trends report ready for a day or more with no channel assets made from it.
   if (can('planAssetKit') && can('createAssetKit')) {

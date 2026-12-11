@@ -2295,7 +2295,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       catch (error) { throw Object.assign(new Error(`${safeError(error)} Nothing was started.`), { field: error.field, status: 400 }); }
     }
     const run = { id: id('research'), workspaceId: program.workspaceId, type: 'research', collectionSource: datasetIds.length ? 'saved-datasets' : 'apify', title: scan && quickScan?.topic ? `Quick scan · ${quickScan.topic}` : program.name, programId: program.id, createdBy: { id: by.id, name: by.name }, status: 'queued', stage: 'collecting', createdAt: startedAt, maxBudgetUsd: program.budgets.aiUsd, reservedUsd: 0, costUsd: 0, receipts: [], themes: [], window, ai: { ...copy(validated.ai), ...(Object.values(routed).some((task) => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed }, estimate, warnings, ...(scheduledFor ? { scheduledFor } : {}), ...(origin ? { origin } : {}), ...(quickScan ? { quickScan: copy(quickScan) } : {}), ...(ask && !scan ? { ask: copy(ask) } : {}) };
-    if (editorialTrends && !origin && !workflow && !ask && !program.autoApproveThemes) run.editorialFlow = true;
+    if (editorialTrends && !origin && !workflow && !program.autoApproveThemes) run.editorialFlow = true;
     if (analysisWindow) run.analysisWindow = analysisWindow;
     // The prompts this run writes with, copied now so an edit made while it runs never changes it (a retry may opt in). A
     // quick scan stops after synthesis (and its trends report), so it keeps only those.
@@ -3663,19 +3663,33 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         && (!selected || row.id === selected)).map(program => [program.id, program]));
       const researchRuns = state.researchRuns.filter(run => run.workspaceId === studio.id && programs.has(run.programId) && run.origin !== 'quick-scan');
       const runById = new Map(researchRuns.map(run => [run.id, run]));
-      const latestEditorialRuns = new Map();
+      const latestScans = new Map();
+      const recordScan = run => {
+        const previous = latestScans.get(run.programId);
+        if (!previous || String(run.createdAt) > String(previous.createdAt)) latestScans.set(run.programId, run);
+      };
       for (const run of researchRuns) {
         if (!run.editorialOutcome || run.origin === 'official-search' || !['succeeded', 'awaiting-review', 'partial'].includes(run.status)) continue;
-        const previous = latestEditorialRuns.get(run.programId);
-        if (!previous || String(run.createdAt) > String(previous.createdAt)) latestEditorialRuns.set(run.programId, run);
+        recordScan(run);
       }
-      result.editorialScans = Array.from(latestEditorialRuns.values(), run => ({
-        programId: run.programId, program: programs.get(run.programId).name, at: run.createdAt,
-        incomplete: Boolean(run.editorialOutcome.incomplete), watched: run.editorialOutcome.watched || 0,
-      })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
       const trends = require('./channel-view').readyTrends({
         researchRuns, contentRuns: state.contentRuns, assets: state.assets, themes: state.themes.filter(theme => theme.workspaceId === studio.id),
-      }, { includeSurfaced: true, perProgram: true });
+      }, { includeSurfaced: true, perProgram: true }).filter(trend => {
+        const run = runById.get(trend.researchRunId);
+        return !run.archivedThemes?.[trend.themeId] && (!channel || !trend.decidedBy?.channels.length || trend.decidedBy.channels.includes(channel));
+      });
+      // Reports from before editorial discovery are still useful until a newer scan can supply its own outcome.
+      for (const trend of trends) {
+        const run = runById.get(trend.researchRunId);
+        const age = now - Date.parse(run.createdAt);
+        if (!run.editorialFlow && run.origin !== 'official-search' && trend.primaryReportId && age >= 0 && age < 7 * 86400000) recordScan(run);
+      }
+      result.editorialScans = Array.from(latestScans.values(), run => ({
+        programId: run.programId, program: programs.get(run.programId).name, at: run.createdAt,
+        incomplete: Boolean(run.editorialOutcome?.incomplete ?? (run.analysisCoverageComplete === false || run.collectionReceipt?.coverageComplete === false)),
+        watched: run.editorialOutcome?.watched || 0,
+        ...(!run.editorialFlow ? { legacy: true } : {}),
+      })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
       const covered = researchRuns.some(run => Date.parse(run.createdAt) > now - CONVERSATION_WINDOW && run.origin !== 'official-search' &&
         (run.collectionReceipt?.sourceCoverage?.some(source => source.status === 'complete') || ['x', 'linkedin', 'reddit'].some(platform => run.coverage?.platformCounts?.[platform] > 0)));
       const evidence = new Map();
@@ -3685,9 +3699,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const scoreInputs = [];
       const scoredThemes = new Set();
       for (const trend of trends) {
-        if (channel && trend.decidedBy?.channels.length && !trend.decidedBy.channels.includes(channel)) continue;
         const run = runById.get(trend.researchRunId);
-        if (run.archivedThemes?.[trend.themeId]) continue;
         const theme = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes).find(theme => theme.id === trend.themeId);
         if (!theme) continue;
         eligible.add(theme.id);
@@ -3704,7 +3716,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           result.news.push({ key: news.key, title: news.headline || trend.name, detail: news.development || trend.description,
             kind: news.officialUpdateId ? 'official' : 'breaking', at, target, programId: run.programId });
         }
-        const recommended = run.editorialFlow && theme.disposition !== 'watch' && (urgent || latestEditorialRuns.get(run.programId)?.id === run.id);
+        const latestScan = latestScans.get(run.programId)?.id === run.id;
+        const recommended = theme.disposition !== 'watch' && (run.editorialFlow ? (urgent || latestScan) : (latestScan && trend.primaryReportId));
         const recentSocial = run.origin !== 'official-search' && Date.parse(run.createdAt) > now - CONVERSATION_WINDOW;
         if (!recentSocial && !recommended) continue;
         if (!evidence.has(run.id)) {
@@ -3730,12 +3743,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
             catch (_) { return false; }
           });
           const kind = urgent ? (news.officialUpdateId ? 'official' : 'breaking')
-            : ['development', 'resurfacing'].includes(theme.editorial?.kind) ? theme.editorial.kind : 'new';
+            : !run.editorialFlow ? 'recent' : ['development', 'resurfacing'].includes(theme.editorial?.kind) ? theme.editorial.kind : 'new';
           result.recommendations.push({
             target, kind, at: urgent ? at : run.createdAt, programId: run.programId, program: program.name,
             title: urgent ? news.headline || trend.name : trend.name,
             change: (urgent && news.development) || theme.editorial?.newInformation || theme.editorialJudgement?.change || trend.description,
-            reason: theme.editorialJudgement?.reason || theme.editorial?.reason || '',
+            reason: theme.editorialJudgement?.reason || theme.editorial?.reason || (kind === 'recent'
+              ? 'Recent research found supporting evidence for this trend, and the full report is ready to read.' : ''),
             evidence: source ? { url: source.url, platform: source.platform } : null,
             priority: theme.scoring?.priorityScore || 0,
           });
@@ -3756,7 +3770,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         }
       }
       result.news.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-      const recommendationOrder = { official: 0, breaking: 0, development: 1, resurfacing: 2, new: 2 };
+      const recommendationOrder = { official: 0, breaking: 0, development: 1, resurfacing: 2, new: 2, recent: 3 };
       result.recommendations.sort((a, b) => recommendationOrder[a.kind] - recommendationOrder[b.kind] ||
         b.priority - a.priority || Date.parse(b.at) - Date.parse(a.at) || a.title.localeCompare(b.title));
       result.conversations = [...conversations.values()].sort((a, b) =>

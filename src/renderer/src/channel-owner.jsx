@@ -6,7 +6,9 @@ import { VideoPlayer, VideoTile } from './video-preview.jsx';
 import { Dialog, DialogClose, MoreMenu, copyText, useToast } from './role-screens.jsx';
 import { useConfirm } from './confirm-dialog.jsx';
 import { PREVIEW_TITLE, can, firstName, formatDay, plural, useViewer, writeProps } from './viewer.js';
-import { AssetStatusMenu } from './asset-editor.jsx';
+import { ASSET_STATUSES, AssetStatusMenu, statusOf } from './asset-editor.jsx';
+import { AssetCatalogTable, compareAssets, defaultAssetSort } from './asset-catalog.jsx';
+import { assetFormat } from './asset-preview-card.jsx';
 import { ReportDocument } from './report-editor/ReportDocument.jsx';
 import { liveDocsOn } from './report-editor/NoteCount.jsx';
 import { CalendarView } from './calendar-view.jsx';
@@ -474,6 +476,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const answers = useAnswers({ api, viewer, trends, onError: (text) => showToast(text, { tone: 'error' }) });
   const [filter, setFilter] = useState(null);
   const [layoutChoice, setLayout] = useState('');
+  const [opportunityTrend, setOpportunityTrend] = useState('');
   const layout = layoutChoice || (marketBriefing ? 'recommended' : viewer.prefs?.channelTrendView === 'list' ? 'list' : 'board');
   const [earlierOpen, setEarlierOpen] = useState(false);
   const [welcomed, setWelcomed] = useState(false);
@@ -497,7 +500,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   };
   const rows = trends.map((trend) => rowOf(trend, answers.of(trend)));
   const counts = { new: rows.filter((row) => row.isNew).length, 'for-us': rows.filter((row) => row.trend.forUs).length, using: rows.filter((row) => row.answer?.status === 'using').length, 'not-using': rows.filter((row) => row.answer?.status === 'not-using').length, all: rows.length };
-  const shown = filter || (counts.new > 0 ? 'new' : 'all');
+  const shown = filter || (marketBriefing || counts.new === 0 ? 'all' : 'new');
   const inFilter = (row, which = shown) => (which === 'new' ? row.isNew : which === 'for-us' ? Boolean(row.trend.forUs) : which === 'using' ? row.answer?.status === 'using' : which === 'not-using' ? row.answer?.status === 'not-using' : !row.old);
   // A share link to one trend opens its brief once the trend is here.
   const linked = useRef('');
@@ -598,12 +601,18 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
     <div className="studio-page-head"><div>
       <h1 ref={titleRef} tabIndex={-1}>Trends for {channel.name || 'your channel'}</h1>
       <p>{marketBriefing ? 'See what’s changing and find conversations to join for your channel.' : mayMake ? `New trends the team approved, each with a brief. Generate drafts for your channel${mayAnswer ? ', then tell us if you used it' : ''}.` : `New trends the team approved, each with a brief. ${mayAnswer ? 'Read it, then tell us if you used it.' : 'Read it to see what fits your channel.'}`}</p>
-    </div><div className="studio-filters channel-view-toggle" role="group" aria-label="Trends view">{[...(marketBriefing ? [['recommended', 'Recommended', TrendingUp]] : []), ['board', 'Board', SquareKanban], ['list', marketBriefing ? 'All trends' : 'List', LayoutList], ...(marketBriefing ? [['opportunities', 'Opportunities', TrendingUp]] : [])].map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}</div></div>
+    </div>{!marketBriefing && <div className="studio-filters channel-view-toggle" role="group" aria-label="Trends view">
+      {[['board', 'Board', SquareKanban], ['list', 'List', LayoutList]].map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}
+    </div>}</div>
+    {marketBriefing && <div className="simple-segment simple-layout-switch channel-trend-tabs" role="tablist" aria-label="Show trends as">
+      {[['recommended', 'Recommended', Sparkles], ['list', 'All Trends', LayoutList], ['opportunities', 'All Opportunities', TrendingUp]].map(([id, label, Icon]) => <button key={id} type="button" role="tab" aria-selected={layout === id} onClick={() => { setOpportunityTrend(''); if (id === 'list') setFilter('all'); setLayout(id); }}><Icon size={15} aria-hidden="true" />{label}</button>)}
+    </div>}
 
     {layout !== 'recommended' && <MarketAttention briefing={marketBriefing} onOpen={openMarketTrend} />}
-    {layout === 'recommended' && <RecommendedTrends briefing={marketBriefing} api={api} canOpen={({ id }) => trends.some(row => row.themeId === id)}
-      onOpen={openMarketTrend} onAll={() => { setFilter('all'); setLayout('list'); }} />}
-    {layout === 'opportunities' && <ConversationOpportunities briefing={marketBriefing} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} onOpenResults={onOpenResults} showRanks />}
+    {layout === 'recommended' && <RecommendedTrends briefing={marketBriefing} canOpen={({ id }) => trends.some(row => row.themeId === id)}
+      onOpen={openMarketTrend} onAll={() => { setFilter('all'); setLayout('list'); }}
+      onConversations={id => { setOpportunityTrend(id); setLayout('opportunities'); }} />}
+    {layout === 'opportunities' && <ConversationOpportunities key={opportunityTrend} initialTrendId={opportunityTrend} briefing={marketBriefing} onOpen={openMarketTrend} onOpenVoice={onOpenVoice} onOpenResults={onOpenResults} showRanks />}
     {showWelcome && ['board', 'list'].includes(layout) && <section className="channel-welcome" aria-labelledby="channel-welcome-title">
       <div className="channel-welcome-copy">
         <h2 id="channel-welcome-title">Welcome{firstName(viewer.name) ? `, ${firstName(viewer.name)}` : ''}. This is where trends for {channel.name || 'your channel'} land.</h2>
@@ -772,7 +781,7 @@ function AssetTrendPicker({ trends, channel, onClose, onChoose }) {
   </Dialog>;
 }
 
-export function ChannelAssets({ api, web = false, view, viewer = {}, busy = false, action, cache, onCache, focusThemeId, imagesReady = true }) {
+export function ChannelAssets({ api, web = false, view, viewer = {}, busy = false, action, cache, onCache, focusThemeId, imagesReady = true, editorial = false }) {
   const channel = view?.channel || {};
   const trends = useMemo(() => list(view?.trends).filter((trend) => trend.offered !== false), [view?.trends]);
   const runs = list(view?.runs);
@@ -788,6 +797,12 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
   const [saving, setSaving] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [making, setMaking] = useState(null);
+  const [assetView, setAssetView] = useState(focusThemeId ? 'sets' : 'files');
+  const [query, setQuery] = useState('');
+  const [formatFilter, setFormatFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState(defaultAssetSort);
+  const showSets = !editorial || assetView === 'sets';
   const mayMake = can(viewer, 'planAssetKit') && can(viewer, 'createAssetKit');
 
   // One group per trend, newest first; inside it each set (kit run) for this channel, newest first.
@@ -833,7 +848,8 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
     focused.current = focusThemeId;
     node.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     node.focus({ preventScroll: true });
-  }, [focusThemeId, groups.length]);
+  }, [focusThemeId, groups.length, showSets]);
+  useEffect(() => { if (focusThemeId) setAssetView('sets'); }, [focusThemeId]);
 
   async function save(run) {
     setSaving(run.id);
@@ -847,7 +863,7 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
   }
   function moveFile(step) {
     if (!reading) return;
-    const order = list(reading.run.jobs).filter((job) => job.kind !== 'image').map((job) => assets.find((asset) => asset.runId === reading.run.id && asset.deliverableId === job.id)).filter(Boolean);
+    const order = list(reading.run?.jobs).filter((job) => job.kind !== 'image').map((job) => assets.find((asset) => asset.runId === reading.run.id && asset.deliverableId === job.id)).filter(Boolean);
     const next = order[order.findIndex((asset) => asset.id === reading.asset.id) + step];
     if (next) setReading({ asset: next, run: reading.run });
   }
@@ -857,15 +873,53 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
     if (next) setPicture({ ...picture, asset: next });
   }
   const labelOf = (asset, run) => fileLabel(list(run?.jobs).find((job) => job.id === asset.deliverableId)?.label || '');
+  const runsById = new Map(runs.map(run => [run.id, run]));
+  const trendsById = new Map(trends.map(trend => [trend.themeId, trend]));
+  const catalog = showSets ? [] : assets.map(asset => {
+    const run = runsById.get(asset.runId);
+    const source = trendsById.get(asset.themeId);
+    const item = { ...asset, key: asset.id, type: 'channel-asset', channelId: channel.id, channelName: channel.name, label: labelOf(asset, run) };
+    return { item, asset, title: asset.title || item.label || 'Untitled', trend: source && { title: source.name, source }, format: assetFormat(item),
+      channel: channel.name || '', status: statusOf(asset), made: asset.createdAt || '' };
+  });
+  const formats = [...new Set(catalog.map(row => row.format))].sort();
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const files = catalog.filter(row => (!formatFilter || row.format === formatFilter) && (!statusFilter || row.status === statusFilter)
+    && terms.every(term => [row.title, row.trend?.title, row.format].join(' ').toLowerCase().includes(term))).sort((a, b) => compareAssets(a, b, sort));
+  const openCatalogAsset = item => {
+    const asset = assets.find(row => row.id === item.id);
+    const run = runsById.get(item.runId);
+    if (asset.kind === 'image') setPicture({ asset, pictures: files.map(row => row.asset).filter(row => row.kind === 'image'), run });
+    else setReading({ asset, run });
+  };
   if (!view) return <ChannelLoading title="My assets" />;
 
   return <div className="studio-screen studio-page channel-page channel-assets" data-spot="assets.my-channel">
     <div className="studio-page-head"><div>
       <h1>My assets · {channel.name || 'your channel'}</h1>
-      <p>Drafts made for {channel.name || 'your channel'}, by trend, newest first.</p>
+      <p>{editorial ? `Find the content made for ${channel.name || 'your channel'} and the trends behind it.` : `Drafts made for ${channel.name || 'your channel'}, by trend, newest first.`}</p>
     </div>{mayMake && <button type="button" className="studio-primary" data-spot="assets.channel-generate" {...writeProps(viewer, busy)} onClick={() => setChoosing(true)}><Sparkles size={16} aria-hidden="true" />Generate assets</button>}</div>
-    {!groups.length && <div className="studio-empty big"><FolderOpen size={28} aria-hidden="true" /><p>{mayMake ? 'No drafts yet. Choose Generate assets to start from an approved trend. Your drafts land here, grouped by trend, and you can download each set as a folder.' : `No drafts for ${channel.name || 'your channel'} yet. Drafts the team makes for your channel land here, grouped by trend.`}</p></div>}
-    {groups.map((group) => {
+    {editorial && <div className="simple-segment simple-layout-switch channel-trend-tabs" role="tablist" aria-label="Asset views">
+      <button type="button" role="tab" aria-selected={!showSets} onClick={() => setAssetView('files')}>Assets</button>
+      <button type="button" role="tab" aria-selected={showSets} onClick={() => setAssetView('sets')}>By trend</button>
+    </div>}
+    {!showSets && <section className="channel-assets-catalog" aria-label="Channel asset catalog">
+      {assets.length > 0 && <div className="editorial-search-tools channel-assets-filters">
+        <label className="simple-search editorial-search"><input type="search" aria-label="Search assets" placeholder="Search assets or trends" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <select aria-label="Format" value={formatFilter} onChange={event => setFormatFilter(event.target.value)}><option value="">All formats</option>{formats.map(format => <option key={format}>{format}</option>)}</select>
+        <select aria-label="Status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="">Any status</option>{ASSET_STATUSES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <span role="status">{plural(files.length, 'asset')}</span>
+      </div>}
+      {files.length > 0 ? <AssetCatalogTable groups={[{ id: 'channel-files', rows: files }]} label="Channel assets" sort={sort}
+        onSort={field => setSort(current => ({ field, direction: current.field === field && current.direction === 'asc' ? 'desc' : 'asc' }))}
+        onOpen={openCatalogAsset} onPreview={openCatalogAsset} onTrend={trend => setBrief(trend.source)} />
+        : <div className="studio-empty big"><FolderOpen size={28} aria-hidden="true" /><p>{assets.length ? 'No assets match these filters.' : 'Assets will appear here once they’re made for this channel.'}</p>{!assets.length && groups.length > 0 && <button type="button" className="studio-quiet" onClick={() => setAssetView('sets')}>View sets by trend</button>}</div>}
+    </section>}
+    {showSets && !groups.length && <div className="studio-empty big"><FolderOpen size={28} aria-hidden="true" /><p>{mayMake
+      ? (editorial ? 'No drafts yet. Choose Generate assets to start from a trend. You can download each set as a folder.'
+        : 'No drafts yet. Choose Generate assets to start from an approved trend. Your drafts land here, grouped by trend, and you can download each set as a folder.')
+      : `No drafts for ${channel.name || 'your channel'} yet. Drafts the team makes for your channel land here, grouped by trend.`}</p></div>}
+    {showSets && groups.map((group) => {
       const hid = domId('channel-group', group.themeId || group.key);
       return <section className="channel-asset-group" key={group.key} aria-labelledby={hid}>
         <header className="channel-asset-head">

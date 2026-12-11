@@ -23,6 +23,7 @@
 .editorial-table .editorial-state { color: var(--s-ink); white-space: nowrap; }
 .editorial-state > strong { display: block; }
 .editorial-muted { font-size: 11px; color: var(--s-muted); }
+.editorial-count { margin: 8px 0; }
 .editorial-table .editorial-state .studio-link { width: fit-content; gap: 4px; margin-top: 2px; padding-inline: 0; color: var(--s-soft-ink); font-size: 12px; font-weight: 650; }
 .editorial-news { display: inline-block; margin-top: 5px; padding: 2px 7px; border-radius: 10px; background: var(--s-soft); color: var(--s-soft-ink); font-size: 11px; font-weight: 650; }
 .editorial-table .editorial-empty { padding: 24px; color: var(--s-muted); }

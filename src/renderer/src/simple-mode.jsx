@@ -209,6 +209,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
   // a run, a prompt, a page) goes through App's router, which the Inbox and share links use too.
   function openTarget(target = {}) {
     if (target.noteId) requestNoteFocus(target.id, target.noteId); // a note's Inbox row opens the report at that note
+    if (target.kind === 'page' && target.page === 'trends' && target.section === 'review') { openTrendReview(); return; }
     if (target.kind === 'report' && target.id && reports.some((row) => row.id === target.id)) openReport(target.id);
     else if (target.kind === 'folder' && target.id) openFolderKey(target.id, target.runId || '');
     else if (onOpenTarget) onOpenTarget(target);

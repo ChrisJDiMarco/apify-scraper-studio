@@ -36,6 +36,23 @@ async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(pro
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it('recommends completed legacy reports before the first editorial scan and honors a later quiet scan', async () => {
+    let day = 21;
+    const legacy = harness({ clock: () => new Date(`2026-09-${day}T18:00:00Z`) });
+    const finished = await approveAndContinue(legacy, await discover(legacy));
+    day++;
+    const api = createContentWorkspace({ ...legacy.deps, editorialTrends: true, runAI: async request => ({
+      output: stageOf(request) === 'synthesis' ? { themes: [] } : outputFor(request),
+      receipt: { costUsd: 0.001, provider: 'fixture', paid: false },
+    }) });
+    const previous = await api.readMarketBriefing();
+    expect(previous.editorialScans).toMatchObject([{ at: finished.createdAt, legacy: true }]);
+    expect(previous.recommendations).toMatchObject([{ kind: 'recent', target: { runId: finished.id } }]);
+    api.startResearchRun({ programId: finished.programId, datasetIds: ['dataset-a'] });
+    await api.waitForIdle();
+    expect(await api.readMarketBriefing()).toMatchObject({ recommendations: [], editorialScans: [{ watched: 0 }] });
+  });
+
   it('serves sample market data only in the demo workspace and carries its publication receipt', async () => {
     vi.stubEnv('STUDIO_MARKET_DEMO', '1');
     let h;

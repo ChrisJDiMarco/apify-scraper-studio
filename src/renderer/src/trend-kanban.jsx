@@ -54,9 +54,9 @@ export function TrendsToolbar({ filters, onChange, choices = { tiers: [], platfo
 }
 
 // "Show 8 more" under a list that was cut short. `left` is how many are hidden.
-export function ShowMore({ left, onMore, what = 'trend' }) {
+export function ShowMore({ left, onMore, what = 'trend', batchSize = PAGE * 2 }) {
   if (left <= 0) return null;
-  return <button type="button" className="simple-quiet trend-more" onClick={onMore}>Show {number(Math.min(left, PAGE * 2))} more<small>{plural(left, what)} not shown</small></button>;
+  return <button type="button" className="simple-quiet trend-more" onClick={onMore}>Show {number(Math.min(left, batchSize))} more<small>{plural(left, what)} not shown</small></button>;
 }
 
 export function TrendKanban({ board, approved, busy, canDecide, canWrite, viewer, can, meta, why, decided, yes, onDecide, onWriteReports, onArchive, onOpenReport, onOpenTrend, onOpenClassic }) {

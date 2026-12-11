@@ -3,6 +3,21 @@ import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUp, TrendingUp } from 'lucide-
 import { AssetPreviewStatus, assetIcon } from './asset-preview-card.jsx';
 import { number } from './ui.jsx';
 import { studioRefDragProps } from './ask-slash.js';
+import { ASSET_STATUSES } from './asset-editor.jsx';
+
+export const catalogOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export const defaultAssetSort = { field: 'made', direction: 'desc' };
+const statusOrder = new Map(ASSET_STATUSES.map(([value], index) => [value, index]));
+statusOrder.set('reference', ASSET_STATUSES.length);
+
+export function compareAssets(a, b, { field, direction }) {
+  const left = field === 'trend' ? a.trend?.title : a[field];
+  const right = field === 'trend' ? b.trend?.title : b[field];
+  const newest = () => String(b.item.createdAt || '').localeCompare(String(a.item.createdAt || ''));
+  if (!left || !right) return Number(!left) - Number(!right) || newest();
+  const compared = field === 'status' ? statusOrder.get(left) - statusOrder.get(right) : catalogOrder.compare(left, right);
+  return compared * (direction === 'desc' ? -1 : 1) || newest() || catalogOrder.compare(a.item.key, b.item.key);
+}
 
 function SortHeading({ field, sort, onSort, children }) {
   const Icon = sort.field === field ? (sort.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowDownUp;

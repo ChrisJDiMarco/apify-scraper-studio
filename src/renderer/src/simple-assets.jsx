@@ -1,5 +1,5 @@
 import { AssetPreviewDetails, AssetPreviewDrawer, AssetPreviewStatus, AssetThumbnail, assetFormat, assetIcon, assetStatus, assetTitle, isAssetReference } from './asset-preview-card.jsx';
-import { AssetCatalogTable } from './asset-catalog.jsx';
+import { AssetCatalogTable, catalogOrder, compareAssets, defaultAssetSort as defaultSort } from './asset-catalog.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleStop, Clapperboard, ClipboardCopy, CloudUpload, Download, ExternalLink, FileText, Folder, FolderOpen, Image as ImageIcon, LayoutTemplate, LoaderCircle, Megaphone, PenLine, Plus, Radar, RefreshCw, Search, Sparkles, TriangleAlert, Wand2, X, Zap } from 'lucide-react';
 import { MarkdownContent } from './markdown-content.jsx';
@@ -50,17 +50,6 @@ const SORTS = [
   ['channel:asc', 'Channel A to Z'], ['channel:desc', 'Channel Z to A'],
   ['status:asc', 'Drafts first'], ['status:desc', 'Published first'],
 ];
-const catalogOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const statusOrder = new Map(ASSET_STATUSES.map(([value], index) => [value, index]));
-statusOrder.set('reference', ASSET_STATUSES.length);
-const defaultSort = { field: 'made', direction: 'desc' };
-function compareAssets(a, b, { field, direction }) {
-  const left = field === 'trend' ? a.trend?.title : a[field];
-  const right = field === 'trend' ? b.trend?.title : b[field];
-  if (!left || !right) return Number(!left) - Number(!right) || newest(a.item, b.item);
-  const compared = field === 'status' ? statusOrder.get(left) - statusOrder.get(right) : catalogOrder.compare(left, right);
-  return compared * (direction === 'desc' ? -1 : 1) || newest(a.item, b.item) || catalogOrder.compare(a.item.key, b.item.key);
-}
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 // Kept here too: Simple mode and older imports read it from Assets.

@@ -2804,7 +2804,7 @@ function helpClock(value) {
   const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   return day === helpDay(value) ? time : `${time} on ${day}`;
 }
-const HELP_RUN_STATUS = { queued: 'queued', running: 'running', 'awaiting-review': 'trends need your OK', succeeded: 'done', partial: 'partly done', failed: 'didn’t finish', cancelled: 'stopped' };
+const HELP_RUN_STATUS = { queued: 'queued', running: 'running', 'awaiting-review': WEB_RUNTIME ? 'editor review available' : 'trends need your OK', succeeded: 'done', partial: 'partly done', failed: 'didn’t finish', cancelled: 'stopped' };
 // What tells two runs of the same name apart on a choice card, most telling first: when it started, its status, what it
 // found and kept, and the program it read from (help-assistant.js distinctChoices adds only the ones that differ).
 function helpRunFacts(run, programs = []) {
@@ -2812,7 +2812,7 @@ function helpRunFacts(run, programs = []) {
   const program = programs.find((row) => row.id === run?.programId)?.name || '';
   const { review } = helpReviewFacts(run);
   let status = HELP_RUN_STATUS[run.status] || '';
-  if (review?.undecided === 0) status = review.approvedAwaitingReports ? 'approved trends ready to write' : 'no trends selected for reports';
+  if (review?.undecided === 0) status = review.approvedAwaitingReports ? 'reports available to write' : 'review complete';
   return [helpClock(run.createdAt) && `started ${helpClock(run.createdAt)}`, status, themes ? helpPlural(themes, 'theme') : '', posts ? helpPlural(posts, 'post') : '', program && `from “${program}”`];
 }
 // What was decided about a trend in earlier runs, from its history: "approved once (last 2026-10-01), skipped 2× (last
@@ -2852,10 +2852,10 @@ function helpAttention(studio, scope = {}, ready = helpReadyTrends(), adoptions 
   const channels = helpChannels(); const channelName = (id) => channels.find((row) => row.id === id)?.name || id;
   for (const run of [...researchRuns, ...contentRuns.filter((row) => !row.kit)].filter((row) => ['failed', 'partial'].includes(row.status) && helpAgo(row.updatedAt || row.createdAt) <= 7).slice(0, 2)) add(`“${run.title}” didn’t finish`, String(run.message || '').slice(0, 160) || 'It stopped before the end. Finished work is kept.', 'retry-run', run.title);
   const reviewing = researchRuns.filter((run) => run.status === 'awaiting-review' && !isQuickScan(run));
-  const waiting = reviewing.flatMap((run) => helpThemes(run).filter((theme) => !run.decisions?.[theme.id]).map(() => run));
-  if (waiting.length) { const oldest = Math.max(...waiting.map((run) => helpAgo(run.createdAt)).filter(Number.isFinite), 0); add(`${helpPlural(waiting.length, 'trend')} ${waiting.length === 1 ? 'needs' : 'need'} your OK`, oldest >= 1 ? `The oldest has waited ${helpPlural(Math.floor(oldest), 'day')}.` : 'Found today.', 'open-tab', 'trends'); }
+  const waiting = reviewing.flatMap((run) => helpThemes(run).filter((theme) => theme.disposition !== 'watch' && !run.decisions?.[theme.id]).map(() => run));
+  if (waiting.length) { const oldest = Math.max(...waiting.map((run) => helpAgo(run.createdAt)).filter(Number.isFinite), 0); add(`${helpPlural(waiting.length, 'trend')} ${waiting.length === 1 ? 'needs' : 'need'} ${WEB_RUNTIME ? 'editor review' : 'your OK'}`, oldest >= 1 ? `The oldest has waited ${helpPlural(Math.floor(oldest), 'day')}.` : 'Found today.', 'open-tab', 'trends'); }
   const approved = reviewing.flatMap((run) => helpThemes(run).filter((theme) => run.decisions?.[theme.id] === 'approved'));
-  if (approved.length) add(`${helpPlural(approved.length, 'approved trend')} ${approved.length === 1 ? 'has' : 'have'} no report yet`, 'Write reports to get each trend’s report and toolkit.', 'write-reports');
+  if (approved.length) add(`Reports can be written for ${helpPlural(approved.length, 'trend')}`, 'Write reports to get each trend’s report and toolkit.', 'write-reports');
   const seenKeys = new Set();
   for (const run of kitRuns) {
     if (seenKeys.has(run.kit.sourceKey)) continue; seenKeys.add(run.kit.sourceKey);

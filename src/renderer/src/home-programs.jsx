@@ -23,10 +23,11 @@ const day = (value) => { const date = new Date(value || 0); return value && Numb
 // The dot beside a last run's status.
 const RUN_TONE = { succeeded: 'ok', partial: 'warn', failed: 'bad', 'awaiting-review': 'warn', cancelled: 'muted' };
 
-function statusChip(row) {
+function statusChip(row, editorial) {
   if (row.activeRun?.status === 'awaiting-review') {
     const ready = row.lastRun?.id === row.activeRun.id && row.lastRun.label === 'Ready to write reports';
-    return { tone: 'review', label: ready ? 'Ready to write reports' : 'Needs your OK' };
+    if (editorial && row.lastRun?.id === row.activeRun.id && row.lastRun.label === 'Trends updated') return { tone: 'ok', label: 'Trends updated' };
+    return { tone: 'review', label: ready ? 'Ready to write reports' : editorial ? 'Needs editor review' : 'Needs your OK' };
   }
   if (row.activeRun) return { tone: 'active', label: 'Running' };
   if (row.schedule.problem) return { tone: 'problem', label: row.schedule.enabled ? 'Last run stopped' : 'Schedule paused' };
@@ -87,7 +88,7 @@ export function ProgramsPanel({ state = {}, viewer: viewerIn, api = {}, busy = f
     </header>
     {problem && <p className="wb-problem" role="alert">{problem}</p>}
     {shown.length ? <ul className="hp-list">{shown.map((row) => {
-      const chip = statusChip(row);
+      const chip = statusChip(row, studio.capabilities?.editorialTrends);
       const runTitle = needsSetup ? 'Connect Apify first' : !row.sources.total ? 'Add sources first' : undefined;
       const { byPlatform } = row.sources;
       const running = Boolean(row.activeRun) && row.activeRun.status !== 'awaiting-review';

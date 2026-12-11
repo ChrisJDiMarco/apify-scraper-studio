@@ -9,6 +9,8 @@ import './market-briefing.css';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
+const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
+const SUMMARY_LENGTH = 220;
 const NETWORKS = {
   linkedin: { name: 'LinkedIn', action: 'Open post on LinkedIn', mark: linkedinMark },
   x: { name: 'X', action: 'Open post on X', mark: xMark },
@@ -45,6 +47,21 @@ function ageText(at, now) {
   return hours < 1 ? 'Less than an hour ago' : hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
+export function trendSummary(detail) {
+  const text = String(detail || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+  const observation = /^Observation:\s*/i.test(text);
+  const takeaway = text.replace(/^Observation:\s*/i, '')
+    .split(/\s+(?:Inference|Proposal|Limits):\s*/i)[0]
+    .replace(/\s*\((?:c\d+\s+p\d+|evidence-[\w-]+)[^()]*\)/gi, '').trim();
+  if (!takeaway) return '';
+  const sentences = Array.from(SENTENCES.segment(takeaway), ({ segment }) => segment.trim());
+  const first = sentences[0].replace(/^\p{Ll}/u, letter => letter.toUpperCase());
+  const two = [first, sentences[1]].filter(Boolean).join(' ');
+  if (!observation && two.length <= SUMMARY_LENGTH) return two;
+  if (first.length <= SUMMARY_LENGTH) return first;
+  return `${first.slice(0, SUMMARY_LENGTH).replace(/\s+\S*$/, '').trimEnd()}…`;
+}
+
 export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
   const titleId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -55,13 +72,14 @@ export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
   const top = first || (lead && recent && briefing.now - Date.parse(recent.at) < 7 * DAY ? recent : null);
   if (!top) return null;
   const label = row => ({ official: 'Confirmed by Google', breaking: 'Breaking news', recent: 'Latest trend' }[row.kind]);
+  const summary = trendSummary(top.detail);
   return <section className={`market-attention${lead ? ' market-lead' : ''}${first ? '' : ' market-recent'}`} aria-labelledby={titleId}>
     <div className="market-attention-main">
       <span className="market-attention-icon"><BellRing size={19} aria-hidden="true" /></span>
       <div className="market-attention-copy">
         <div className="market-meta"><strong>{label(top)}</strong><time dateTime={top.at}>{ageText(top.at, briefing.now)}</time>{briefing.data.sample && <span>Sample data</span>}</div>
         <h2 id={titleId}>{top.title}</h2>
-        {top.detail && <p>{top.detail}</p>}
+        {summary && <p>{summary}</p>}
       </div>
       <button type="button" className="market-action" onClick={() => onOpen(top.target)}>{first ? 'Read the update' : 'Open trend'} <ArrowRight size={15} aria-hidden="true" /></button>
     </div>

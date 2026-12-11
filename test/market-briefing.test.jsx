@@ -10,6 +10,19 @@ const clock = Date.parse('2026-12-09T18:00:00.000Z');
 const hoursAgo = value => new Date(clock - value * 3600000).toISOString();
 afterEach(cleanup);
 
+it('summarizes the Home lead while keeping its full trend one click away', () => {
+  const target = { kind: 'trend', id: 'maps', page: 'trends' };
+  const lead = { kind: 'recent', at: hoursAgo(12), title: 'Map Pack Review Signal Breakdown', target,
+    detail: 'Observation: local practitioners report that review volume does not decide Maps rank (c19 p54; evidence-a). Richmond HVAC results varied. Inference: The ranking factors are unclear. Proposal: Try benchmarking. Limits: Small studies.' };
+  const onOpen = vi.fn();
+  render(<MarketAttention briefing={{ data: { news: [], lead }, now: clock }} lead onOpen={onOpen} />);
+  const card = screen.getByRole('region', { name: lead.title });
+  expect(within(card).getByText('Local practitioners report that review volume does not decide Maps rank.')).toBeVisible();
+  expect(card).not.toHaveTextContent(/Richmond HVAC|c19|Inference:|Proposal:/);
+  fireEvent.click(within(card).getByRole('button', { name: 'Open trend' }));
+  expect(onOpen).toHaveBeenCalledWith(target);
+});
+
 it('selects fresh direct conversations across collected platforms, omitting duplicates, comments and own posts', () => {
   const post = (platform, url, hours, extra = {}) => ({ platform, url, publishedAt: hoursAgo(hours), author: 'Maya', text: 'An opportunity to discuss research', ...extra });
   const rows = opportunities.freshConversations([

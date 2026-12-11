@@ -107,6 +107,17 @@ const DRAFTS = {
   'trends-ready'(event) {
     const run = event.run; const themes = byPriority(themesOf(run)); const shown = themes.slice(0, SHOWN_TRENDS);
     const program = oneLine(event.programName || run.title, 120);
+    if (run.editorialFlow) {
+      const surfaced = themes.filter(theme => run.decisions?.[theme.id] === 'approved');
+      const review = themes.filter(theme => theme.disposition === 'review' && !run.decisions?.[theme.id]);
+      const visible = [...surfaced, ...review].slice(0, SHOWN_TRENDS);
+      const actions = [{ kind: 'open-tab', label: 'View trends', target: 'trends' }];
+      if (surfaced.length) actions.push({ kind: 'write-reports', label: 'Write reports', target: '', params: {}, runId: run.id });
+      return {
+        content: `**“${program}” finished its research scan.** ${oneLine(run.message, 300)} Browse the findings in Trends.`,
+        actions, cards: visible.map(theme => trendCard(run, theme)), followUps: visible[0] ? [`What’s driving “${oneLine(visible[0].name, 80)}”?`] : [], receipt: null,
+      };
+    }
     const actions = []; const cards = [];
     for (const theme of shown) {
       const yes = actions.push({ kind: 'approve-trend', label: 'Yes', target: theme.name, runId: run.id, themeId: theme.id, title: theme.name }) - 1;
