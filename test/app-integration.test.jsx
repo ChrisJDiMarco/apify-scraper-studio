@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { createRequire } from 'node:module';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../src/renderer/src/App.jsx';
 
 // Wave 2 as App wires it (SPEC-2): the Inbox, Calendar and Prompts pages in both layouts, share links opened after the
@@ -70,16 +70,16 @@ describe('pages both layouts share', () => {
     await waitFor(() => expect(api.setViewPrefs).toHaveBeenCalledWith({ inboxSeenAt: expect.any(String) }));
   });
 
-  it('opens the Calendar in Simple and in Advanced', async () => {
-    await openStudio();
-    fireEvent.click(navButton('Calendar'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Calendar' })).toBeInTheDocument();
-    cleanup(); delete window.apifyStudio;
-    await openStudio({ uiMode: 'classic' });
-    fireEvent.click(navButton('Calendar'));
-    expect((await screen.findAllByRole('heading', { level: 1, name: 'Calendar' })).length).toBeGreaterThan(0); // the top bar names the page too
-    expect(document.querySelector('.cal-page')).toBeInTheDocument();
-    expect(navButton('Calendar')).toHaveAttribute('aria-current', 'page');
+  it('opens Calendar directly in simple and advanced layouts', async () => {
+    for (const uiMode of ['simple', 'classic']) {
+      await openStudio({ uiMode });
+      fireEvent.click(navButton('Calendar'));
+      expect(await screen.findByRole('region', { name: 'Calendar, weeks by channel' })).toBeInTheDocument();
+      expect(navButton('Calendar')).toHaveAttribute('aria-current', 'page');
+      expect(screen.queryByRole('heading', { level: 1, name: 'Results' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Upcoming' })).not.toBeInTheDocument();
+      cleanup(); delete window.apifyStudio;
+    }
   });
 
   it('lists Prompts in Studio setup and opens the Prompt Library there', async () => {
@@ -151,18 +151,81 @@ describe('the New menu', () => {
   });
 });
 
+describe('publication follow-ups with Calendar', () => {
+  const dialog = HTMLDialogElement.prototype;
+  const { showModal, close } = dialog;
+  beforeAll(() => {
+    dialog.showModal = function () { this.open = true; };
+    dialog.close = function () { this.open = false; };
+  });
+  afterAll(() => { dialog.showModal = showModal; dialog.close = close; });
+
+  it('opens a recording form from a publication reminder and returns to Calendar', async () => {
+    const plan = { id: 'publication-plan:adoption-a:2026-12-11', title: 'AI search visibility',
+      themeId: 't1', channelId: 'blog', due: true };
+    const api = await openStudio({
+      hash: '#/results/upcoming?plan=publication-plan%3Aadoption-a%3A2026-12-11',
+      api: {
+        readPublicationResults: vi.fn(async ({ remindersOnly }) => remindersOnly
+          ? { reminders: [], plans: [plan], commitments: [plan] }
+          : { entries: [], officialSocialAccounts: {} }),
+        recordTrendPublication: vi.fn(async () => ({ publicationId: 'publication-1' })),
+      },
+    });
+    const sheet = await screen.findByRole('dialog', { name: 'Record publication' });
+    fireEvent.change(within(sheet).getByLabelText('Publication title'), { target: { value: 'AI search guide' } });
+    fireEvent.change(within(sheet).getByLabelText('Live link'), { target: { value: 'https://example.com/guide' } });
+    fireEvent.change(within(sheet).getByLabelText('Publication date'), { target: { value: '2026-12-01' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save publication' }));
+    await waitFor(() => expect(api.recordTrendPublication).toHaveBeenCalledWith(expect.objectContaining({
+      themeId: 't1', channelId: 'blog', title: 'AI search guide', link: 'https://example.com/guide',
+    })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('region', { name: 'Calendar, weeks by channel' })).toBeInTheDocument();
+  });
+});
+
 describe('Yes, with a note, on Simple’s trend cards', () => {
-  it('sends the note and the chosen channels with the decision', async () => {
-    const api = await openStudio();
+  const dialog = HTMLDialogElement.prototype;
+  const { showModal, close } = dialog;
+  beforeAll(() => {
+    dialog.showModal = function () { this.open = true; };
+    dialog.close = function () { this.open = false; };
+  });
+  afterAll(() => { dialog.showModal = showModal; dialog.close = close; });
+
+  async function openApproval() {
     fireEvent.click(navButton('Trends'));
     await screen.findByRole('heading', { level: 1, name: 'Trends' });
     fireEvent.click(screen.getByRole('button', { name: 'More ways to say yes to AI search visibility' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Yes, with a note/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'AI search visibility' });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Social' }));
+    return screen.findByRole('dialog', { name: 'AI search visibility' });
+  }
+
+  it('sends the note and the chosen channels with the decision', async () => {
+    const api = await openStudio();
+    const sheet = await openApproval();
+    expect(within(sheet).getByRole('radio', { name: 'All channels' })).toBeChecked();
+    fireEvent.click(within(sheet).getByRole('radio', { name: 'Choose channels' }));
+    expect(within(sheet).getByRole('button', { name: 'Approve' })).toBeDisabled();
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: /Semrush Social Team/ }));
     fireEvent.change(within(sheet).getByRole('textbox', { name: /Note for the channels/ }), { target: { value: 'Lead with the CTR data.' } });
-    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Say yes' })); });
+    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Approve' })); });
     await waitFor(() => expect(api.decideResearchTheme).toHaveBeenCalledWith({ runId: 'run-1', themeId: 't1', decision: 'approved', note: 'Lead with the CTR data.', channels: ['social'] }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'AI search visibility' })).not.toBeInTheDocument());
+  });
+
+  it('keeps a note and channel selection available when approval fails', async () => {
+    await openStudio({ api: { decideResearchTheme: vi.fn().mockRejectedValue(new Error('Please try again.')) } });
+    const sheet = await openApproval();
+    fireEvent.click(within(sheet).getByRole('radio', { name: 'Choose channels' }));
+    const social = within(sheet).getByRole('checkbox', { name: /Semrush Social Team/ });
+    fireEvent.click(social);
+    const note = within(sheet).getByRole('textbox', { name: /Note for the channels/ });
+    fireEvent.change(note, { target: { value: 'Lead with the CTR data.' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Approve' }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('Please try again.');
+    expect(note).toHaveValue('Lead with the CTR data.');
+    expect(social).toBeChecked();
   });
 });

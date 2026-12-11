@@ -39,15 +39,16 @@ function baseCard(run, theme, programName) {
     gapSignal: theme.scoring?.gapSignal || '',
     matchedExisting: Boolean(theme.match?.matched),
     ...(theme.editorial ? { editorial: theme.editorial } : {}),
+    ...(run.editorialFlow ? { editorialFlow: true, judgement: theme.editorialJudgement } : {}),
     ...(theme.breakingNews ? { breakingNews: theme.breakingNews } : {}),
     keywords: list(theme.matchingKeywords).slice(0, 6),
     programId: run.programId || '',
     programName: programName || run.title || 'Research run',
-    discoveredAt: run.createdAt || '',
+    discoveredAt: (run.editorialFlow && theme.breakingNews?.updatedAt) || run.createdAt || '',
   };
 }
 
-export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = [], programs = [] } = {}) {
+export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = [], programs = [], editorialFlow = false } = {}) {
   const programNames = new Map(list(programs).map((program) => [program.id, program.name]));
   const contentById = new Map(list(contentRuns).map((run) => [run.id, run]));
   // Indexed once: a card's reports, the runs made from them and those runs' assets are lookups, not scans of every asset
@@ -60,7 +61,7 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
   // A failed run that found no trends leaves the board once a newer run of the same program has found
   // themes (waiting for review, or finished); it stays in the program's run history. A quick scan isn't the program's
   // search, so it never replaces one.
-  const supersededFailure = (run) => list(researchRuns).some((other) => other !== run && other.origin !== 'quick-scan' && run.programId && other.programId === run.programId && ['awaiting-review', 'succeeded', 'partial'].includes(other.status) && String(other.createdAt || '') > String(run.createdAt || ''));
+  const supersededFailure = (run) => list(researchRuns).some((other) => other !== run && !['quick-scan', 'official-search'].includes(other.origin) && run.programId && other.programId === run.programId && ['awaiting-review', 'succeeded', 'partial'].includes(other.status) && String(other.createdAt || '') > String(run.createdAt || ''));
   for (const run of list(researchRuns)) {
     // Quick scans stop after finding trends, with no review: their themes are a pulse in chat and the Trend tracker,
     // never cards to decide (and a running scan isn't the program's search).
@@ -74,7 +75,7 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
     }
     if (run.status === 'cancelled' && !run.reportRunIds?.length) continue;
     const decisions = run.decisions || {};
-    if (run.status === 'awaiting-review') {
+    if (run.status === 'awaiting-review' && !run.editorialFlow) {
       for (const theme of discovered) {
         const decision = decisions[theme.id];
         cards.push({ ...baseCard(run, theme, programName), stage: decision === 'approved' ? 'approved' : decision === 'passed' ? 'passed' : 'potential', decision: decision || 'pending', canDecide: true });
@@ -83,10 +84,18 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
     }
     const approved = new Map(list(run.themes).map((theme) => [theme.id, theme]));
     for (const original of discovered) {
+      const entry = list(run.reportRunIds).find((row) => row.themeId === original.id);
+      if (run.editorialFlow) {
+        if (original.disposition === 'watch') continue;
+        const decision = decisions[original.id];
+        if (!entry || decision !== 'approved') {
+          cards.push({ ...baseCard(run, original, programName), stage: decision === 'approved' ? 'approved' : decision === 'passed' ? 'passed' : 'potential', decision: decision || 'pending', canDecide: run.status === 'awaiting-review' });
+          continue;
+        }
+      }
       const theme = approved.get(original.id);
       if (!theme) { cards.push({ ...baseCard(run, original, programName), stage: 'passed', decision: 'passed', canDecide: false }); continue; }
       const card = { ...baseCard(run, theme, programName), decision: 'approved', canDecide: false };
-      const entry = list(run.reportRunIds).find((row) => row.themeId === theme.id);
       const report = entry && contentById.get(entry.runId);
       const reportAssets = report ? list(assetsByRun.get(report.id)).filter((asset) => REPORT_DELIVERABLES.has(asset.deliverableId)) : [];
       const savedReports = reportAssets.map(({ id, title, deliverableId }) => ({ id, title, deliverableId }));
@@ -115,8 +124,15 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
   const tierRank = (card) => ({ 'FAST-TRACK': 0, STRONG: 1, MONITOR: 2, LOW: 3 }[card.priorityTier] ?? 4);
   const order = (a, b) => String(b.discoveredAt).localeCompare(String(a.discoveredAt)) || tierRank(a) - tierRank(b) || b.evidenceCount - a.evidenceCount || a.name.localeCompare(b.name);
   cards.sort(order);
-  const columns = Object.fromEntries([...TREND_STAGES, PASSED_STAGE, ARCHIVED_STAGE].map((stage) => [stage.id, cards.filter((card) => card.stage === stage.id)]));
-  return { columns, cards, scouting: scouting.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+  const latest = new Set();
+  const current = cards.filter(card => {
+    const key = JSON.stringify([card.programId, card.themeId]);
+    if (latest.has(key)) return false;
+    if (card.editorialFlow && card.stage !== 'potential' && card.stage !== 'passed') latest.add(key);
+    return true;
+  });
+  const columns = Object.fromEntries([...TREND_STAGES, PASSED_STAGE, ARCHIVED_STAGE].map((stage) => [stage.id, current.filter((card) => card.stage === stage.id)]));
+  return { columns, cards: current, historyCards: cards, editorialFlow, scouting: scouting.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
 }
 
 // One run generates reports for every approved trend at once (evidence is classified per run).

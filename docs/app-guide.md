@@ -406,17 +406,17 @@ Research programs are the starting point for the pipeline. A workspace can have 
 
 **A program's page** has its name, schedule, caps and **Run now** at the top, then tabs. **Runs** (where **Runs and results** opens) lists each run: started, how it ended, trends found and approved, reports and, for people who see costs, cost; **Open** shows that run. The other tabs are its settings: **Name & focus**, **Sources**, **Schedule**, **Budget**, **AI models**, **Automation**, **Advanced**. It is one draft: an edit on any tab shows one bar with **Discard** and **Save program** (Run now waits for it; a failed check opens its tab; a newer save by someone else offers **Use their version** or **Save mine anyway**). Its prompts are in **Studio setup → Prompts**.
 
-### Share of voice
+### Share of Conversation
 
-**Home → Share of Voice** summarizes the last 30 days across the programs you can access. **View dashboard** compares programs. Select a program for its report and posts.
+**Home → Share of Conversation** summarizes the last 30 days across the programs you can access. **View dashboard** compares programs. Select a program for its report and posts.
 
 The index compares own-brand mentions with the largest competitor count. A tie scores 50. Programs with at least 10 combined mentions count equally.
 
-New programs use their focus and brand to set up tracking. For an existing program, choose **Set up automatically** on its **Share of voice** tab. Confirm competitors when asked. Use **Tracking settings** to edit topics, brands, aliases or sources.
+New programs use their focus and brand to set up tracking. For an existing program, choose **Set up automatically** on its **Share of Conversation** tab. Confirm competitors when asked. Use **Tracking settings** to edit topics, brands, aliases or sources.
 
 Choose **Saved program collections** to measure the posts already collected by that program or **Tracker CSV export** to load the social team’s keyword-search sample. For the import, include all on-topic posts, including those with no tracked brand. CSV columns are `platform`, `published_at`, and `text`. Optional columns are `post_id`, `url`, `author`, and `type`. Re-importing overlapping posts merges duplicates.
 
-**Share of conversation** divides posts mentioning your brand by all on-topic posts. **Competitive share of voice** divides that brand’s mentions by mentions of all tracked brands. One post can contribute a mention to each brand it names. The dashboard reports the collected sample and shows available history and incomplete collections.
+**Share of Conversation** divides posts mentioning your brand by all on-topic posts. **Competitive share** divides that brand’s mentions by mentions of all tracked brands. One post can contribute a mention to each brand it names. The dashboard reports the collected sample and shows available history and incomplete collections.
 
 Use the date and platform filters to change the sample. Select a brand, platform share, or topic to inspect matching posts. Topics count posts containing your configured keywords. **Volume signals** highlight changes in topic activity when both date ranges have comparable coverage. Use the daily, brand, and topic CSVs to export the corresponding counts.
 
@@ -569,6 +569,16 @@ The schedule box shows **Run on demand**, **Schedule is on** or **Schedule is pa
 - **Discovery** saves up to 10 candidates per platform batch, with examples and supporting posts. Retries reuse saved batches.
 - **Synthesis** merges candidates into up to **Maximum themes** themes with names, descriptions, match criteria and scoring labels.
 - **Matching** compares themes with up to 150 tracked topics in the workspace. An exact topic match keeps its identity and increases its detection count.
+
+### Recurring trends and breaking news
+
+Research compares fresh posts with earlier observations and saved report summaries from the same program when available.
+
+- **Watching** records thin or repeated discussion without automatically queuing another report.
+- **Renewed discussion** needs at least four fresh, distinct posts from three authors. **New development** needs a specific change supported by at least one fresh cited post.
+- **Needs editorial review** flags uncertain comparisons. It depends on the evidence of a change. The confidence thresholds under Tagging apply to post classification.
+- **Possible breaking news** can alert admins and editors in Inbox when a significant event happened within 48 hours and at least two posts from different authors corroborate it with distinct wording.
+- Enable **Official Google Search updates** under **Automation** to get Google Search Status Dashboard notices in Inbox. Advance notices, launches and completions update the same incident and can show related social evidence.
 
 ### Recurring trends and breaking news
 

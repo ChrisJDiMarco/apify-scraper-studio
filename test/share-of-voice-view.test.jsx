@@ -157,5 +157,5 @@ it('restores a previously opened program’s charts without restoring source pos
 
   render(<ShareOfVoice {...props} reportScopeKey="member-two" />);
   expect(screen.queryByRole('heading', { name: 'Daily competitive share' })).not.toBeInTheDocument();
-  expect(screen.getByRole('status', { name: 'Loading Share of Voice report' })).toBeVisible();
+  expect(screen.getByRole('status', { name: 'Loading Share of Conversation report' })).toBeVisible();
 });

@@ -29,3 +29,8 @@
 .program-setup-done { display: grid; gap: 14px; }
 .program-setup-done p { display: flex; align-items: center; gap: 8px; margin: 0; }
 .program-setup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.program-audience-platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.program-audience-platforms li { display: grid; gap: 4px; align-content: start; border: 1px solid var(--s-line); border-radius: 9px; padding: 9px 10px; background: var(--s-card); }
+.program-audience-platforms li > div { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.program-audience-platforms p { margin: 0; }
+.program-audience-platforms span { color: var(--s-muted); font-size: 11px; }

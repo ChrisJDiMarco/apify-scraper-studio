@@ -19,7 +19,7 @@ export function tourSteps(viewer, pages = []) {
   const addsExamples = can(viewer, 'addChannelReference');
   const home = [
     'Start here for your next actions and recent activity.',
-    can(viewer, 'readShareOfVoiceOverview') && 'Share of voice shows your 30-day summary for the research programs you can see. Open the dashboard to compare programs or filter to one.',
+    can(viewer, 'readShareOfVoiceOverview') && 'Share of Conversation shows your 30-day summary for the research programs you can see. Open the dashboard to compare programs or filter to one.',
     ['admin', 'editor'].includes(role) && can(viewer, 'readTrendHistory') && 'Recent activity and Inbox flag possible breaking news and link to the source posts.',
   ].filter(Boolean).join(' ');
   const instructions = [
@@ -34,7 +34,7 @@ export function tourSteps(viewer, pages = []) {
   const tools = ['datasets', 'sheets', 'workflows', 'runs'].some((page) => pages.includes(page));
   const rows = [
     { page: 'home', title: 'Start on Home', text: home + (tools && pages.includes('programs') ? ' Open Workbench in the sidebar for your research tools.' : '') },
-    { page: pages.includes('programs') ? 'programs' : 'research', title: 'See what research tracks', text: editsPrograms ? 'Programs follow topics and sources, then turn the results into trends. Set the focus and sources first. Schedule shows estimated spend per run and for the next 30 days as you adjust it. Share of voice can use the program’s focus and brand to set up tracking.' : 'Open a program to see what it follows and where the research comes from. Programs feed the trends you can see. Ask an admin if you need a program changed.' },
+    { page: pages.includes('programs') ? 'programs' : 'research', title: 'See what research tracks', text: editsPrograms ? 'Programs follow topics and sources, then turn the results into trends. Set the focus and sources first. Schedule shows estimated spend per run and for the next 30 days as you adjust it. Share of Conversation can use the program’s focus and brand to set up tracking.' : 'Open a program to see what it follows and where the research comes from. Programs feed the trends you can see. Ask an admin if you need a program changed.' },
     { page: 'trends', title: channel ? 'Choose trends for your channel' : 'Review trends and their reports', text: channel ? can(viewer, 'setTrendAdoption') ? 'Open an approved trend to read the brief and its sources. Choose Using or Not for us to update your channel’s shared board.' : 'You can view approved trends and your channel’s shared decisions. Open a trend to read the brief and its sources.' : `${approves ? 'Open a trend to inspect the evidence, then approve the ones worth covering.' : 'Open a trend to read its reports and inspect the evidence.'} Follow-up reports explain what changed or why discussion picked up again and link back to prior coverage when available.${can(viewer, 'retryStudioRun') ? ' If report writing stops, Trends offers one retry for the unfinished outputs.' : ''}` },
     { page: channel ? 'mychannel' : 'channels', section: 'instructions', title: 'Set instructions for your assets', text: instructions },
     guidance && { page: channel ? 'mychannel' : 'channels', section: editsKnowledge ? 'knowledge' : 'images', title: 'Show the AI your channel’s style', text: guidance },

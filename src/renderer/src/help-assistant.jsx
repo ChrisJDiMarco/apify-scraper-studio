@@ -107,17 +107,27 @@ const legacyHistory = (messages) => messages.flatMap(({ role, content, image, co
 const settledRow = (message) => !message.pending && !message.failed;
 
 // What needs this person now, from the pushed state and the board's rules, as free one-click starters (no AI call):
-// trends waiting for an OK, an asset set that needs another try, a run that didn't finish. Each is a button the
+// trends an editor can review, an asset set that needs another try, a run that didn't finish. Other actions use the
 // shared runner takes, so it is gated and confirmed like any other. Opening Trends needs no method, so the trends row
 // asks `can` for Approve trends itself.
-export function attentionStarters(state, can = () => true) {
+export function attentionStarters(state, can = () => true, trendBoard = null) {
   const studio = state?.contentStudio || {}; const workspaceId = studio.activeWorkspaceId;
   const mine = (row) => !workspaceId || !row.workspaceId || row.workspaceId === workspaceId;
   const research = list(studio.researchRuns).filter(mine); const content = list(studio.contentRuns).filter(mine);
   const themesOf = (run) => (list(run.discoveredThemes).length ? run.discoveredThemes : list(run.themes));
   const out = [];
-  const waiting = research.filter((run) => run.status === 'awaiting-review' && run.origin !== 'quick-scan').reduce((sum, run) => sum + themesOf(run).filter((theme) => !run.decisions?.[theme.id]).length, 0);
-  if (waiting && can('decideResearchTheme')) out.push({ label: `Review ${waiting} ${waiting === 1 ? 'trend' : 'trends'} waiting for your OK`, request: { kind: 'open-tab', label: 'Open Trends', target: 'trends' } });
+  if (can('decideResearchTheme')) {
+    const editorial = trendBoard?.editorialFlow;
+    const waiting = editorial
+      ? list(trendBoard.cards).filter(card => card.stage === 'potential' && card.canDecide).length
+      : research.filter(run => run.status === 'awaiting-review' && run.origin !== 'quick-scan')
+        .reduce((sum, run) => sum + themesOf(run).filter(theme => !run.decisions?.[theme.id]).length, 0);
+    if (waiting) out.push({
+      label: editorial ? `${waiting} ${waiting === 1 ? 'trend needs' : 'trends need'} editor review` : `Review ${waiting} ${waiting === 1 ? 'trend' : 'trends'} waiting for your OK`,
+      editorialReview: Boolean(editorial),
+      request: { kind: 'open-tab', label: 'Open Trends', target: 'trends' },
+    });
+  }
   const seen = new Set();
   for (const run of [...content].filter((row) => row.kit).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))) {
     if (seen.has(run.kit.sourceKey)) continue; seen.add(run.kit.sourceKey);
@@ -954,11 +964,23 @@ export function HelpAssistant({ api, open, onClose, page, onOpenPage, onOpenSett
     onOpen={openConversation} onOpenPending={openPending} onNew={startNew} onRename={renameConversation} onPin={pinConversation} onDelete={deleteConversation} onRetry={() => refreshList()} />;
   const memoryButton = memoryOn && <button type="button" data-spot="ask.memory" className={inline ? 'help-tool' : 'help-icon'} aria-pressed={panel === 'memory'} onClick={() => setPanel((current) => (current === 'memory' ? '' : 'memory'))} aria-label="What Ask AI remembers" title="Memory"><Brain size={inline ? 14 : 16} aria-hidden="true" />{inline && <span>Memory</span>}</button>;
 
-  const welcome = <div className="help-welcome">
-    {inline && <span className="help-welcome-mark" aria-hidden="true"><Sparkles size={24} /></span>}
-    <h3>{copy.title || 'What can I help with?'}</h3>
-    <p>{copy.intro || 'Ask about your trends, reports and runs, or how anything in the studio works. Answers use the app guide and your current setup.'} {imagesReady ? 'Ask for a picture and it appears right here.' : copy.noPictures || 'Add an OpenAI key in Settings → Image generation to make pictures here too.'}</p>
-    {allNeeds.length > 0 && <div className="help-starters help-needs" role="group" aria-label="Needs you now">{allNeeds.map((row) => <button type="button" key={row.label} {...writeProps(viewer)} onClick={() => runStarter(row.request)}><span>{row.label}</span><CircleAlert size={14} aria-hidden="true" /></button>)}</div>}
+  const compactWelcome = inline && copy.compact;
+  const welcome = <div className={`help-welcome${compactWelcome ? ' help-welcome-compact' : ''}`}>
+    <div className="help-welcome-heading">
+      {inline && <span className="help-welcome-mark" aria-hidden="true"><Sparkles size={24} /></span>}
+      <div>
+        <h3>{copy.title || 'What can I help with?'}</h3>
+        <p>{copy.intro || 'Ask about your trends, reports and runs, or how anything in the studio works. Answers use the app guide and your current setup.'}{!compactWelcome && (imagesReady ? ' Ask for a picture and it appears right here.' : ` ${copy.noPictures || 'Add an OpenAI key in Settings → Image generation to make pictures here too.'}`)}</p>
+      </div>
+    </div>
+    {allNeeds.length > 0 && <div className="help-starters help-needs" role="group" aria-label="Needs you now">{allNeeds.map((row) => (
+      <button type="button" key={row.label} {...writeProps(viewer)} onClick={() => row.editorialReview && nav?.openTrendReview ? nav.openTrendReview() : runStarter(row.request)}>
+        {compactWelcome && <CircleAlert size={18} aria-hidden="true" />}
+        <span>{row.label}{compactWelcome && row.editorialReview && <small>Review the evidence in All Trends.</small>}</span>
+        {compactWelcome ? <ArrowRight size={16} aria-hidden="true" /> : <CircleAlert size={14} aria-hidden="true" />}
+      </button>
+    ))}</div>}
+    {compactWelcome && questions.length > 0 && <h4>Try asking</h4>}
     <div className="help-starters" role="group" aria-label="Try asking">{questions.map((question) => <button type="button" key={question} {...writeProps(viewer)} onClick={() => ask(question)}><span>{question}</span>{/image|picture/i.test(question) ? <ImageIcon size={14} aria-hidden="true" /> : <ArrowRight size={14} aria-hidden="true" />}</button>)}</div>
   </div>;
   // Under a finished answer, in the reply's order (ask-reply.css): the cards (with what was remembered and the picture),

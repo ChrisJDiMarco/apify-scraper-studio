@@ -47,10 +47,17 @@ const copies = [
   ['src/shared/setup-bundle.js', 'out/shared/setup-bundle.js'],
   ['src/shared/anthropic-runner.js', 'out/shared/anthropic-runner.js'],
   ['src/shared/xlsx-writer.js', 'out/shared/xlsx-writer.js'],
+  ['src/shared/publication-placement.mjs', 'out/shared/publication-placement.mjs'],
+  ['src/main/asset-thumbnail.js', 'out/main/asset-thumbnail.js'],
+  ['src/main/publication-results.js', 'out/main/publication-results.js'],
   ['src/main/content-workspace.js', 'out/main/content-workspace.js'],
   ['src/main/official-search-updates.js', 'out/main/official-search-updates.js'],
   ['src/main/creator-pages.js', 'out/main/creator-pages.js'],
   ['src/main/program-influencers.js', 'out/main/program-influencers.js'],
+  ['src/shared/trend-opportunity.js', 'out/shared/trend-opportunity.js'],
+  ['src/main/market-demo.js', 'out/main/market-demo.js'],
+  ['src/main/audience-platforms.js', 'out/main/audience-platforms.js'],
+  ['src/shared/voice-coverage.js', 'out/shared/voice-coverage.js'],
   ['src/shared/share-of-voice.js', 'out/shared/share-of-voice.js'],
   // One workspace or several (package.json studioWorkspace, STUDIO_WORKSPACE_MODE).
   ['src/main/workspace-policy.js', 'out/main/workspace-policy.js'],
@@ -118,7 +125,6 @@ const copies = [
   ['src/shared/research-quick-scan.js', 'out/shared/research-quick-scan.js'], // quick scans sized from chat
   ['src/shared/research-scan-report.js', 'out/shared/research-scan-report.js'], // a quick scan's short trends report
   ['src/shared/quick-scan.json', 'out/shared/quick-scan.json'],
-  ['src/shared/market-conversations.js', 'out/shared/market-conversations.js'],
   ['src/shared/trend-history.js', 'out/shared/trend-history.js'], // trends linked across runs (Trend tracker)
   ['src/shared/research-schedule.js', 'out/shared/research-schedule.js'],
   ['src/shared/recurring-trends.js', 'out/shared/recurring-trends.js'],

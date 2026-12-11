@@ -65,7 +65,7 @@ Marketing roles. Every membership has a workspace-specific role; the server enfo
 Admins can add up to 12 **custom roles** built on Editor or Channel owner, from the templates Viewer, Analyst and
 Channel reviewer, and adjust any person's access per capability (deny wins). **Use Ask AI** is on by default for every
 role and template; an admin can switch it off or on for any role or person in People & access (admins always have it).
-The model is 30 capabilities over 213 RPC methods; with no policy edits the defaults are admin 213 methods, editor 134, channel owner 49. Details:
+The model is 30 capabilities over 220 RPC methods; with no policy edits the defaults are admin 220 methods, editor 139, channel owner 52. Details:
 [docs/roles-and-access.md](docs/roles-and-access.md).
 
 Two layouts, chosen per person: **Simple** (the default; Home, Trends, Reports, Assets, Inbox, Calendar, Ask AI) and
@@ -339,6 +339,7 @@ commented template with the same variables (except the ones the tooling sets).
 | `STUDIO_CREATOR_WORKSPACE` | — | Enables creator briefings for every channel in the named browser workspace, e.g. `semrush`. Owners manage their own channel’s page, and workspace admins can manage every channel’s page. |
 | `STUDIO_CREATOR_PILOT` | — | Selects a browser workspace and channel, e.g. `semrush/social`. A reviewer deployment enables every channel in the pilot workspace. |
 | `STUDIO_CREATOR_REVIEW` | — | Set to `1` on staging to show a staging label and require a separate reviewer code on the creator page and its files. Authors can copy the code after publishing. |
+| `STUDIO_MARKET_DEMO` | — | Set to `1` on staging to populate the dedicated Market Briefing Demo workspace with labeled synthetic trends, posts, and publication observations. Requires editorial trends and multiple workspaces. |
 | `STUDIO_SECURE_COOKIES` | — | `1` behind HTTPS: Secure cookie and HSTS. |
 | `STUDIO_TRUST_PROXY` | — | `1`: count admin-password tries per client from `X-Forwarded-For` (only when nothing but the proxy reaches the studio). |
 | `STUDIO_LINK_DAYS` | `7` | How long an unused invite link works, at most 30 days. Every sign-in link works once. |
@@ -939,3 +940,7 @@ Every item here was deliberately left for the Semrush team. Grouped by area; eac
 ## November 17 workspace and channel update
 
 Version 0.4.0 enables multi-workspace operation in Mac and web, with additive legacy membership migration, per-session selection and isolated workspace configuration/data. Channel Owners receive read-only assigned research programs, a channel Kanban board, direct asset generation and described channel image examples. Onboarding is tracked per account, workspace and role. Implementation and verification are recorded in [the update plan](docs/feedback/2026-11-17-implementation.md).
+
+### LinkedIn publication pilot
+
+Set `GT_LINKEDIN_PILOT` to `1` enables the public-count refresh for recorded organic posts from the official Semrush LinkedIn company account. It requires the existing Apify connection. Each user-triggered refresh sends the public post ID, requests reactions and comments without individual comment data, and carries a $0.01 provider cap. A workspace starts at most 20 refreshes per rolling 24 hours. The pilot is off by default.

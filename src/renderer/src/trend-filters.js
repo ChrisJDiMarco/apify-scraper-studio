@@ -16,7 +16,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const DAY = 24 * 60 * 60 * 1000;
 
 export const TIER_LABELS = Object.freeze({ 'FAST-TRACK': 'Fast-track', STRONG: 'Strong', MONITOR: 'Monitor', LOW: 'Low' });
-export const PLATFORM_LABELS = Object.freeze({ x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit' });
+export const PLATFORM_LABELS = Object.freeze({ x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit', google: 'Google Search' });
 export const SINCE_OPTIONS = Object.freeze([['', 'Any time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months']]);
 export const SORT_OPTIONS = Object.freeze([['newest', 'Newest first'], ['oldest', 'Oldest first'], ['strongest', 'Strongest first'], ['sources', 'Most sources'], ['name', 'A to Z']]);
 export const NO_FILTERS = Object.freeze({ query: '', tier: '', platform: '', since: '', sort: 'newest' });

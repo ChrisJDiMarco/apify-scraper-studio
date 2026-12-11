@@ -361,7 +361,8 @@ function prepareResearchEvidence({ runId, program, items = [], rawItems, sourceW
     seen.add(identity); if (url && !['comment', 'reply'].includes(text(row.type).toLowerCase())) seen.add(`url:${url}`); fingerprints.add(fp);
     const values = researchMetrics(row); const score = engagementScore(p, values.metrics);
     const authorName = p === 'linkedin' ? text(raw.author?.name) : p === 'x' ? text(raw.author?.name) : '';
-    candidates.push({ id: `evidence-${digest(`${runId}:${identity}`)}`, runId, sourceItemId: text(row.id), sourceRunId: text(row.runId), sourceGroupId: text(row.sourceGroupId), ...(sourceBounds ? { collectionJobId: row.collectionJobId } : {}), platform: p, type: text(row.type) || 'post', externalId: text(row.externalId), author, authorName: authorName && authorName !== author ? authorName : '', text: content, title: p === 'reddit' ? title : '', community: p === 'reddit' ? text(raw.communityName || raw.parsedCommunityName || raw.subreddit).replace(/^r\//i, '') : '', url, publishedAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '', dateKnown: Number.isFinite(timestamp), parentId: text(row.parentId), threadId: text(row.threadId), ...values, engagement: score, eligible: { discovery: score.value !== null && score.value > program.thresholds.discovery[p], tagging: score.value !== null && score.value > program.thresholds.tagging[p] } });
+    const authorProfileUrl = p === 'linkedin' ? safeUrl(raw.author?.linkedinUrl || raw.author?.profileUrl || raw.author?.url) : '';
+    candidates.push({ ...(raw.isRepost === true || raw.isRetweet === true ? { isRepost: true } : {}), ...(authorProfileUrl ? { authorProfileUrl } : {}), id: `evidence-${digest(`${runId}:${identity}`)}`, runId, sourceItemId: text(row.id), sourceRunId: text(row.runId), sourceGroupId: text(row.sourceGroupId), ...(sourceBounds ? { collectionJobId: row.collectionJobId } : {}), platform: p, type: text(row.type) || 'post', externalId: text(row.externalId), author, authorName: authorName && authorName !== author ? authorName : '', text: content, title: p === 'reddit' ? title : '', community: p === 'reddit' ? text(raw.communityName || raw.parsedCommunityName || raw.subreddit).replace(/^r\//i, '') : '', url, publishedAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '', dateKnown: Number.isFinite(timestamp), parentId: text(row.parentId), threadId: text(row.threadId), ...values, engagement: score, eligible: { discovery: score.value !== null && score.value > program.thresholds.discovery[p], tagging: score.value !== null && score.value > program.thresholds.tagging[p] } });
   }
   candidates.sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0) || a.id.localeCompare(b.id));
   const authors = new Map(); const platformCounts = {}; const kept = [];
@@ -499,15 +500,24 @@ function mergeCandidates(candidates = []) {
 function synthesisCandidate(candidate, ref = candidate.id) {
   return { id: ref, name: candidate.name, summary: candidate.summary, primary_pain_point: candidate.painPoint, semantic_intent_signals: candidate.semanticIntentSignals, evidence_count: candidate.evidenceCount, semrush_actionability: candidate.actionability, platforms: candidate.platforms.map((p) => PLATFORM_LABELS[p] || p) };
 }
-function validateThemes(output, { runId, candidates = [], previousThemes = [], maxThemes = 6, taxonomy = null } = {}) {
-  object(output, 'synthesis'); runId = string(runId, 'runId', 160, true); number(maxThemes, 'maxThemes', 1, 6, 6, true);
+const EDITORIAL_THEMES_SCHEMA = (() => {
+  const { maxItems: _quota, ...themes } = NEWS_THEMES_SCHEMA.properties.themes;
+  return schema({ themes: { ...themes, items: schema({
+    ...themes.items.properties,
+    editorialJudgement: schema({ disposition: { type: 'string', enum: ['surface', 'review', 'watch', 'discard'] },
+      reason: stringSchema, change: stringSchema, risk: { type: 'string', enum: ['none', 'unconfirmed', 'sensitive', 'duplicate'] } }),
+  }) } });
+})();
+
+function validateThemes(output, { runId, candidates = [], previousThemes = [], maxThemes = 6, taxonomy = null, adaptive = false } = {}) {
+  object(output, 'synthesis'); runId = string(runId, 'runId', 160, true); if (!adaptive) number(maxThemes, 'maxThemes', 1, 6, 6, true);
   array(candidates, 'candidates', 100000); array(previousThemes, 'previousThemes', 10000);
   if (candidates.some((c) => c.runId !== runId)) fail('runId', 'All candidates must belong to this research run.');
   if (!Array.isArray(output.themes)) fail('themes', 'themes must be a list.');
   const candidateMap = new Map(candidates.map((c) => [c.id, c])); const previousMap = new Map(previousThemes.map((t) => [t.id, t]));
   const categories = new Set((taxonomy?.categories || []).map((entry) => entry.category.toLowerCase()));
   const resolve = refLookup(candidates.map((c) => c.id), candidateRef); let droppedRefs = 0; const dropped = []; const notes = [];
-  const returned = output.themes.slice(0, 12); const byId = new Map(); const nameToId = new Map();
+  const returned = adaptive ? output.themes : output.themes.slice(0, 12); const byId = new Map(); const nameToId = new Map();
   // The cited candidates and the theme's name decide whether it is kept; unknown candidate references are dropped and a
   // theme left with none has no evidence and is dropped. A theme with no description and no matching criteria is dropped
   // (tagging can't use it). Everything else is enrichment: trimmed, defaulted or ignored, never a reason to fail synthesis.
@@ -531,8 +541,13 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
       let taxonomyCategory = lenientText(theme.taxonomyCategory, 160);
       if (categories.size && taxonomyCategory && taxonomyCategory.toUpperCase() !== 'NONE' && !categories.has(taxonomyCategory.toLowerCase())) { notes.push(`${at}.taxonomyCategory "${taxonomyCategory.slice(0, 60)}" is not in the taxonomy; left blank.`); taxonomyCategory = ''; }
       const previous = previousMap.get(existingId);
+      const judgement = adaptive && isObject(theme.editorialJudgement) ? {
+        disposition: oneOf(theme.editorialJudgement.disposition, ['surface', 'review', 'watch', 'discard'], 'review'),
+        reason: lenientText(theme.editorialJudgement.reason, 400), change: lenientText(theme.editorialJudgement.change, 500),
+        risk: oneOf(theme.editorialJudgement.risk, ['none', 'unconfirmed', 'sensitive', 'duplicate'], 'unconfirmed'),
+      } : null;
       byId.set(id, {
-        id, runId, name, description: description || criteria, candidateIds,
+        id, runId, name, description: description || criteria, candidateIds, ...(judgement ? { editorialJudgement: judgement } : {}),
         novelty: oneOf(theme.novelty, ['NEW TOPIC', 'NEW ANGLE', 'EVERGREEN'], 'NEW TOPIC'), matchingKeywords: lenientList(theme.matchingKeywords, 30, 160), matchingCriteria: criteria || description, negativeCriteria: lenientText(theme.negativeCriteria, 3000), taxonomyCategory,
         contentGap: oneOf(theme.contentGap, intel.TAXONOMY_ZONES, ''), gapRationale: lenientText(theme.gapRationale, 3000), recentTrend: oneOf(theme.recentTrend, intel.RECENT_TRENDS, ''),
         crossPlatform: theme.crossPlatform, totalEvidence: theme.totalEvidence,
@@ -553,16 +568,16 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
   });
   if (returned.length && !themes.length) noneUsable('themes', dropped, 'Use the "id" values of the INPUT CANDIDATES in candidateIds, and give every theme a name and description.');
   // n8n "To Rows (6)": rank by name quality, cross-platform reach and evidence, then hard-cap.
-  const ranked = intel.rankThemes(themes).slice(0, maxThemes);
-  return { themes: ranked, receipt: { runId, candidateCount: candidates.length, themeCount: ranked.length, returnedCount: themes.length, droppedRefs, droppedThemes: dropped.length, ...(dropped.length || notes.length ? { notes: [...dropped.map((d) => d.message), ...notes].slice(0, 10) } : {}), citedCount: new Set(ranked.flatMap((t) => t.evidenceIds)).size, maximumThemes: maxThemes, nameIssues: ranked.filter((t) => t.nameIssues.length).map((t) => ({ name: t.name, issues: t.nameIssues })) } };
+  const ranked = adaptive ? intel.rankThemes(themes) : intel.rankThemes(themes).slice(0, maxThemes);
+  return { themes: ranked, receipt: { runId, candidateCount: candidates.length, themeCount: ranked.length, returnedCount: themes.length, droppedRefs, droppedThemes: dropped.length, ...(dropped.length || notes.length ? { notes: [...dropped.map((d) => d.message), ...notes].slice(0, 10) } : {}), citedCount: new Set(ranked.flatMap((t) => t.evidenceIds)).size, ...(adaptive ? {} : { maximumThemes: maxThemes }), nameIssues: ranked.filter((t) => t.nameIssues.length).map((t) => ({ name: t.name, issues: t.nameIssues })) } };
 }
-// The theme matching agent's answer, checked: every new theme once, existing IDs only, one new
-// theme per existing theme, and the NAME QUALITY OVERRIDE enforced deterministically.
-function validateThemeMatches(output, { themes = [], existing = [] } = {}) {
+// The editorial flow requires an explicit answer for every candidate and can consolidate several
+// candidates on the same tracked theme. Legacy runs retain their original one-to-one behavior.
+function validateThemeMatches(output, { themes = [], existing = [], requireComplete = false } = {}) {
   object(output, 'matching'); if (!Array.isArray(output.matches)) fail('matches', 'matches must be a list.');
   const themeMap = new Map(themes.map((t) => [t.id, t])); const existingMap = new Map(existing.map((t) => [t.id, t]));
   const matches = new Map(); const claimed = new Set(); const dropped = []; const notes = [];
-  const returned = output.matches.slice(0, 12);
+  const returned = requireComplete ? output.matches : output.matches.slice(0, 12);
   // The new theme's ID decides which theme an entry is about: an entry for an unknown theme (or a repeat) is dropped, and
   // its theme is treated as new below. A match to a tracked theme that doesn't exist is treated as no match. Names and
   // reasons are enrichment, and the NAME QUALITY OVERRIDE is enforced deterministically either way.
@@ -573,8 +588,13 @@ function validateThemeMatches(output, { themes = [], existing = [] } = {}) {
       if (!themeMap.has(themeId)) fail(`${at}.themeId`, `${at}.themeId "${themeId.slice(0, 60)}" is not one of the supplied new theme IDs.`);
       if (matches.has(themeId)) { notes.push(`${at} repeated theme ${themeId}; the first answer was kept.`); return; }
       let matchedId = typeof entry.matchedExistingId === 'string' ? text(entry.matchedExistingId) : '';
-      if (matchedId && !existingMap.has(matchedId)) { notes.push(`${at}.matchedExistingId "${matchedId.slice(0, 60)}" is not a tracked theme; treated as new.`); matchedId = ''; }
-      const usable = matchedId && !claimed.has(matchedId) ? matchedId : null; if (usable) claimed.add(usable);
+      if (matchedId && !existingMap.has(matchedId)) {
+        if (requireComplete) fail(`${at}.matchedExistingId`, 'Select a supplied tracked theme ID or return null.');
+        notes.push(`${at}.matchedExistingId "${matchedId.slice(0, 60)}" is not a tracked theme; treated as new.`);
+        matchedId = '';
+      }
+      const usable = matchedId && (requireComplete || !claimed.has(matchedId)) ? matchedId : null;
+      if (usable) claimed.add(usable);
       const theme = themeMap.get(themeId); const previous = usable ? existingMap.get(usable) : null;
       const nameSource = oneOf(entry.nameSource, ['new', 'existing', 'rewritten'], 'new');
       const proposed = lenientText(entry.finalName, 160).replace(/[.!?;:,]+$/, '') || theme.name;
@@ -588,6 +608,10 @@ function validateThemeMatches(output, { themes = [], existing = [] } = {}) {
     } catch (error) { if (error.field === undefined) throw error; dropped.push({ field: error.field, message: error.message }); }
   });
   if (returned.length && themes.length && !matches.size) noneUsable('matches', dropped, 'Return each new theme ID exactly as supplied.');
+  if (requireComplete) {
+    const missing = themes.filter(theme => !matches.has(theme.id));
+    if (missing.length) fail('matches', `Return an explicit match decision for every supplied theme. Missing: ${missing.map(theme => theme.id).join(', ')}.${dropped.length ? ' ' + dropped[0].message : ''}`);
+  }
   for (const theme of themes) if (!matches.has(theme.id)) matches.set(theme.id, { themeId: theme.id, matchedExistingId: null, existingName: '', finalName: theme.name, nameSource: 'new', reason: 'Not returned by the matching step; treated as a new topic.' });
   return { matches: [...matches.values()], receipt: { themeCount: themes.length, existingCount: existing.length, matchedCount: [...matches.values()].filter((m) => m.matchedExistingId).length, ...(dropped.length || notes.length ? { notes: [...dropped.map((d) => d.message), ...notes].slice(0, 10) } : {}) } };
 }
@@ -774,4 +798,4 @@ function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resol
   return { posts: { ...planned, total }, batches: { discovery: discoveryBatches, tagging: taggingBatches }, stages, totalUsd: round(Object.values(stages).reduce((sum, value) => sum + value, 0)), models, effort, basis: 'List prices per million tokens; actual CLI-reported cost is recorded per call.' };
 }
 
-module.exports = { TEXT_ROUTES, validateResearchAi, MAX_EVIDENCE_ITEMS, PLATFORMS, PLATFORM_LABELS, PAIN_POINTS, URGENCY_SIGNALS, DEFAULT_THRESHOLDS, DEFAULT_RESEARCH_PROGRAM, DEFAULT_RESEARCH_AI, DEFAULT_TAGGING_BATCH_SIZES, DEFAULT_COLLECTION_SETTINGS, RESEARCH_STAGES, RESEARCH_MODELS, EFFORT_LEVELS, DISCOVERY_SCHEMA, THEMES_SCHEMA, NEWS_THEMES_SCHEMA, MATCHING_SCHEMA, RECURRING_MATCHING_SCHEMA, ASSIGNMENTS_SCHEMA, normalizeTarget, validateResearchProgram, resolveResearchWindow, researchMetrics, engagementScore, batchEngagementScore, prepareResearchEvidence, discoveryPost, taggingPost, postRef, themeRef, candidateRef, refLookup, buildDiscoveryBatches, buildAssignmentBatches, validateCandidates, mergeCandidates, synthesisCandidate, validateThemes, validateThemeMatches, validateAssignments, unclassifiedAssignments, applyAssignments, calculateThemeHistory, calculateThemePriority, aggregateEvidenceMetrics, buildThemeEvidenceSnapshot, validateExactQuotes, estimateResearchCost, callCost, estimateTokens, modelPrice };
+module.exports = { TEXT_ROUTES, validateResearchAi, MAX_EVIDENCE_ITEMS, PLATFORMS, PLATFORM_LABELS, PAIN_POINTS, URGENCY_SIGNALS, DEFAULT_THRESHOLDS, DEFAULT_RESEARCH_PROGRAM, DEFAULT_RESEARCH_AI, DEFAULT_TAGGING_BATCH_SIZES, DEFAULT_COLLECTION_SETTINGS, RESEARCH_STAGES, RESEARCH_MODELS, EFFORT_LEVELS, DISCOVERY_SCHEMA, THEMES_SCHEMA, NEWS_THEMES_SCHEMA, EDITORIAL_THEMES_SCHEMA, MATCHING_SCHEMA, RECURRING_MATCHING_SCHEMA, ASSIGNMENTS_SCHEMA, normalizeTarget, validateResearchProgram, resolveResearchWindow, researchMetrics, engagementScore, batchEngagementScore, prepareResearchEvidence, discoveryPost, taggingPost, postRef, themeRef, candidateRef, refLookup, buildDiscoveryBatches, buildAssignmentBatches, validateCandidates, mergeCandidates, synthesisCandidate, validateThemes, validateThemeMatches, validateAssignments, unclassifiedAssignments, applyAssignments, calculateThemeHistory, calculateThemePriority, aggregateEvidenceMetrics, buildThemeEvidenceSnapshot, validateExactQuotes, estimateResearchCost, callCost, estimateTokens, modelPrice };

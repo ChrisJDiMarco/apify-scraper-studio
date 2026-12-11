@@ -39,7 +39,7 @@ const AUDITED = new Set(['saveMember', 'removeMember', 'createSignInLink', 'revo
 // answers from the channel projection only (src/main/ask-channel.js), in that person's channel space of conversations
 // and memory (ask-store.js), with pictures only for a role that makes channel assets.
 const ASK_METHODS = Object.freeze(['readAskProgress', 'cancelAsk', 'askHelp', 'listAskConversations', 'readAskConversation', 'renameAskConversation', 'deleteAskConversation', 'recordAskOutcome', 'listAskMemory', 'saveAskMemory', 'forgetAskMemory', 'createHelpImage', 'saveHelpImage', 'listHelpImages', 'readHelpImage']);
-const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelFormatExamples', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
+const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'readPublicationResults', 'recordTrendPublication', 'savePublicationReminder', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelFormatExamples', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
 // The methods that read a file the browser uploads first (web-api.js FILE_PICKERS), for studio-server's upload check.
 const UPLOAD_METHODS = Object.freeze(['importStudioSource', 'importWorkbook', 'pickImportFile', 'openSetupFile', 'applySetup', 'addBrandImage', 'addChannelReference', 'stageKitReference']);
 const osName = () => { try { return os.userInfo().username || 'You'; } catch (_) { return 'You'; } };
@@ -225,7 +225,12 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     createAssetKit: { channel: channelKit(true) },
     // A picture for the set they are about to make, in the workspace they are in; nothing of the request is kept.
     stageKitReference: { channel: () => ({}) },
-    readStudioAsset: { channel: channelFile },
+    readStudioAsset: { channel: (payload, viewer) => ({ ...channelFile(payload, viewer), ...(payload.preview === true ? { preview: true } : {}) }) },
+    readPublicationResults: { channel: (payload, viewer) => ({ ...payload, channelId: viewer.channelId }) },
+    recordTrendPublication: { channel: (payload, viewer) => ({ channelId: viewer.channelId, themeId: text(payload.themeId),
+      assetId: text(payload.assetId), title: text(payload.title), link: text(payload.link), publishedAt: text(payload.publishedAt),
+      account: text(payload.account), distribution: text(payload.distribution) }) },
+    savePublicationReminder: { channel: (payload) => ({ publicationId: text(payload.publicationId), checkpoint: text(payload.checkpoint), planId: text(payload.planId), action: text(payload.action) }) },
     openStudioAsset: { channel: channelFile },
     saveAssetKitFolder: { channel: (payload, viewer) => ({ runId: channelRun(payload, viewer).id }) },
     cancelStudioRun: { channel: ownSet(false) },
@@ -233,7 +238,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     // Their own channel only; link, note and planned date left out keep the saved ones.
     setTrendAdoption: { channel: (payload, viewer) => ({ themeId: text(payload.themeId), channelId: viewer.channelId, status: payload.status, ...(payload.link !== undefined ? { link: payload.link } : {}), ...(payload.note !== undefined ? { note: payload.note } : {}), ...(payload.plannedFor !== undefined ? { plannedFor: payload.plannedFor } : {}) }) },
     // A channel owner's layout is always Simple and their channel is fixed, so My channels doesn't apply to them.
-    setViewPrefs: { channel: (payload) => ({ ...(payload.uiMode !== undefined ? { uiMode: 'simple' } : {}), ...Object.fromEntries(['welcomedAt', 'inboxSeenAt', 'navRail', 'workspaceTours'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },
+    setViewPrefs: { channel: (payload) => ({ ...(payload.uiMode !== undefined ? { uiMode: 'simple' } : {}), ...Object.fromEntries(['welcomedAt', 'inboxSeenAt', 'navRail', 'workspaceTours', 'trendFollow'].filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])) }) },
     // The report editor and notes: their own channel's assets and the trend briefs (what readStudioAsset allows), and
     // never an edit (pushReportDocUpdate and restoreReportVersion aren't channel-safe). Whose note may be changed is
     // checked by report-notes.js.
@@ -363,6 +368,8 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
   function channelAssetResult(result) {
     const value = record(result); const asset = record(value.asset);
     const shaped = { id: asset.id, title: asset.title || '', deliverableId: asset.deliverableId, kind: asset.kind || 'text', format: asset.format || '', createdAt: asset.createdAt || '', edited: asset.edited?.at ? { at: asset.edited.at, byName: asset.edited.by?.name || '' } : null };
+    if (typeof value.excerpt === 'string') return { asset: shaped, excerpt: value.excerpt };
+    if (typeof value.posterDataUrl === 'string' && !value.video && !value.tooLarge) return { asset: shaped, posterDataUrl: value.posterDataUrl };
     return typeof value.imageDataUrl === 'string' ? { asset: shaped, imageDataUrl: value.imageDataUrl } : { asset: shaped, markdown: text(value.markdown) };
   }
   // A channel owner's channel settings: the prompts' editable text, versions and who changed them, never a model, a

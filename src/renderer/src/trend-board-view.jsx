@@ -38,7 +38,7 @@ function TrendCard({ card, trend = null, by = null, monday = null, channels = []
     <h4>{card.name}</h4>
     {card.description && <p className="tb-card-description">{card.description}</p>}
     {card.stage !== 'passed' && <WhyItMatters card={card} trend={trend} fits={fits} api={card.stage === 'potential' ? api : undefined} onAsk={card.stage === 'potential' ? onAsk : undefined} />}
-    <div className="tb-card-facts"><span>{plural(card.evidenceCount, 'source')}</span>{list(trend?.spark).length > 1 && <span className="tb-card-spark"><Sparkline points={trend.spark} label={`Posts per research run for ${card.name}, oldest to newest: ${trend.spark.map((value) => number(value)).join(', ')}`} /></span>}{card.category && <span>{card.category}</span>}{card.platforms.map((platform) => <span key={platform}>{PLATFORMS[platform] || platform}</span>)}{card.discoveredAt && <span>{formatDate(card.discoveredAt)}</span>}{card.programName && <span className="tb-card-program" title={card.programName}>{card.programName}</span>}</div>
+    <div className="tb-card-facts">{card.breakingNews?.officialUpdateId && <span>Confirmed Google update</span>}<span>{plural(card.evidenceCount, 'source')}</span>{list(trend?.spark).length > 1 && <span className="tb-card-spark"><Sparkline points={trend.spark} label={`Posts per research run for ${card.name}, oldest to newest: ${trend.spark.map((value) => number(value)).join(', ')}`} /></span>}{card.category && <span>{card.category}</span>}{card.platforms.map((platform) => <span key={platform}>{PLATFORMS[platform] || platform}</span>)}{card.discoveredAt && <span>{formatDate(card.discoveredAt)}</span>}{card.programName && <span className="tb-card-program" title={card.programName}>{card.programName}</span>}</div>
     {card.stage !== 'potential' && <DecidedBy by={by} decision={card.decision} channelName={(id) => channelLabel(channels, id)} />}
     {card.stage === 'potential' && mayDecide && <div className="tb-card-actions"><TrendYesButton card={card} channels={channels} className="tb-ok" size={14} ariaLabel={`Yes, use ${card.name}`} disabled={disabled} onDecide={onDecide} onDecideWithNote={onDecideWithNote} /><Button type="button" className="cs-quiet" aria-label={`Skip ${card.name}`} {...write} onClick={() => onDecide(card, 'passed')}><X size={14} aria-hidden="true" />Skip</Button></div>}
     {card.stage === 'approved' && card.canDecide && mayDecide && <div className="tb-card-actions">{!by && <span className="tb-state"><Check size={13} aria-hidden="true" />Approved</span>}<Button type="button" className="cs-quiet" {...write} onClick={() => onDecide(card, 'pending')}><Undo2 size={13} aria-hidden="true" />Undo</Button></div>}
@@ -82,7 +82,7 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
     for (const [key, decision] of own) { const themeId = splitKey(key)[1]; if (decision === 'pending') delete decisions[themeId]; else decisions[themeId] = decision; }
     return { ...run, decisions };
   }), [studio.researchRuns, pending]);
-  const board = useMemo(() => buildTrendBoard({ researchRuns, contentRuns: studio.contentRuns, assets: studio.assets, programs: studio.programs }), [researchRuns, studio.contentRuns, studio.assets, studio.programs]);
+  const board = useMemo(() => buildTrendBoard({ researchRuns, contentRuns: studio.contentRuns, assets: studio.assets, programs: studio.programs, editorialFlow: studio.capabilities?.editorialTrends }), [researchRuns, studio.contentRuns, studio.assets, studio.programs, studio.capabilities?.editorialTrends]);
   // Momentum across research runs (readTrendHistory), read again when a run moves on. Without it the cards show this
   // run's own facts, as before.
   const [history, setHistory] = useState(null);
@@ -117,10 +117,10 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
   }
   // "Yes, with a note…": saved before the card moves, so a refusal stays in the sheet with the note still typed.
   async function decideWithNote(card, { note, channels: routed }) {
-    if (!card?.canDecide) return;
+    if (!card?.canDecide) return false;
     setBoardError('');
     await api.decideResearchTheme({ runId: card.runId, themeId: card.themeId, decision: 'approved', note, channels: routed });
-    withViewTransition(() => setPending((current) => ({ ...current, [card.key]: 'approved' })), ['trend-move']);
+    setPending((current) => ({ ...current, [card.key]: 'approved' }));
   }
   // Write reports: the estimate against what's left of the run's AI budget, in the same dialog and words as Simple and
   // Ask AI (cost-lines.js), before anything is approved or spent.
@@ -131,9 +131,13 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
     setCheckingRunId(runId);
     let cost = [];
     try { cost = seeCosts ? [await reportCostLine({ api, run, program, count: approved.length })] : []; } finally { setCheckingRunId(''); }
-    const ok = await confirm({ title: `Write reports for ${plural(approved.length, 'approved trend')}?`, lines: [...cost, 'Each one gets a trends report and an editorial toolkit.', undecided.length ? `${plural(undecided.length, 'trend')} you haven’t decided on from the same run will be skipped.` : '', codex ? CODEX_UNCAPPED : ''], items: approved.map((card) => card.name).slice(0, 12), confirmLabel: 'Write reports' });
+    const ok = await confirm({ title: `Write reports for ${plural(approved.length, 'approved trend')}?`, lines: [...cost, 'Each one gets a trends report and an editorial toolkit.', !run?.editorialFlow && undecided.length ? `${plural(undecided.length, 'trend')} you haven’t decided on from the same run will be skipped.` : '', codex ? CODEX_UNCAPPED : ''], items: approved.map((card) => card.name).slice(0, 12), confirmLabel: 'Write reports' });
     if (!ok) return;
     await action('Starting reports', async () => {
+      if (run?.editorialFlow) {
+        for (const card of approved) await api.continueResearchRun({ runId, themeId: card.themeId });
+        return;
+      }
       await api.approveResearchThemes({ runId, themes: approved.map((card) => card.themeId) });
       return api.continueResearchRun({ runId });
     }, `Writing reports for ${plural(approved.length, 'trend')}. Cards move to Ready as each one finishes.`);
@@ -169,7 +173,9 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
   const runById = new Map(list(studio.researchRuns).map((run) => [run.id, run]));
   const Heading = pageHeading ? 'h1' : 'h2';
   const empty = !board.cards.length && !board.scouting.length;
-  const stages = showPassed ? [...TREND_STAGES, PASSED_STAGE] : TREND_STAGES;
+  const stages = (showPassed ? [...TREND_STAGES, PASSED_STAGE] : TREND_STAGES).map(stage => !board.editorialFlow ? stage :
+    stage.id === 'potential' ? { ...stage, label: 'Needs editor review', hint: 'Check ambiguous or sensitive stories.' }
+      : stage.id === 'approved' ? { ...stage, label: 'New & updated', hint: 'Available to the team.' } : stage);
 
   // Monday.com (monday-ui.jsx): the board's sync status, Sync now (a background job; the server builds the cards) and the
   // log. Connecting happens in Settings, so only a role with Settings (onSettings) sees Connect or Choose a board.

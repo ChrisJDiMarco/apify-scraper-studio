@@ -923,6 +923,7 @@ function createTeamStore({ root, now = () => new Date(), adminEmails = [], works
     const stored = typeof identityId === 'string' && own(data.prefs, identityId) ? data.prefs[identityId] : null;
     return {
       uiMode: UI_MODES.includes(stored?.uiMode) ? stored.uiMode : '', welcomedAt: typeof stored?.welcomedAt === 'string' ? stored.welcomedAt : '', inboxSeenAt: isoOr(stored?.inboxSeenAt),
+      ...(list(stored?.followedTrends).length ? { followedTrends: list(stored.followedTrends).filter(id => typeof id === 'string') } : {}),
       focusChannels: list(stored?.focusChannels).filter(roles.isChannelId), navRail: typeof stored?.navRail === 'boolean' ? stored.navRail : null,
       ...(stored?.workspaceTours && typeof stored.workspaceTours === 'object' && !Array.isArray(stored.workspaceTours) ? { workspaceTours: { ...stored.workspaceTours } } : {}),
     };
@@ -942,6 +943,13 @@ function createTeamStore({ root, now = () => new Date(), adminEmails = [], works
     if (input.focusChannels !== undefined) {
       if (!Array.isArray(input.focusChannels) || input.focusChannels.some((id) => !roles.isChannelId(id))) throw fail('Choose channels from the list.');
       next.focusChannels = [...new Set(input.focusChannels)];
+    }
+    if (input.trendFollow !== undefined) {
+      const { id, following } = input.trendFollow || {};
+      if (typeof id !== 'string' || !/^theme-[A-Za-z0-9_-]{1,160}$/.test(id) || typeof following !== 'boolean') throw fail('Choose a valid trend to follow.');
+      next.followedTrends = list(next.followedTrends).filter(value => value !== id);
+      if (following) next.followedTrends.unshift(id);
+      if (!next.followedTrends.length) delete next.followedTrends;
     }
     if (input.navRail !== undefined) { if (input.navRail !== null && typeof input.navRail !== 'boolean') throw fail('Choose whether the sidebar shows labels.'); next.navRail = input.navRail; }
     if (input.workspaceTours !== undefined) {

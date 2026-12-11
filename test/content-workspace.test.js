@@ -10,6 +10,8 @@ afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursiv
 const sourceRows = (count) => Array.from({ length: count }, (_, i) => ({ id: `source-${i}`, externalId: String(i), platform: 'x', author: `person${i}`, type: 'post', text: `Reporting problem ${i}: dashboards take too much manual work.`, url: `https://x.com/person${i}/status/${i + 1}`, publishedAt: '2026-09-20T12:00:00Z', raw: { likeCount: 100, replyCount: 20, retweetCount: 10, quoteCount: 3, bookmarkCount: 5, viewCount: 1000 } }));
 const program = (extra = {}) => ({ id: 'program-a', name: 'Weekly research', sourceGroups: [{ platform: 'x', targets: ['researcher'] }], window: { startDate: '2026-09-20', endDate: '2026-09-26' }, budgets: { collectionUsd: 1, aiUsd: 10 }, ...extra });
 import fixture from './helpers/research-ai-fixture.js';
+import { buildTrendBoard } from '../src/shared/trend-board.js';
+import channelView from '../src/main/channel-view.js';
 const { researchOutput, stageOf } = fixture;
 const callKey = request => path.basename(request.outputPath).replace(/\.raw\.json$/, '');
 function outputFor(request) {
@@ -22,39 +24,159 @@ function outputFor(request) {
   if (descriptor.id === 'evidence-report') output.quotes = [];
   return output;
 }
-function harness({ count = 5, runAI, collect, root, datasets, clock, studioOrigin } = {}) {
+function harness({ count = 5, runAI, collect, root, datasets, clock, studioOrigin, editorialTrends } = {}) {
   root ||= fs.mkdtempSync(path.join(os.tmpdir(), 'content-workspace-test-')); if (!roots.includes(root)) roots.push(root);
   const calls = []; const items = sourceRows(count);
   const ai = async request => { calls.push(request); const output = runAI ? await runAI(request, calls, outputFor) : outputFor(request); return { output, receipt: { costUsd: 0.001, provider: 'fixture', paid: false } }; };
   const cancelProvider = vi.fn();
-  const deps = { root, runAI: ai, collect, cancelProvider, clock, studioOrigin, getDatasets: () => datasets || [{ id: 'dataset-a', name: 'Example source', platform: 'x', itemCount: items.length }], readDataset: async id => ({ items, id }) };
+  const deps = { root, runAI: ai, collect, cancelProvider, clock, studioOrigin, editorialTrends, getDatasets: () => datasets || [{ id: 'dataset-a', name: 'Example source', platform: 'x', itemCount: items.length }], readDataset: async id => ({ items, id }) };
   return { api: createContentWorkspace(deps), root, calls, deps, items, cancelProvider };
 }
 async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(program(extra)); const run = h.api.startResearchRun({ programId: p.id, datasetIds: ['dataset-a'] }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
-  it('limits Home opportunities to approved trends, recent evidence and the caller’s program and workspace', async () => {
-    let day = 20;
-    const h = harness({ clock: () => new Date(`2026-09-${day}T18:00:00Z`) });
-    const run = await discover(h);
-    const theme = run.themes[0];
-    expect(h.api.readMarketBriefing().conversations).toEqual([]);
-    h.api.decideResearchTheme({ runId: run.id, themeId: theme.id, decision: 'approved' });
-    expect(h.api.readMarketBriefing()).toMatchObject({
-      lead: { target: { id: theme.id, runId: run.id } },
-      conversations: expect.arrayContaining([expect.objectContaining({ platform: 'x', target: expect.objectContaining({ id: theme.id }) })]),
+  it('serves sample market data only in the demo workspace and carries its publication receipt', async () => {
+    vi.stubEnv('STUDIO_MARKET_DEMO', '1');
+    let h;
+    try {
+      h = harness({ editorialTrends: true, clock: () => new Date('2026-12-10T18:00:00Z') });
+      h.api.startResearchScheduler();
+      expect((await h.api.readMarketBriefing()).conversations).toEqual([]);
+      h.api.selectContentWorkspace('market-briefing-demo');
+      const briefing = await h.api.readMarketBriefing();
+      expect(briefing.sample).toBe(true);
+      expect(briefing.news).toHaveLength(1);
+      expect(briefing.editorialScans).toMatchObject([{ incomplete: false, watched: 3 }]);
+      expect(briefing.recommendations.map(row => row.kind)).toEqual(['breaking', 'development', 'new', 'new', 'new', 'new']);
+      expect(briefing.recommendations.find(row => row.title === 'Search Console API reporting')).toMatchObject({ evidence: { platform: 'linkedin' }, reason: expect.any(String) });
+      expect(briefing.recommendations.every(row => row.target.runId === 'research-market-briefing-demo')).toBe(true);
+      expect(briefing.conversations.length).toBeGreaterThan(12);
+      expect(briefing.conversations.slice(0, 3).map(({ platform, publicExample }) => [platform, publicExample?.order]))
+        .toEqual([['reddit', 0], ['linkedin', 1], ['x', 2]]);
+      expect(briefing.conversations.find(row => row.url.includes('marketdemo')).publicExample).toBeUndefined();
+      expect(new Set(briefing.conversations.map(row => row.platform))).toEqual(new Set(['x', 'linkedin', 'reddit']));
+      expect(briefing.ranked.length).toBeGreaterThan(5);
+      const view = h.api.publicState();
+      expect(view.researchRuns).toHaveLength(4);
+      expect(view.researchRuns[0].counts.retained).toBeGreaterThan(300);
+      expect(view.researchRuns[0].themes.filter(theme => theme.disposition === 'review')).toHaveLength(2);
+      const asset = view.assets.find(row => row.deliverableId === 'evidence-report');
+      expect(h.api.readStudioAsset({ assetId: asset.id }).evidence.length).toBeGreaterThan(1);
+      const report = await h.api.readShareOfVoice({ programId: view.programs[0].id, days: 14 });
+      expect(report.comparison.coverage).toBe('verified');
+      expect(report.publicationMarkers.length).toBeGreaterThan(2);
+      const published = await h.api.readPublicationResults();
+      const checklist = published.entries.find(row => row.attachments[0].assetId === 'asset-demo-search-checklist');
+      const result = await h.api.readPublicationResults({ publicationId: checklist.id });
+      expect(result.entries[0].observations[0].metrics).toMatchObject({ reactions: 164, comments: 38 });
+      expect(result.entries[0].benchmark).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'above-typical' })]));
+      expect(result.market.status).toBe('measured');
+      expect(h.calls).toEqual([]);
+    } finally {
+      h?.api.stopResearchScheduler();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('surfaces supported trends without a quota and keeps review and report requests independent', async () => {
+    const h = harness({ count: 16, editorialTrends: true, clock: () => new Date('2026-09-21T18:00:00Z'),
+      runAI: (request, _calls, original) => {
+        const output = original(request);
+        if (stageOf(request) === 'discovery') {
+          const posts = fixture.discoveryPosts(request);
+          output.candidates = Array.from({ length: 8 }, (_, index) => ({
+            ...output.candidates[0], name: `Distinct search workflow ${index + 1}`, evidenceIds: posts.slice(index * 2, index * 2 + 2).map(post => post.id),
+          }));
+        }
+        if (stageOf(request) === 'synthesis') {
+          expect(request.prompt).toContain('Zero is a valid result.');
+          expect(request.prompt).not.toMatch(/exactly 6/i);
+          expect(request.schema.properties.themes).not.toHaveProperty('maxItems');
+          output.themes = fixture.synthesisCandidates(request).map((candidate, index) => ({
+            ...output.themes[0], name: `Search Workflow Change ${index + 1}`, candidateIds: [candidate.id], breakingNews: null,
+            editorialJudgement: { disposition: 'surface', reason: 'Two independent examples.', change: 'A material workflow change.', risk: index === 7 ? 'sensitive' : 'none' },
+          }));
+        }
+        return output;
+      },
     });
-    const scoped = createContentWorkspace({ ...h.deps, getCallerPrograms: () => new Set(['different-program']) });
-    expect(scoped.readMarketBriefing().conversations).toEqual([]);
-    const viewer = createContentWorkspace({ ...h.deps, getCallerCapabilities: () => ['core'] });
-    expect(viewer.readMarketBriefing().conversations).toEqual([]);
-    const channel = createContentWorkspace({ ...h.deps, getCallerChannel: () => 'channel-a' });
-    expect(channel.readMarketBriefing().conversations).toEqual([]);
-    const other = h.api.publicState().workspaces.find(row => row.id !== run.workspaceId);
-    expect(h.api.withWorkspace(other.id, () => h.api.readMarketBriefing().conversations)).toEqual([]);
-    day = 24;
-    expect(h.api.readMarketBriefing().conversations).toEqual([]);
+    const run = await discover(h);
+    expect(run.status, run.message).toBe('awaiting-review');
+    expect(run.editorialOutcome).toMatchObject({ surfaced: 7, review: 1 });
+    const board = buildTrendBoard(h.api.publicState());
+    expect(board.columns.approved).toHaveLength(7);
+    expect(board.columns.potential).toHaveLength(1);
+    const { entries } = await h.api.readTrendOpportunities({ programId: run.programId });
+    expect(new Set(entries.map(entry => entry.themeId))).toEqual(new Set(board.columns.approved.map(card => card.themeId)));
+    const visible = channelView.buildChannelView({ contentStudio: h.api.publicState(), channelId: 'blog' });
+    expect(visible.trends).toHaveLength(7);
+    expect(visible.trends.every(trend => !trend.primaryReportId)).toBe(true);
+    expect(() => h.api.continueResearchRun({ runId: run.id, themeId: board.columns.potential[0].themeId })).toThrow('editor review');
+    expect(h.calls.filter(c => stageOf(c) === 'trend-report')).toHaveLength(0);
+    const initialBriefing = await h.api.readMarketBriefing({ programId: run.programId });
+    expect(initialBriefing.recommendations).toHaveLength(7);
+    expect(initialBriefing.editorialScans).toMatchObject([{ programId: run.programId, incomplete: false }]);
+    const { themeId } = board.columns.approved[0];
+    const first = h.api.continueResearchRun({ runId: run.id, themeId });
+    expect(h.api.continueResearchRun({ runId: run.id, themeId }).id).toBe(first.id);
+    await h.api.waitForIdle();
+    const after = buildTrendBoard(h.api.publicState());
+    expect(after.columns.ready).toMatchObject([{ themeId }]);
+    expect(after.columns.approved).toHaveLength(6);
+    expect(after.columns.potential).toHaveLength(1);
+    expect(h.calls.filter(c => stageOf(c) === 'trend-report')).toHaveLength(1);
+    expect(() => h.api.checkResearchIdle({ programId: run.programId })).not.toThrow();
+  });
+
+  it('requires a match decision for every candidate on a busy follow-up and repairs omitted candidates', async () => {
+    let day = 21;
+    let matchCalls = 0;
+    const h = harness({ count: 16, editorialTrends: true, clock: () => new Date(`2026-09-${day}T18:00:00Z`),
+      runAI: (request, _calls, original) => {
+        const output = original(request);
+        if (stageOf(request) === 'discovery') {
+          const posts = fixture.discoveryPosts(request);
+          output.candidates = Array.from({ length: 8 }, (_, index) => ({
+            ...output.candidates[0], name: `Distinct search workflow ${index + 1}`, evidenceIds: posts.slice(index * 2, index * 2 + 2).map(post => post.id),
+          }));
+        }
+        if (stageOf(request) === 'synthesis') {
+          output.themes = fixture.synthesisCandidates(request).map((candidate, index) => ({
+            ...output.themes[0], name: `Search Workflow Change ${index + 1}`, candidateIds: [candidate.id], breakingNews: null,
+            editorialJudgement: { disposition: 'surface', reason: 'Two examples show a workflow change.', change: 'Reporting workflows changed.', risk: 'none' },
+          }));
+        }
+        if (stageOf(request) === 'matching') {
+          expect(request.schema.properties.matches.maxItems).toBe(8);
+          expect(output.matches).toHaveLength(8);
+          for (const item of output.matches) item.editorial = { kind: 'watch', relatedThemeIds: [], evidenceIds: [], reason: 'Same issue.', newInformation: '' };
+          if (++matchCalls === 1) output.matches = output.matches.slice(0, 6);
+        }
+        return output;
+      },
+    });
+    const first = await discover(h);
+    expect(first.themes).toHaveLength(8);
+    day += 1;
+    const next = h.api.startResearchRun({ programId: first.programId, datasetIds: ['dataset-a'] });
+    await h.api.waitForIdle();
+    const finished = h.api.readStudioRun({ runId: next.id });
+    expect(finished.status, finished.message).toBe('succeeded');
+    expect(finished.editorialOutcome).toMatchObject({ surfaced: 0, review: 0, watched: 8 });
+    expect(finished.discoveredThemes.map(row => row.id).sort()).toEqual(first.themes.map(row => row.id).sort());
+    expect(matchCalls).toBe(2);
+    expect(await h.api.readMarketBriefing()).toMatchObject({ recommendations: [], editorialScans: [{ watched: 8 }] });
+  });
+
+  it('can finish an editorial run with no meaningful changes and no report calls', async () => {
+    const h = harness({ editorialTrends: true, runAI: (request, _calls, original) =>
+      stageOf(request) === 'synthesis' ? { themes: [] } : original(request),
+    });
+    const run = await discover(h);
+    expect(run).toMatchObject({ status: 'succeeded', message: 'No meaningful changes.', editorialOutcome: { surfaced: 0, review: 0, watched: 0, incomplete: false } });
+    expect(h.calls.some(c => stageOf(c) === 'trend-report')).toBe(false);
+    expect(await h.api.readMarketBriefing()).toMatchObject({ recommendations: [], editorialScans: [{ incomplete: false, watched: 0 }] });
   });
 
   it('serves collected program evidence only in its workspace and program scope', async () => {

@@ -20,13 +20,102 @@ function api(extra = {}) {
   return { decideResearchTheme: vi.fn(async () => ({})), retryStudioRun: vi.fn(async () => ({ id: 'broken' })), readTrendHistory: vi.fn(async () => null), ...extra };
 }
 const admin = { id: 'member-alex', name: 'Alex', role: 'admin', base: 'admin', allowed: null, prefs: {} };
-function trends({ runs, services = api(), viewer = admin } = {}) {
+function trends({ runs, services = api(), viewer = admin, capabilities, marketBriefing } = {}) {
   const action = vi.fn(async (work) => work());
-  const view = render(<ViewerContext.Provider value={viewer}><SimpleMode api={services} state={{ keys: { APIFY_API_TOKEN: true }, contentStudio: studio(runs) }} action={action} tab="trends" onTab={vi.fn()} tabs={['home', 'trends', 'reports', 'assets']} /></ViewerContext.Provider>);
+  const view = render(<ViewerContext.Provider value={viewer}><SimpleMode api={services} state={{ keys: { APIFY_API_TOKEN: true }, contentStudio: { ...studio(runs), capabilities } }} action={action} tab="trends" marketBriefing={marketBriefing} onTab={vi.fn()} tabs={['home', 'trends', 'reports', 'assets']} /></ViewerContext.Provider>);
   return { services, view };
 }
 
 describe('Simple Trends', () => {
+  it('opens the actionable editorial review queue from Ask AI without asking a question', async () => {
+    const services = api({ askHelp: vi.fn() });
+    const run = { id: 'latest', workspaceId: 'ws', programId: 'p', editorialFlow: true, status: 'awaiting-review' };
+    const runs = [
+      { ...run, discoveredThemes: [
+        theme('pending', 'Needs evidence checked'),
+        { ...theme('watch', 'Keep watching'), disposition: 'watch' },
+        theme('surfaced', 'Already surfaced'),
+      ], decisions: { surfaced: 'approved' } },
+      { ...run, id: 'older', status: 'finished', discoveredThemes: [theme('closed', 'Closed review')] },
+    ];
+    function Studio() {
+      const [tab, setTab] = React.useState('ask');
+      return <ViewerContext.Provider value={admin}><SimpleMode api={services} state={{
+        keys: { APIFY_API_TOKEN: true },
+        contentStudio: { ...studio(runs), capabilities: { editorialTrends: true } },
+      }} action={async (work) => work()} tab={tab} onTab={setTab} tabs={['home', 'trends', 'ask']} /></ViewerContext.Provider>;
+    }
+
+    render(<Studio />);
+    const review = screen.getByRole('button', { name: /1 trend needs editor review/i });
+    expect(screen.queryByText(/waiting for your OK/i)).not.toBeInTheDocument();
+    fireEvent.click(review);
+    expect(await screen.findByRole('tab', { name: 'All Trends', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Needs editor review', pressed: true })).toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('row', { name: /Needs evidence checked/ })).toBeInTheDocument();
+    expect(within(table).queryByText(/Already surfaced|Keep watching|Closed review/)).not.toBeInTheDocument();
+    expect(services.askHelp).not.toHaveBeenCalled();
+  });
+
+  it('shows confirmed news in List independently of Share of Conversation rankings', async () => {
+    const google = { ...theme('official', 'Google announces a rollout'), platforms: ['google'], breakingNews: { officialUpdateId: 'google' } };
+    const stronger = theme('stronger', 'Larger opening');
+    const weaker = theme('weaker', 'Smaller opening');
+    const pending = theme('pending', 'Unverified claim');
+    const programRun = { workspaceId: 'ws', programId: 'p', status: 'awaiting-review', editorialFlow: true };
+    const readTrendOpportunities = vi.fn(async () => ({ entries: [
+      { runId: 'social', themeId: pending.id, name: pending.name, score: 99 },
+      { runId: 'social', themeId: stronger.id, name: stronger.name, score: 82, action: { platform: 'linkedin', url: 'https://www.linkedin.com/posts/example' } },
+      { runId: 'social', themeId: weaker.id, name: weaker.name, score: 61 },
+      { runId: 'google', themeId: google.id, name: google.name, score: null, reason: 'More comparable data is needed.' },
+    ] }));
+    trends({ services: api({ readTrendOpportunities }), capabilities: { editorialTrends: true }, runs: [
+      { ...programRun, id: 'google', createdAt: '2026-12-09T14:00:00Z', discoveredThemes: [google], decisions: { official: 'approved' } },
+      { ...programRun, id: 'social', createdAt: '2026-12-08T14:00:00Z', discoveredThemes: [weaker, stronger, pending], decisions: { weaker: 'approved', stronger: 'approved' } },
+    ] });
+    fireEvent.click(screen.getByRole('tab', { name: 'All Trends' }));
+    const list = screen.getByRole('table');
+    expect(within(list).getAllByRole('rowheader').filter(cell => cell.scope === 'row')[0]).toHaveTextContent(google.name);
+    expect(within(list).getByRole('row', { name: /Google announces a rollout/ })).toHaveTextContent('Available to the team');
+    expect(readTrendOpportunities).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'All Opportunities' }));
+    const ranked = await screen.findByRole('region', { name: 'Share of Conversation opportunity' });
+    await within(ranked).findByRole('heading', { name: stronger.name });
+    fireEvent.click(within(ranked).getByText('Needs more evidence (1)'));
+    expect(within(ranked).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([stronger.name, weaker.name, google.name]);
+    expect(within(ranked).getByRole('link', { name: 'Review LinkedIn post to comment' })).toHaveAttribute('href', 'https://www.linkedin.com/posts/example');
+  });
+
+  it('opens Recommended first with fresh actions and keeps the full trend history available', () => {
+    const at = '2026-12-10T18:00:00Z';
+    const current = theme('current', 'API gets new reporting fields');
+    const historical = theme('older', 'Last week’s trend');
+    const target = { id: current.id, runId: 'latest' };
+    const readable = 'https://developers.google.com/search/blog/example';
+    const url = 'https://x.com/search/status/3';
+    const run = { workspaceId: 'ws', programId: 'p', status: 'awaiting-review', editorialFlow: true };
+    trends({ capabilities: { editorialTrends: true }, runs: [
+      { ...run, id: 'latest', createdAt: at, discoveredThemes: [current], decisions: { current: 'approved' } },
+      { ...run, id: 'old', createdAt: '2026-12-01T18:00:00Z', discoveredThemes: [historical], decisions: { older: 'approved' } },
+    ], marketBriefing: { now: Date.parse(at), data: {
+      news: [], recommendations: [{ target, title: current.name, programId: 'p', kind: 'official', reason: 'Teams can update their dashboards.', evidence: { url: readable } }],
+      editorialScans: [{ programId: 'p', program: 'AI search pulse', at, incomplete: true, watched: 0 }],
+      conversations: [{ key: 'old', target, programId: 'p', platform: 'x', url: 'https://x.com/search/status/1', expiresAt: at },
+        { key: 'fresh', target, programId: 'p', platform: 'x', url, expiresAt: '2026-12-11T18:00:00Z' }],
+    } } });
+    expect(screen.getByRole('tab', { name: 'Recommended' })).toHaveAttribute('aria-selected', 'true');
+    const recommended = screen.getByRole('region', { name: 'Recommended trends' });
+    expect(within(recommended).getByText('Coverage incomplete')).toBeVisible();
+    expect(within(recommended).getByText('Teams can update their dashboards.')).toBeVisible();
+    expect(within(recommended).getByRole('link', { name: 'Read announcement' })).toHaveAttribute('href', readable);
+    expect(within(recommended).getByRole('link', { name: 'Join on X' })).toHaveAttribute('href', url);
+    expect(screen.queryByText(historical.name)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'All Trends' }));
+    expect(within(screen.getByRole('table')).getByText(historical.name)).toBeVisible();
+  });
+
   it('says a research run stopped, with Try again, instead of “all caught up”', async () => {
     const broken = { id: 'broken', workspaceId: 'ws', programId: 'p', title: 'AI search pulse', status: 'failed', message: 'The app stopped during this run.', createdAt: '2026-10-15T10:00:00Z', maxBudgetUsd: 25 };
     const { services } = trends({ runs: [broken] });

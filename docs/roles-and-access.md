@@ -70,7 +70,7 @@ the No access screen.
    `costsOptional` (Ask AI). A channel base never needs costs.
 
 The methods are the union of the capabilities' methods (a channel base: intersected with `channelSafeMethods`). With
-no policy edits, the defaults are admin 213 methods, editor 134, channel owner 49
+no policy edits, the defaults are admin 220 methods, editor 139, channel owner 52
 (`test/roles.test.js` and `test/docs-consistency.test.js` check these numbers).
 
 Channels are the ten asset-kit folders in `src/shared/kit-folders.json` `folders` (main reads them through
@@ -93,7 +93,7 @@ menu). The server enforces it in `src/main/program-scope.js`:
 - **Calls.** `access.check` traces a payload's program, run, file, trend or workbook to its program and refuses another
   program's with `outOfScope`, for every method.
 - **Saved collections.** A program can reuse its own collections and standalone workspace datasets. The picker, research
-  runs and Share of Voice use the collection's source program. Standalone imports remain available to workspace roles
+  runs and Share of Conversation use the collection's source program. Standalone imports remain available to workspace roles
   with the relevant access.
 - **Answers.** Lists that span programs (workbooks, trend history, search) leave other programs' rows out.
 - **Ask AI** reads the studio through the same scope (`helpStudio` in `index.js`).

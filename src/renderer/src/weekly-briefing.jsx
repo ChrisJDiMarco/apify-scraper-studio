@@ -91,9 +91,9 @@ export function briefingData({ state = {}, viewer = {}, now = new Date(), board:
   const live = [...researchRuns.map((run) => ({ ...run, runKind: 'research' })), ...contentRuns.map((run) => ({ ...run, runKind: 'content' }))].filter((run) => ACTIVE.has(run.status)).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   // Research that stopped before finding trends: never a quiet week (the board keeps it until a newer run of the program finds trends).
   const stopped = list(board.scouting).filter((scout) => scout.status === 'failed');
-  const latestRun = researchRuns.filter((run) => run.origin !== 'quick-scan' && list(run.discoveredThemes).length && inWeek(run.createdAt)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
+  const latestRun = researchRuns.filter((run) => !['quick-scan', 'official-search'].includes(run.origin) && list(run.discoveredThemes).length && inWeek(run.createdAt)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
   // The At a glance Research tile: a program's run going now, else its newest run (quick scans aren't research runs).
-  const programRuns = researchRuns.filter((run) => run.origin !== 'quick-scan').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const programRuns = researchRuns.filter((run) => !['quick-scan', 'official-search'].includes(run.origin)).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   const researching = programRuns.find((run) => ACTIVE.has(run.status)) || null;
   const lastResearch = programRuns[0] || null;
   return { workspace, editionId, board, week, channels, focus, waiting, ready, allReady, forYou, shipped, live, stopped, latestRun, researching, lastResearch, programs, reportsEver: allReady.length };
@@ -225,8 +225,8 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
     </section>;
   if (voiceSummary || marketBriefing) return <div className="wb-page simple-page" data-layout={layout}>
     <header className="wb-head"><div><h1>Home</h1><p>{workspace?.name || 'Your studio'}</p></div></header>
-    <MarketAttention briefing={marketBriefing} onOpen={onOpenTarget} />
-    <ConversationOpportunities briefing={marketBriefing} onOpen={onOpenTarget} onOpenVoice={onOpenVoice} />
+    <MarketAttention briefing={marketBriefing} lead onOpen={onOpenTarget} />
+    <ConversationOpportunities briefing={marketBriefing} compact onOpen={onOpenTarget} onOpenVoice={onOpenVoice} />
     {!marketBriefing && voiceSummary}
     <section className="wb-card voice-roll-card" aria-labelledby="home-briefing-preview">
       <header className="voice-roll-header"><div><h2 id="home-briefing-preview">Your briefing</h2><p>{subtitle}</p></div><button type="button" className="simple-quiet" onClick={onOpenBriefing}>View full briefing <ArrowRight size={16} aria-hidden="true" /></button></header>

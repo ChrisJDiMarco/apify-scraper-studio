@@ -115,7 +115,7 @@ describe('buildNav: Advanced', () => {
 });
 
 describe('buildNav: channel owners', () => {
-  it('shows research programs before Trends, Assets and Calendar, with new trends counted, and nothing to create, search or ask', () => {
+  it('shows research programs before Trends, Assets and My plan, with new trends counted, and nothing to create, search or ask', () => {
     const nav = buildNav({ viewer: owner, layout: 'channel', state: { contentStudio: { channelView: { counts: { newTrends: 4 } } } }, edition: 'semrush' });
     expect(labels(nav)).toEqual([['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']]]);
     expect(nav.groups.find((group) => group.id === 'pipeline')).toMatchObject({ label: 'Pipeline', pipeline: true });
@@ -249,7 +249,7 @@ describe('buildNav: unified', () => {
   const unified = (viewer, over = {}) => buildNav({ viewer, layout: 'unified', state: state(), edition: 'semrush', ...over });
   const stage = (nav, id) => findNavItem(nav, id);
 
-  it('lists Home, the pipeline (Research programs, Trends, Assets, Calendar), and one Studio setup row, with no layout switch', () => {
+  it('lists Home, the pipeline (Research programs, Trends, Assets, Results), and one Studio setup row, with no layout switch', () => {
     const nav = unified(admin(), { dataToolsOpen: true });
     expect(labels(nav)).toEqual([
       ['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']],

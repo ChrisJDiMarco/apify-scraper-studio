@@ -85,7 +85,8 @@ describe('Program drawer', () => {
   it('asks before turning a schedule on, with the caps', async () => {
     const { api } = setup();
     const dialog = open();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Enable scheduled runs/ }));
+    expect(within(dialog).getByLabelText('Run mode')).toHaveValue('paused');
+    fireEvent.change(within(dialog).getByLabelText('Run mode'), { target: { value: 'weekly' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save program' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Turn on scheduled runs for “AI search pulse”?' });
     expect(ask).toHaveTextContent('Every Monday at 09:00 · UTC.');

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { moveTab } from './tab-keys.js';
 // A trend's one page: what it is, where it stands and its one next step in the header, then tabs for the overview, the
 // trends report, the editorial toolkit and the channel assets made from them. The page is laid out here; the documents
@@ -11,14 +12,15 @@ import { moveTab } from './tab-keys.js';
 // why, decided            the "why it matters" block and who decided it, as Trends shows them
 // uses      channels using this trend ({ channelId, name, link, byName }), from the channel owners' answers
 // renderDoc(assetId), renderAssets(reportAssetId)  the embedded reader and folder view
-import { ArrowLeft, ExternalLink, FileText, Images, Link2, LoaderCircle, Megaphone, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Send, FileText, Images, Link2, LoaderCircle, Megaphone, TriangleAlert } from 'lucide-react';
 import { writeProps } from './viewer.js';
 import { formatDate, number } from './ui.jsx';
 import { TrendPosts } from './trend-pulse.jsx';
+import { TrendDecisionSheet } from './trend-decision-sheet.jsx';
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
-const PLATFORM = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit' };
+const PLATFORM = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit', google: 'Google Search Status Dashboard' };
 const readable = (value) => String(value || '').replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
 export const editorialStatus = (card) => ({ watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development', review: 'Needs editorial review' }[card.editorial?.kind]);
 export const TREND_PAGE_TABS = Object.freeze([['overview', 'Overview'], ['report', 'Trends report', 'Report'], ['toolkit', 'Editorial toolkit', 'Toolkit'], ['assets', 'Channel assets', 'Assets']]);
@@ -30,7 +32,7 @@ export const tabOfDoc = (asset) => (asset?.deliverableId === 'editorial-toolkit'
 // Why a tab has nothing yet, '' when it can be opened.
 export function tabBlocked(card, tab) {
   if (tab === 'overview') return '';
-  const waiting = card.stage === 'potential' || card.stage === 'approved' ? 'Reports are written after a trend is approved.' : card.stage === 'passed' || card.homeStage === 'passed' ? 'This trend was skipped, so no reports were written.' : 'The reports are still being written.';
+  const waiting = card.stage === 'potential' || card.stage === 'approved' ? (card.editorialFlow && card.stage === 'approved' ? 'Use Write report to create the trends report and editorial toolkit.' : card.editorialFlow ? 'Reports are available after editorial review.' : 'Reports are written after a trend is approved.') : card.stage === 'passed' || card.homeStage === 'passed' ? 'This trend was skipped, so no reports were written.' : 'The reports are still being written.';
   if (tab === 'assets') return list(card.reportAssets).length ? '' : waiting;
   return docOf(card, tab) ? '' : waiting;
 }
@@ -40,7 +42,8 @@ export function StageChip({ stage }) {
   return <span className="stage-chip" data-tone={stage.tone}>{stage.tone === 'working' && <LoaderCircle className="spin" size={12} aria-hidden="true" />}{stage.tone === 'attention' && <TriangleAlert size={12} aria-hidden="true" />}{stage.label}</span>;
 }
 
-export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, renderDoc, renderAssets }) {
+export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, shareTrend, channels, renderDoc, renderAssets }) {
+  const [sharing, setSharing] = useState(false);
   const shown = tabBlocked(card, tab) ? 'overview' : tab;
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
   const nextId = stage?.next?.id;
@@ -59,11 +62,13 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
   const editorialLabel = editorialStatus(card);
   const otherRuns = list(runs).filter((row) => row.runId !== card.runId);
   return <div className="simple-page trend-page" data-stage={stage?.id}>
+    {sharing && <TrendDecisionSheet sharing trend={card} channels={channels} host={document.querySelector('.studio-frame')} onClose={() => setSharing(false)} onConfirm={(choice) => shareTrend(card, choice)} />}
     <header className="trend-page-head">
       <div className="trend-page-top">
         <button type="button" className="simple-back" onClick={onBack}><ArrowLeft size={15} aria-hidden="true" />{backLabel}</button>
         <div className="trend-page-context-actions">
           {otherRuns.length > 0 && <label className="trend-page-run"><span className="sr-only">Research run</span><select value={card.runId} onChange={(event) => onRun?.(event.target.value)}>{list(runs).map((row) => <option key={row.runId} value={row.runId}>{[row.discoveredAt ? formatDate(row.discoveredAt) : 'Undated', row.programName].filter(Boolean).join(' · ')}</option>)}</select></label>}
+          {card.editorialFlow && card.decision === 'approved' && shareTrend && <button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => setSharing(true)}><Send size={15} aria-hidden="true" />Share with a channel</button>}
           {onCopyLink && <button type="button" className="simple-quiet trend-copy-link" onClick={onCopyLink}><Link2 size={15} aria-hidden="true" /><span>Copy trend link</span></button>}
           {onAddToBriefing && <button type="button" className="simple-quiet" onClick={() => onAddToBriefing(card.themeId)}>Add to briefing</button>}
         </div>
@@ -101,11 +106,17 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
       {shown === 'overview' && <div className="trend-overview">
         <div className="trend-overview-main">
           {card.description && <p className="trend-overview-summary">{card.description}</p>}
+          {card.judgement?.reason && !editorialLabel && <section aria-label={card.stage === 'potential' ? 'Why it needs review' : 'What changed'}>
+            <h2>{card.stage === 'potential' ? 'Why it needs review' : 'What changed'}</h2>
+            {card.judgement.change && card.judgement.change !== card.description && <p>{card.judgement.change}</p>}
+            <p>{card.judgement.reason}</p>
+          </section>}
           {card.reportSkipped && <p>No report was generated for this trend.</p>}
-          {card.breakingNews && <section aria-label="Possible breaking news">
-            <h2>Possible breaking news</h2><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p>
+          {card.breakingNews && <section aria-label={card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}>
+            <h2>{card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}</h2>
+            {!card.breakingNews.officialUpdateId && <><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p></>}
             {list(card.breakingNews.sources).map((source, index) => /^https:\/\//i.test(source.url || '') && <p key={source.url}>
-              <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{PLATFORM[source.platform] || 'Source'} {index + 1}</a>
+              <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{source.platform === 'google' ? 'View Google’s announcement' : `${PLATFORM[source.platform] || 'Source'} ${index + 1}`}</a>
             </p>)}
           </section>}
           {editorialLabel && <section className="trend-follow-up" aria-label="What changed">

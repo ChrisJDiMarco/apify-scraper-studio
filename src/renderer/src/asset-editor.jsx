@@ -5,6 +5,8 @@ import { useConfirm } from './confirm-dialog.jsx';
 import { can as canCall, canRun as canRunCall, isChannelBase, useViewer, writeProps } from './viewer.js';
 import { CHECK_KINDS, checkBrand, checkSummary } from './brand-check.js';
 import { MAX_EDIT_CHARS, ReportDocument } from './report-editor/ReportDocument.jsx';
+import { PublicationSetup, publicationFields } from './publication-setup.jsx';
+import { hashForRoute } from './deep-links.js';
 import './asset-editor.css';
 
 // Editing a report in place (Simple's reader, the Library and Assets' file viewer for people who may edit). The page is
@@ -124,12 +126,26 @@ export const statusLabel = (status) => ASSET_STATUSES.find(([id]) => id === stat
 // The status chip, a menu where the person may change it (setAssetStatus), a plain chip otherwise. Published asks for
 // the live link and, for a channel asset made from a trend, records the channel's "Using" answer with it when this
 // person may (channel owners for their channel, admins for any).
+export async function updateAssetStatus(api, viewer, request) {
+  const result = await api.setAssetStatus(request);
+  let notice = `Marked ${statusLabel(request.status)}.`;
+  if (result?.adoptionSuggested && typeof api.setTrendAdoption === 'function' && canRunCall(viewer, 'setTrendAdoption')) {
+    try {
+      await api.setTrendAdoption({ themeId: result.themeId, ...(isChannelBase(viewer) ? {} : { channelId: result.channelId }), status: 'using', ...(result.link ? { link: result.link } : {}) });
+      notice = 'Published, and the trend is marked as used for this channel.';
+    } catch (failure) { notice = `Published. The channel answer wasn’t saved: ${failure?.message || 'try again on Trends.'}`; }
+  } else if (result?.adoptionSuggested) notice = 'Published. The channel’s owner can mark the trend as used on Trends.';
+  return { result, notice };
+}
+
 export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNotice }) {
   const viewer = useViewer();
   const [pending, setPending] = useState('');
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [link, setLink] = useState('');
+  const [publication, setPublication] = useState(null);
+  const [loadingPublication, setLoadingPublication] = useState(false);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
   const button = useRef(null); const menu = useRef(null); const input = useRef(null);
@@ -150,21 +166,31 @@ export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNoti
   const chip = <><span className="studio-status-dot" aria-hidden="true" />{statusLabel(shown)}</>;
   // Read-only, a draft says nothing worth a chip.
   if (!editable) return shown === 'draft' ? null : <span className={`studio-status status-${shown}`}>{chip}</span>;
-  async function choose(status, live = '') {
+  async function choose(status, live = '', publication = {}) {
     setOpen(false); setAsking(false); setProblem('');
     if (!canRunCall(viewer, 'setAssetStatus') || (status === shown && status !== 'published')) return;
     setSaving(true); setPending(status);
     try {
-      const result = await api.setAssetStatus({ assetId: asset.id, status, ...(status === 'published' ? { link: live } : {}) });
-      let notice = `Marked ${statusLabel(status)}.`;
-      if (result?.adoptionSuggested && typeof api.setTrendAdoption === 'function' && canRunCall(viewer, 'setTrendAdoption')) {
-        try { await api.setTrendAdoption({ themeId: result.themeId, ...(isChannelBase(viewer) ? {} : { channelId: result.channelId }), status: 'using', ...(result.link ? { link: result.link } : {}) }); notice = 'Published, and the trend is marked as used for this channel.'; }
-        catch (failure) { notice = `Published. The channel answer wasn’t saved: ${failure?.message || 'try again on Trends.'}`; }
-      } else if (result?.adoptionSuggested) notice = 'Published. The channel’s owner can mark the trend as used on Trends.';
+      const { result, notice } = await updateAssetStatus(api, viewer, { assetId: asset.id, status, ...(status === 'published' ? { link: live, ...publication } : {}) });
       onNotice?.(notice); onChanged?.(result);
     } catch (failure) { setPending(''); setProblem(failure?.message || 'That status couldn’t be saved. Try again.'); }
     finally { setSaving(false); button.current?.focus({ preventScroll: true }); }
   }
+  async function openPublication() {
+    setOpen(false); setProblem(''); setPublication(null);
+    setLink(asset.review?.link || asset.link || '');
+    const publicationId = asset.review?.publicationId;
+    if (publicationId && typeof api.readPublicationResults === 'function') {
+      setLoadingPublication(true);
+      try {
+        const response = await api.readPublicationResults({ publicationId });
+        setPublication(response.entries?.[0] || null);
+      } catch (error) { setProblem(error?.message || 'Could not read the publication details.'); return; }
+      finally { setLoadingPublication(false); }
+    }
+    setAsking(true);
+  }
+  const details = publication || asset.review || {};
   function onMenuKey(event) {
     const items = [...(menu.current?.querySelectorAll('[role="menuitemradio"]') || [])]; const index = items.indexOf(document.activeElement);
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); setAsking(false); button.current?.focus(); }
@@ -175,13 +201,17 @@ export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNoti
   return <span className="studio-status-wrap">
     <button ref={button} type="button" className={`studio-status status-${shown} is-menu`} aria-haspopup="menu" aria-expanded={open || asking} aria-label={`Status: ${statusLabel(shown)}. Change status of ${asset.title || 'this file'}`} {...writeProps(viewer, saving)} onClick={() => { setAsking(false); setOpen((value) => !value); }}>{saving ? <LoaderCircle className="spin" size={12} aria-hidden="true" /> : null}{chip}<ChevronDown size={12} aria-hidden="true" /></button>
     {open && <span ref={menu} className={`studio-menu studio-status-menu align-${align}`} role="menu" aria-label="Status" style={floating || undefined} onKeyDown={onMenuKey}>
-      {ASSET_STATUSES.map(([value, label]) => <button key={value} type="button" role="menuitemradio" aria-checked={shown === value} onClick={() => (value === 'published' ? (setOpen(false), setLink(asset.review?.link || asset.link || ''), setAsking(true)) : choose(value))}><span className={`studio-status-dot status-${value}`} aria-hidden="true" />{label}{shown === value && <Check size={14} aria-hidden="true" className="studio-status-check" />}</button>)}
+      {ASSET_STATUSES.map(([value, label]) => <button key={value} type="button" role="menuitemradio" aria-checked={shown === value} onClick={() => (value === 'published' ? openPublication() : choose(value))}><span className={`studio-status-dot status-${value}`} aria-hidden="true" />{label}{shown === value && <Check size={14} aria-hidden="true" className="studio-status-check" />}</button>)}
     </span>}
-    {asking && <form ref={menu} className={`studio-menu studio-status-form align-${align}`} aria-labelledby={`${id}-live`} onSubmit={(event) => { event.preventDefault(); choose('published', link.trim()); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setAsking(false); button.current?.focus(); } }}>
-      <label className="studio-field"><span id={`${id}-live`}>Where is it live? <em>(optional)</em></span><input ref={input} type="url" inputMode="url" placeholder="linkedin.com/posts/…" value={link} onChange={(event) => setLink(event.target.value)} /></label>
-      <p className="studio-hint">The link is kept with the file, and a channel asset’s trend is marked as used with it.</p>
+    {asking && <form ref={menu} className={`studio-menu studio-status-form align-${align}`} aria-labelledby={`${id}-live`} onSubmit={(event) => { event.preventDefault();
+      choose('published', link.trim(), publicationFields(new FormData(event.currentTarget), details)); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setAsking(false); button.current?.focus(); } }}>
+      <label className="studio-field"><span id={`${id}-live`}>Where is it live? <em>(optional)</em></span><input ref={input} type="text" inputMode="url" placeholder="linkedin.com/posts/…" value={link} onChange={(event) => setLink(event.target.value)} /></label>
+      <PublicationSetup link={link} details={details} compact />
+      <p className="studio-hint">A live link records this asset’s publication. Add the publication date for the Share of Conversation timeline.</p>
+      {asset.review?.publicationId && <a className="simple-link" href={hashForRoute({ kind: 'page', page: 'calendar', id: asset.review.publicationId })}>View publication details</a>}
       <span className="studio-status-form-actions"><button type="button" className="studio-quiet small" onClick={() => { setAsking(false); button.current?.focus(); }}>Cancel</button><button type="submit" className="studio-primary small">Mark published</button></span>
     </form>}
+    {loadingPublication && <span role="status">Loading publication details…</span>}
     {problem && <span className="studio-error studio-status-problem" role="alert">{problem}</span>}
   </span>;
 }

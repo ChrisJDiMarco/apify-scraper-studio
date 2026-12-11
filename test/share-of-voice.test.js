@@ -10,7 +10,7 @@ afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursiv
 const track = { enabled: true, source: 'program', terms: ['AI search'], brands: [{ name: 'Semrush', aliases: ['Semrush One'] }, { name: 'Moz' }] };
 const post = (externalId, text, platform = 'x', publishedAt = '2026-11-25T00:00:00Z') => ({ externalId, text, platform, publishedAt, author: 'Reader', url: `https://example.com/${externalId}` });
 
-describe('program share of voice', () => {
+describe('program Share of Conversation', () => {
   it('deduplicates posts and counts one mention per brand while retaining unbranded topic posts', () => {
     const together = post('a', 'AI SEARCH with Semrush One and Moz. Semrush again.');
     const rows = [together, together, post('b', 'AI search with Mozilla'), post('c', 'AI search with Moz', 'linkedin'), post('d', 'Semrush alone'), post('e', 'AI search with Semrush', 'reddit', '2026-11-24T23:59:59Z')].map(voice.normalizePost);
@@ -181,7 +181,7 @@ describe('program share of voice', () => {
   });
 });
 
-describe('Share of Voice Index', () => {
+describe('Head-to-head index', () => {
   it('weights eligible program scores equally and counts only outright leads', () => {
     const report = (own, rivals, postsCount = 100) => ({
       settings: { enabled: true, brands: ['Own', ...rivals.map((_, index) => `Rival ${index + 1}`)].map((name) => ({ name })) },

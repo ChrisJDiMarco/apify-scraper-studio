@@ -43,7 +43,7 @@ export function sourceCounts(program = {}) {
   return { total, byPlatform, keywordSearch };
 }
 
-const quick = (run) => run?.origin === 'quick-scan';
+const isCollectionRun = (run) => !['quick-scan', 'official-search'].includes(run?.origin);
 const newest = (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
 const RUN_LABEL = { queued: 'Queued', running: 'Running', 'awaiting-review': 'Trends ready for review', succeeded: 'Finished', partial: 'Finished in part', failed: 'Stopped', cancelled: 'Cancelled' };
 
@@ -52,9 +52,9 @@ export function researchRunFacts(run = {}) {
   const waiting = run.status === 'awaiting-review';
   const decisions = run.decisions || {};
   const approved = waiting ? themes.filter((theme) => decisions[theme.id] === 'approved').length : list(run.themes).length;
-  const pending = waiting ? themes.filter((theme) => !['approved', 'passed'].includes(decisions[theme.id])).length : 0;
+  const pending = waiting ? themes.filter((theme) => theme.disposition !== 'watch' && !['approved', 'passed'].includes(decisions[theme.id])).length : 0;
   const reports = run.completedReportCount ?? (run.status === 'succeeded' ? list(run.reportRunIds).length : 0);
-  const label = waiting && themes.length && !pending ? approved ? 'Ready to write reports' : 'Review complete' : RUN_LABEL[run.status] || 'Status unavailable';
+  const label = run.editorialFlow && waiting ? pending ? 'Needs editor review' : 'Trends updated' : waiting && themes.length && !pending ? approved ? 'Ready to write reports' : 'Review complete' : RUN_LABEL[run.status] || 'Status unavailable';
   return { found: themes.length, approved, pending, reports, label };
 }
 
@@ -63,7 +63,7 @@ export function researchRunFacts(run = {}) {
 export function programSummaries({ programs = [], researchRuns = [] } = {}) {
   const rows = list(programs).map((program) => {
     const schedule = { ...emptySchedule(), ...(program.schedule || {}) };
-    const runs = list(researchRuns).filter((run) => run.programId === program.id && !quick(run)).sort(newest);
+    const runs = list(researchRuns).filter((run) => run.programId === program.id && isCollectionRun(run)).sort(newest);
     const last = runs[0];
     const active = runs.find((run) => ['queued', 'running'].includes(run.status)) || runs.find((run) => run.status === 'awaiting-review');
     const withReports = runs.find((run) => researchRunFacts(run).reports > 0);

@@ -1,6 +1,6 @@
 'use strict';
 
-const { googleUpdateKey, officialIncidentUrl } = require('../shared/news-identity');
+const { googleUpdateKey, matchingOfficialUpdate, officialIncidentUrl } = require('../shared/news-identity');
 
 const FEED_URL = 'https://status.search.google.com/incidents.json';
 const RANKING = 'rGHU1u87FJnkP6W2GwMi';
@@ -86,4 +86,24 @@ function mergeOfficialSearchUpdates(previous, incoming, now) {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, LIMIT);
 }
 
-module.exports = { FEED_URL, normalizeIncidents, readOfficialSearchUpdates, mergeOfficialSearchUpdates };
+const PHASE_LABELS = { announced: 'Announced', started: 'Rollout started', complete: 'Rollout complete', update: 'Rollout update' };
+
+function freshOfficialTrend(update, now) {
+  return Date.parse(update.updatedAt) >= now.getTime() - NEW_ALERT_MS;
+}
+
+function officialTrendMatch(theme, update) {
+  if (theme.breakingNews?.officialUpdateId === update.id) return true;
+  const headline = value => String(value || '').trim().toLowerCase().replace(/^google(?: search)?[ :–—-]+/, '');
+  const followUp = ['development', 'resurfacing'].includes(theme.editorial?.kind);
+  return (!followUp && headline(theme.name) === headline(update.title))
+    || Boolean(theme.breakingNews && matchingOfficialUpdate(theme.breakingNews, [update]));
+}
+
+function officialTrendSource(update) {
+  const description = `${PHASE_LABELS[update.phase] || PHASE_LABELS.update} · ${update.summary}`;
+  return { description, platform: 'google', author: 'Google Search Status Dashboard', title: update.title,
+    text: update.summary, url: officialIncidentUrl(update.id), publishedAt: update.updatedAt, dateKnown: true };
+}
+
+module.exports = { FEED_URL, normalizeIncidents, readOfficialSearchUpdates, mergeOfficialSearchUpdates, freshOfficialTrend, officialTrendMatch, officialTrendSource };

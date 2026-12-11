@@ -47,8 +47,10 @@ export function stageIdOf(card = {}) {
 
 export function stageOf(card = {}, { can = () => false } = {}) {
   const id = stageIdOf(card);
-  const base = { id, label: STAGE_LABELS[id], tone: TONES[id], detail: '', next: null };
-  if (id === 'needs-ok') return { ...base, next: card.canDecide && can('decideResearchTheme') ? { id: 'decide', label: 'Approve' } : null };
+  const label = card.editorialFlow ? ({ 'needs-ok': 'Needs editor review', approved: 'Available to the team' }[id] || STAGE_LABELS[id]) : STAGE_LABELS[id];
+  const base = { id, label, tone: TONES[id], detail: '', next: null };
+  if (id === 'needs-ok') return { ...base, next: card.canDecide && can('decideResearchTheme') ? { id: 'decide', label: card.editorialFlow ? 'Surface trend' : 'Approve' } : null };
+  if (id === 'approved' && card.editorialFlow) return { ...base, next: can('approveResearchThemes') && can('continueResearchRun') ? { id: 'write-reports', runId: card.runId, label: 'Write report' } : null };
   if (id === 'approved') return { ...base, detail: 'Reports are written for every approved trend in the run at once.', next: card.canDecide && can('approveResearchThemes') && can('continueResearchRun') ? { id: 'write-reports', runId: card.runId, label: 'Write reports' } : null };
   if (id === 'writing') return { ...base, detail: card.activity || '' };
   if (id === 'attention') return { ...base, detail: 'This stopped before it finished. Finished work is kept.', next: can('retryStudioRun') ? { id: 'retry', runId: card.reportRunId || card.runId, label: 'Try again' } : null };

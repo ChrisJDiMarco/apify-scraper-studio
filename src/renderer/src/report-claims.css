@@ -1,0 +1,26 @@
+.report-claim-inline, .report-claim-ref {
+  font: inherit;
+  color: var(--accent-ink, #523191);
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.report-claim-inline { padding: 0; display: inline; text-align: inherit; }
+.report-claim-inline, .rd-claim-mark { text-decoration: underline dotted; text-underline-offset: .22em; }
+.rd-claim-mark { cursor: pointer; }
+.report-claim-inline sup, .report-claim-ref { margin-inline-start: .18em; font-size: .8em; font-weight: 650; }
+.report-claim-sources {
+  width: min(580px, calc(100vw - 28px));
+  max-height: min(700px, 86vh);
+  padding: 24px;
+  background: var(--paper, #fff);
+  color: var(--ink, #171b17);
+  border: 1px solid var(--line, #d7ded8);
+  border-radius: 18px;
+}
+.report-claim-sources::backdrop { background: #0b14286e; }
+.report-claim-sources header { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.report-claim-sources h2 { margin: 0; font-size: 20px; }
+.report-claim-sources blockquote { margin: 16px 0; padding: 0 0 0 12px; border-inline-start: 3px solid #986de0; }
+.report-claim-sources ol { padding-left: 22px; }
+.report-claim-sources li { margin-bottom: 16px; }

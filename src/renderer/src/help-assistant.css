@@ -192,3 +192,16 @@
 body.is-resizing-drawer { cursor: col-resize; user-select: none; }
 body.is-resizing-drawer .help-drawer { transition: none; }
 @media (max-width: 720px) { .help-resizer { display: none; } }
+
+.help-page .help-welcome-heading { display: grid; justify-items: center; }
+.help-page .help-welcome-compact { justify-items: stretch; text-align: left; }
+.help-page .help-welcome-compact .help-welcome-heading { display: flex; align-items: flex-start; gap: 14px; margin: 0 0 24px; }
+.help-welcome-compact .help-welcome-mark { flex: 0 0 44px; width: 44px; height: 44px; margin: 0; border-radius: 12px; }
+.help-page .help-welcome-compact h3 { margin: 0 0 4px; font-size: clamp(23px, 3vw, 30px); }
+.help-page .help-welcome-compact p { margin: 0; max-width: 52ch; }
+.help-welcome-compact h4 { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--help-muted); }
+.help-page .help-welcome-compact .help-needs { grid-template-columns: minmax(0, 1fr); margin: 0 0 22px; }
+.help-drawer.help-page .help-welcome-compact .help-starters button { min-height: 48px; padding: 10px 14px; border-radius: 11px; }
+.help-drawer.help-page .help-welcome-compact .help-needs button { background: var(--help-soft); border-color: var(--help-accent-line); }
+.help-drawer.help-page .help-welcome-compact .help-needs button:hover:not(:disabled) { border-color: var(--help-accent); }
+.help-welcome-compact .help-needs small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--help-muted); }

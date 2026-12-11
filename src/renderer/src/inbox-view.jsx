@@ -11,7 +11,7 @@ import './weekly-briefing.css';
 // (inbox-model.js); "Mark all read" saves the time in the person's prefs (setViewPrefs({ inboxSeenAt })), with this
 // browser's copy as a fallback when the studio can't save it.
 const LOCAL_SEEN = 'studio.inbox.seenAt';
-const ICONS = { 'official-update': BadgeCheck, 'breaking-news': CircleAlert, 'needs-ok': TrendingUp, adoption: Megaphone, edit: PenLine, 'run-finished': Radar, 'run-stopped': CircleAlert, 'prompt-change': ScrollText, routed: Send, 'workflow-review': TrendingUp, 'workflow-budget': Wallet, 'workflow-draft': Wallet, 'workflow-finished': Workflow, 'workflow-stopped': CircleAlert, note: MessageSquareText };
+const ICONS = { 'publication-reminder': Bell, 'official-update': BadgeCheck, 'breaking-news': CircleAlert, 'needs-ok': TrendingUp, adoption: Megaphone, edit: PenLine, 'run-finished': Radar, 'run-stopped': CircleAlert, 'prompt-change': ScrollText, routed: Send, 'workflow-review': TrendingUp, 'workflow-budget': Wallet, 'workflow-draft': Wallet, 'workflow-finished': Workflow, 'workflow-stopped': CircleAlert, note: MessageSquareText };
 const TARGET_ICONS = { report: FileText, folder: FolderOpen };
 const readLocal = () => { try { return window.localStorage.getItem(LOCAL_SEEN) || ''; } catch { return ''; } };
 const writeLocal = (value) => { try { window.localStorage.setItem(LOCAL_SEEN, value); } catch { /* a convenience only */ } };
@@ -69,7 +69,7 @@ export function InboxView({ state = {}, viewer: viewerIn, api = {}, onOpenTarget
   const setFilter = (value) => { setFilterState(value); saveChoice(viewer, 'inbox.filter', value === 'all' ? '' : value); };
   const [note, setNote] = useState('');
   const seenAt = later(viewer.prefs?.inboxSeenAt, seenLocal);
-  const { items, unread } = useMemo(() => buildInbox({ state, viewer, seenAt }), [state.contentStudio, state.activity, viewer, seenAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { items, unread } = useMemo(() => buildInbox({ state, viewer, seenAt }), [state.contentStudio, state.resultNotices, state.activity, viewer, seenAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const kinds = [...new Set(items.map((item) => item.kind))];
   // A remembered filter that has nothing to show any more (that kind of row is gone) falls back to All.
   const active = filter === 'all' || filter === 'unread' || kinds.includes(filter) ? filter : 'all';
@@ -102,7 +102,7 @@ export function InboxRecent({ state = {}, viewer: viewerIn, api = {}, limit = 5,
   const [seenLocal, setSeenLocal] = useState(readLocal);
   const [saving, setSaving] = useState(false);
   const seenAt = later(viewer.prefs?.inboxSeenAt, seenLocal);
-  const { items, unread } = useMemo(() => buildInbox({ state, viewer, seenAt }), [state.contentStudio, state.activity, viewer, seenAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { items, unread } = useMemo(() => buildInbox({ state, viewer, seenAt }), [state.contentStudio, state.resultNotices, state.activity, viewer, seenAt]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!items.length && !showEmpty) return null;
   async function markAllRead() {
     if (saving || viewer.preview) return;

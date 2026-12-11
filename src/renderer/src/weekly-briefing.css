@@ -193,7 +193,6 @@
 .wb-recent .ib-copy strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-recent .ib-row.is-unread .ib-copy strong { font-weight: 700; }
 .wb-recent .ib-copy small { font-size: 12.5px; color: var(--s-muted, #62685e); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-recent .ib-icon { display: inline-flex; color: var(--s-muted, #62685e); }
 .wb-recent .ib-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--s-muted, #62685e); white-space: nowrap; }
 .wb-recent .ib-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--s-accent-strong, #8b4dff); }
 .wb-setup-head-actions { display: inline-flex; gap: 14px; }

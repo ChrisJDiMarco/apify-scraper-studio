@@ -3,8 +3,8 @@ import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ConversationOpportunities, MarketAttention } from '../src/renderer/src/market-briefing.jsx';
-import opportunities from '../src/shared/market-conversations.js';
+import { ConversationOpportunities, MarketAttention, trendMarketSignals } from '../src/renderer/src/market-briefing.jsx';
+import opportunities from '../src/shared/trend-opportunity.js';
 
 const clock = Date.parse('2026-12-09T18:00:00.000Z');
 const hoursAgo = value => new Date(clock - value * 3600000).toISOString();
@@ -28,29 +28,49 @@ it('selects fresh direct conversations across collected platforms, omitting dupl
   expect(rows[0].expiresAt).toBe(hoursAgo(-71));
 });
 
-it('opens urgent updates, groups related conversations, filters platforms and excludes expired posts', () => {
+it('shows urgent and actionable items independently of numeric opportunity rankings and expires stale cards', () => {
   const target = { kind: 'trend', id: 'trend-a', page: 'trends' };
-  const fresh = { key: 'fresh', target, platform: 'x', url: 'https://x.com/maya/status/1', at: hoursAgo(2), expiresAt: hoursAgo(-70), by: 'Maya', text: 'A fresh post', trend: 'Reporting workflows' };
-  const related = { ...fresh, key: 'related', platform: 'reddit', url: 'https://www.reddit.com/r/seo/comments/abc24/hello/', text: 'A related post' };
-  const stale = { ...fresh, key: 'stale', expiresAt: hoursAgo(2), text: 'A stale post' };
-  const data = { news: [{ key: 'update', kind: 'official', title: 'Time-sensitive release', at: hoursAgo(3), target }],
-    conversations: [fresh, related, stale] };
+  const active = { key: 'fresh', target, platform: 'x', url: 'https://x.com/maya/status/1', at: hoursAgo(2), expiresAt: hoursAgo(-70), by: 'Maya', text: 'A fresh post', trend: 'Reporting workflows' };
+  const data = { news: [{ key: 'news', kind: 'breaking', title: 'Time-sensitive release', at: hoursAgo(3), target }],
+    conversations: [active, { ...active, key: 'old', at: hoursAgo(168), expiresAt: hoursAgo(96), text: 'Stale post' }],
+    ranked: [{ target, score: 81, trend: active.trend, reason: 'A comparable sample' }],
+    publications: { 'trend-a': { id: 'publication-a', count: 1 } } };
   const open = vi.fn();
+  const results = vi.fn();
   render(<><MarketAttention briefing={{ data, now: clock }} onOpen={open} />
-    <ConversationOpportunities briefing={{ data, now: clock }} onOpen={open} /></>);
+    <ConversationOpportunities briefing={{ data, now: clock }} onOpen={open} onOpenResults={results} showRanks /></>);
   fireEvent.click(screen.getByRole('button', { name: 'Read the update' }));
   expect(open).toHaveBeenCalledWith(target);
-  const feed = screen.getByRole('region', { name: 'Share of Voice opportunities' });
+  const feed = screen.getByRole('region', { name: 'Share of Conversation opportunities' });
   const source = within(feed).getByRole('link', { name: 'Open post on X' });
-  expect(source).toHaveAttribute('href', fresh.url);
+  expect(source).toHaveAttribute('href', active.url);
   expect(source).toHaveAttribute('target', '_blank');
-  expect(within(feed).getAllByRole('figure')).toHaveLength(1);
-  const more = within(feed).getByText('+1 related').closest('details');
-  expect(within(more).getByRole('link', { name: 'Join on Reddit', hidden: true })).toHaveAttribute('href', related.url);
-  expect(within(feed).queryByText('A stale post')).not.toBeInTheDocument();
-  fireEvent.click(within(feed).getByRole('button', { name: 'Show all 2 opportunities' }));
-  expect(within(feed).getAllByRole('figure')).toHaveLength(2);
-  fireEvent.click(within(feed).getByRole('button', { name: 'Reddit' }));
-  expect(within(feed).getAllByRole('figure')).toHaveLength(1);
-  expect(within(feed).queryByText('A fresh post')).not.toBeInTheDocument();
+  const preview = within(feed).getByRole('figure');
+  expect(within(preview).getByText('Maya')).toBeVisible();
+  expect(preview.querySelector('img')).toHaveAttribute('src', expect.stringContaining('market-x.png'));
+  expect(within(feed).queryByText('Stale post')).not.toBeInTheDocument();
+  expect(within(feed).getByText('81/100')).toBeVisible();
+  expect(trendMarketSignals({ data, now: clock }).get(target.id)).toMatchObject({ count: 1, score: 81 });
+  fireEvent.click(within(feed).getByRole('button', { name: /View results/ }));
+  expect(results).toHaveBeenCalledWith('publication-a');
+});
+
+it('offers a direct source for public examples and groups related posts in the compact view', () => {
+  const recent = { target: { kind: 'trend', id: 'trend-a' }, at: hoursAgo(2), expiresAt: hoursAgo(-70), trend: 'Reporting workflows' };
+  const publicExample = { title: 'Share a reporting checklist', reason: 'Compare with your own export.' };
+  const data = { sample: true, conversations: [
+    { ...recent, key: 'first', platform: 'reddit', url: 'https://www.reddit.com/r/seo/comments/abc24/hello/', by: 'Maya', text: 'A fresh thread', publicExample },
+    { ...recent, key: 'related', platform: 'x', url: 'https://x.com/editor/status/2', by: 'An editor', text: 'A related post', publicExample },
+    { ...recent, key: 'fictional', target: { kind: 'trend', id: 'trend-b' }, platform: 'x', url: 'https://x.com/sample/status/1', text: 'A fictional post', trend: 'Sample topic' },
+  ] };
+  render(<ConversationOpportunities briefing={{ data, now: clock }} compact />);
+  expect(screen.getAllByRole('figure')).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Join on Reddit' })).toHaveAttribute('href', data.conversations[0].url);
+  expect(screen.getByRole('button', { name: 'Preview conversation' })).toBeVisible();
+  const related = screen.getByText('+1 related').closest('details');
+  expect(related).not.toHaveAttribute('open');
+  expect(within(related).getByRole('link', { name: 'Open post on X' })).toHaveAttribute('href', data.conversations[1].url);
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 3 opportunities' }));
+  expect(screen.getAllByRole('figure')).toHaveLength(3);
+  expect(screen.getByRole('link', { name: 'Open post on X' })).toHaveAttribute('href', data.conversations[1].url);
 });

@@ -52,6 +52,7 @@
 .studio-frame .market-source-button { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 8px; background: #6030a5; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; }
 .studio-frame .market-source-button:hover { background: #51258f; }
 .market-source-button svg, .market-post-topic svg { flex: none; }
+.market-sample-link { font-size: 11px; color: var(--s-muted); }
 .market-post-related { border-top: 1px solid var(--s-line); }
 .market-post-related summary { width: fit-content; padding: 7px 0; color: var(--s-soft-ink); cursor: pointer; font-weight: 700; }
 .market-post-related ul { list-style: none; padding: 0; margin: 0; }
@@ -60,6 +61,14 @@
 .market-empty { display: flex; gap: 10px; align-items: flex-start; color: var(--s-muted); }
 .market-empty strong { color: var(--s-ink); }
 .market-show-all { justify-self: start; }
+.market-trend-signal { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; font-size: 12px; color: var(--s-muted); margin-top: 4px; }
+.market-trend-signal > span { background: var(--s-soft); color: var(--s-soft-ink); padding: 2px 7px; border-radius: 5px; }
+.market-ranks { background: var(--s-card); border: 1px solid var(--s-line); border-radius: 12px; padding: 14px 17px; }
+.market-ranks h3 { margin: 0 0 9px; color: var(--s-ink); }
+.market-ranks ol { margin: 0; padding: 0; list-style: none; }
+.market-ranks li { display: grid; grid-template-columns: minmax(50px, auto) minmax(0, 1fr); align-items: start; gap: 12px; border-top: 1px solid var(--s-line); padding-block: 10px; }
+.market-ranks li > span { color: var(--s-soft-ink); font-variant-numeric: tabular-nums; }
+.market-ranks p { margin: 3px 0 0; color: var(--s-muted); font-size: 12px; }
 @media (max-width: 1000px) { .market-conversations { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 650px) {
   .market-attention-main, .market-lead .market-attention-main { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 12px; gap: 9px; }
@@ -71,3 +80,7 @@
   .market-metrics dd { font-size: 22px; }
   .market-metrics small { display: none; }
 }
+
+.market-trend-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--s-muted); }
+.market-trend-filter select { background: var(--s-card); color: var(--s-ink); border: 1px solid var(--s-line); border-radius: 8px; min-height: 36px; max-width: 100%; padding: 4px 9px; font: inherit; }
+.studio-frame button.market-source-button { border: 0; cursor: pointer; }

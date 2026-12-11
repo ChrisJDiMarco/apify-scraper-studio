@@ -1,7 +1,7 @@
 import React from 'react';
 import { Settings2 } from 'lucide-react';
 import { ProgramWindowFields, ProgramAiFields, ProgramAutomationFields, ProgramEstimateView, useProgramEstimate, ProgramCollectionFields, ProgramMatchFields, DEFAULT_PROGRAM_AI, DEFAULT_COLLECTION } from './research-program-fields.jsx';
-import { WEEKDAYS, coverageWindowLabel, emptySchedule, scheduleSummary, scheduledDate, timeZones } from './program-summary.js';
+import { WEEKDAYS, coverageWindowLabel, emptySchedule, scheduledDate, timeZones } from './program-summary.js';
 import { ProgramOverlap } from './program-overlap.jsx';
 
 // The research program form, shared by the Research programs page (idPrefix 'cs', the fields in one column, ids exactly
@@ -18,7 +18,6 @@ export const PROGRAM_GROUPS = Object.freeze([['basics', 'Name & focus'], ['sourc
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const split = (value) => [...new Set(String(value || '').split(/[\n,]+/).map((entry) => entry.trim()).filter(Boolean))];
 const readable = (value) => String(value || 'draft').replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
-const money = (value) => Number.isFinite(Number(value)) ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value)) : '—';
 const targetsOf = (group) => (Array.isArray(group?.targets) ? group.targets : split(group?.targets));
 const emptyGroup = (source) => ({ id: `source-${source.sourceId}`, sourceId: source.sourceId, platform: source.platform, name: source.name, targets: [], enabled: false, options: {} });
 function Field({ label, id, hint, children, className = '' }) { return <div className={`cs-field ${className}`}><label htmlFor={id}>{label}</label>{children}{hint && <small>{hint}</small>}</div>; }
@@ -66,20 +65,46 @@ export function ProgramSourceOptions({ sourceId, options = {}, keywordSearch = f
 // `onEdit()` hears typed changes to the plain fields (the page clears its error); `canEstimate` false shows a note in place
 // of the estimate (estimates belong to Start research); `onEstimate` hears each estimate; `nameRef` is the name input.
 // `errorGroup` marks the group holding the current error (grouped only).
-export function ProgramEditorFields({ draft, setDraft, programs = [], capabilities = {}, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '', activeGroup = '' }) {
+export function ProgramEditorFields({ draft, setDraft, programs = [], capabilities = {}, officialSocialAccounts, api = {}, canEstimate = true, idPrefix = 'cs', grouped = false, onEdit, onEstimate, nameRef, errorGroup = '', activeGroup = '' }) {
   const p = idPrefix;
   function change(key, value) { setDraft((current) => ({ ...current, [key]: value })); onEdit?.(); }
   function nested(key, field, value) { setDraft((current) => ({ ...current, [key]: { ...current[key], [field]: value } })); }
   function changeSource(id, key, value) { setDraft((current) => ({ ...current, sourceGroups: current.sourceGroups.map((group) => group.sourceId === id ? { ...group, [key]: value } : group) })); }
   const recurring = draft.schedule.frequency !== 'manual';
+  const scheduleMode = recurring && !draft.schedule.enabled ? 'paused' : draft.schedule.frequency;
+  function changeScheduleMode(mode) {
+    setDraft((current) => {
+      const previous = current.schedule;
+      if (mode === 'paused') return { ...current, schedule: { ...previous, enabled: false } };
+      const lookbackDays = mode !== previous.frequency ? ({ daily: 1, weekly: 7, monthly: 30 })[mode] : undefined;
+      return { ...current, schedule: { ...previous, frequency: mode, enabled: mode !== 'manual', lookbackDays: lookbackDays ?? previous.lookbackDays } };
+    });
+    onEdit?.();
+  }
 
   const basics = <>
     <div className="cs-two-fields"><Field id={`${p}-program-name`} label="Program name"><input id={`${p}-program-name`} ref={nameRef} value={draft.name} maxLength={160} onChange={(event) => change('name', event.target.value)} placeholder="e.g. AI search market pulse" required /></Field><Field id={`${p}-program-query`} label="Research focus (optional)" hint="Guides the AI’s discovery. Accounts and communities are collected in full; LinkedIn keyword search uses it as the search term."><input id={`${p}-program-query`} value={draft.query} maxLength={500} onChange={(event) => change('query', event.target.value)} placeholder="e.g. AI search visibility and measurement" /></Field></div>{draft.query.trim() && <label className="cs-check cs-topic-filter"><input type="checkbox" checked={Boolean(draft.topicFiltersTargets)} onChange={(event) => change('topicFiltersTargets', event.target.checked)} /><span><strong>Also filter account and community collection by this focus</strong><small>Narrows X searches and switches Reddit from newest posts to a keyword search. Leave off to collect everything these sources post.</small></span></label>}
   </>;
-  const sourcesIntro = <><p className="cs-group-intro">Paste whole lists. Supported targets are normalized and deduplicated when saved.</p><ProgramOverlap draft={draft} programs={programs} /></>;
+  const officialTargets = { 'linkedin-profile': officialSocialAccounts?.linkedin || [], x: officialSocialAccounts?.x || [] };
+  const hasOfficial = Object.values(officialTargets).some(values => values.length > 0);
+  function addOfficial() {
+    change('sourceGroups', draft.sourceGroups.map(group => {
+      const values = officialTargets[group.sourceId] || [];
+      return values.length ? { ...group, enabled: true, targets: [...new Set([...targetsOf(group), ...values])] } : group;
+    }));
+  }
+  const sourcesIntro = <><p className="cs-group-intro">Paste whole lists. Supported targets are normalized and deduplicated when saved.</p>{hasOfficial && <button type="button" className="cs-quiet" onClick={addOfficial}>Add official social accounts</button>}<ProgramOverlap draft={draft} programs={programs} /></>;
   const sourceGroups = <div className="cs-source-groups">{SOURCE_TYPES.map((source) => { const group = draft.sourceGroups.find((item) => item.sourceId === source.sourceId); return <div className={`cs-source-group ${group.enabled ? 'selected' : ''}`} key={source.sourceId}><label className="cs-check"><input type="checkbox" checked={group.enabled} onChange={(event) => changeSource(source.sourceId, 'enabled', event.target.checked)} /><span><strong>{source.name}</strong><small>{group.enabled && source.sourceId !== 'linkedin-search' ? `${split(Array.isArray(group.targets) ? group.targets.join('\n') : group.targets).length} targets` : source.sourceId === 'linkedin-search' ? 'Uses the research topic' : 'Add a saved source list'}</small></span></label>{group.enabled && source.sourceId !== 'linkedin-search' && <Field id={`${p}-targets-${source.sourceId}`} label={source.label}><textarea id={`${p}-targets-${source.sourceId}`} rows={4} value={Array.isArray(group.targets) ? group.targets.join('\n') : group.targets} onChange={(event) => changeSource(source.sourceId, 'targets', event.target.value)} placeholder={source.placeholder} maxLength={100000} /></Field>}{group.enabled && <ProgramSourceOptions idPrefix={p} sourceId={source.sourceId} options={group.options} keywordSearch={Boolean(draft.topicFiltersTargets && draft.query.trim())} onChange={(value) => changeSource(source.sourceId, 'options', value)} />}</div>; })}</div>;
   const scheduleFields = <div className="cs-schedule-fields">
-    <Field id={`${p}-schedule-frequency`} label="Repeat"><select id={`${p}-schedule-frequency`} value={draft.schedule.frequency} onChange={(event) => setDraft((current) => ({ ...current, schedule: { ...current.schedule, frequency: event.target.value, enabled: false, lookbackDays: ({ daily: 1, weekly: 7, monthly: 30 })[event.target.value] || current.schedule.lookbackDays } }))}><option value="manual">Only when I start it</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></Field>
+    <Field id={`${p}-schedule-frequency`} label="Run mode" hint={scheduleMode === 'paused' ? 'Keeps your run time and collection settings. You can still start a run manually.' : ''}>
+      <select id={`${p}-schedule-frequency`} value={scheduleMode} onChange={(event) => changeScheduleMode(event.target.value)}>
+        <option value="manual">Only when I start it</option>
+        <option value="daily">Every day</option>
+        <option value="weekly">Every week</option>
+        <option value="monthly">Every month</option>
+        {recurring && <option value="paused">{scheduleMode === 'paused' ? 'Scheduled runs paused' : 'Pause scheduled runs'}</option>}
+      </select>
+    </Field>
     {recurring && <>
       {draft.schedule.frequency === 'weekly' && <Field id={`${p}-schedule-weekday`} label="Day of the week"><select id={`${p}-schedule-weekday`} value={draft.schedule.weekday} onChange={(event) => nested('schedule', 'weekday', Number(event.target.value))}>{WEEKDAYS.map((day, index) => <option key={day} value={index}>{day}</option>)}</select></Field>}
       {draft.schedule.frequency === 'monthly' && <Field id={`${p}-schedule-monthday`} label="Day of the month" hint="Shorter months use their last day."><select id={`${p}-schedule-monthday`} value={draft.schedule.dayOfMonth} onChange={(event) => nested('schedule', 'dayOfMonth', Number(event.target.value))}>{Array.from({ length: 31 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></Field>}
@@ -87,6 +112,7 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
       <Field id={`${p}-schedule-zone`} label="Time zone" hint="Run time follows daylight saving changes in this zone."><select id={`${p}-schedule-zone`} value={draft.schedule.timeZone} onChange={(event) => nested('schedule', 'timeZone', event.target.value)}>{[...new Set([draft.schedule.timeZone, ...timeZones()])].map((zone) => <option key={zone} value={zone}>{zone.replaceAll('_', ' ')}</option>)}</select></Field>
     </>}
   </div>;
+  const timingNote = recurring && draft.schedule.enabled && <p className="cs-group-intro">Scheduled runs use your per-run budgets. A scheduled start is skipped if research is already running.</p>;
   const datesHeading = <div className="cs-field-heading"><h4>What dates to search</h4><p>{recurring ? 'Scheduled runs and Run now both use this window.' : 'Dates filter normalized evidence across every platform. Provider coverage can be narrower.'}</p></div>;
   const dates = recurring ? <div className="cs-two-fields">
     <Field id={`${p}-schedule-window-mode`} label="Collection window"><select id={`${p}-schedule-window-mode`} value={draft.schedule.windowMode} onChange={(event) => nested('schedule', 'windowMode', event.target.value)}><option value="complete-days">Complete UTC days</option><option value="rolling">Rolling up to run start</option></select></Field>
@@ -101,8 +127,8 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
   const expectedWindow = coverageWindowLabel(forecast?.window, draft.schedule.timeZone);
   const nextStart = scheduledDate(forecast?.nextRunAt, draft.schedule.timeZone);
   const catchUpStart = scheduledDate(forecast?.catchUp?.startAt, draft.schedule.timeZone);
-  const schedulePreview = recurring && nextStart && expectedWindow && <dl className="cs-estimate-grid cs-window-preview" aria-label="Next research window">
-    <div><dt>{draft.schedule.enabled ? 'Next scheduled start' : 'Next start if enabled'}</dt><dd>{nextStart}</dd></div>
+  const schedulePreview = recurring && draft.schedule.enabled && nextStart && expectedWindow && <dl className="cs-estimate-grid cs-window-preview" aria-label="Next research window">
+    <div><dt>Next scheduled start</dt><dd>{nextStart}</dd></div>
     <div><dt>Expected search window</dt><dd>{expectedWindow}</dd>
       {forecast.bridgesPreviousWindow && <small>The next run starts where the previous search ended.</small>}
       {catchUpStart && <small>{forecast.catchUp.sourceJobs === 1 ? 'One source job may search' : `${forecast.catchUp.sourceJobs} source jobs may search`} back to {catchUpStart}.</small>}
@@ -110,7 +136,7 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
     </div>
   </dl>;
   const automation = <>
-    <label className="cs-check"><input type="checkbox" checked={draft.officialSearchUpdates === true} onChange={(event) => change('officialSearchUpdates', event.target.checked)} /><span><strong>Official Google Search updates</strong><small>Show official Google core and spam announcements in Inbox, even between research runs. No collection or AI spend.</small></span></label>
+    <label className="cs-check"><input type="checkbox" checked={draft.officialSearchUpdates === true} onChange={(event) => change('officialSearchUpdates', event.target.checked)} /><span><strong>Official Google Search updates</strong><small>Show confirmed Google core and spam updates in Inbox and send them to Trends for review. Catching announcements uses no collection or AI budget.</small></span></label>
     <ProgramAutomationFields draft={draft} setDraft={setDraft} capabilities={capabilities} />
   </>;
   // Notes for the AI (research-program.js `notes`): added to the research prompts and to the report prompts after their
@@ -120,11 +146,10 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
     <Field id={`${p}-notes-research`} label="Notes for finding trends (optional)" hint="Added to the research prompts. Up to 600 characters; never paste keys or passwords."><textarea id={`${p}-notes-research`} rows={3} maxLength={600} value={draft.notes?.research || ''} onChange={(event) => setNote('research', event.target.value)} placeholder="e.g. Ignore posts about job openings." /></Field>
     <Field id={`${p}-notes-reports`} label="Notes for reports (optional)" hint="Added to the trends report and editorial toolkit prompts. Up to 600 characters."><textarea id={`${p}-notes-reports`} rows={3} maxLength={600} value={draft.notes?.reports || ''} onChange={(event) => setNote('reports', event.target.value)} placeholder="e.g. Lead with what changed for agencies." /></Field>
   </div>;
-  const consent = recurring && <div className="cs-schedule-consent"><label className="cs-check"><input type="checkbox" checked={draft.schedule.enabled} onChange={(event) => nested('schedule', 'enabled', event.target.checked)} /><span><strong>Enable scheduled runs</strong><small>{scheduleSummary(draft.schedule)}. Each run can use up to {money(draft.budgets.collectionUsd)} for collection and {money(draft.budgets.aiUsd)} for AI. Saving starts the schedule at its next run time.</small></span></label><p>Keep the app or server running. Missed times do not create a backlog. {draft.autoApproveThemes ? 'Themes are approved automatically, so each run finishes with reports.' : 'Trends can accumulate in Needs your OK while research continues on schedule. Reports wait for approval.'} The next scheduled run is skipped if the program is still running.</p></div>;
   const advanced = <><div className="cs-advanced-grid">{[['targetPerPlatform', 'Target items per platform', 1, 10000], ['maxEvidenceItems', 'Maximum evidence items', 1, 10000], ['perAuthorCap', 'Maximum items per author', 1, 1000], ['maxThemes', 'Maximum themes', 1, 6], ['discoveryBatchSize', 'Discovery batch size (per platform)', 40, 200]].map(([key, label, min, max]) => <Field id={`${p}-program-${key}`} label={label} key={key}><input id={`${p}-program-${key}`} type="number" min={min} max={max} step="1" value={draft[key]} onChange={(event) => change(key, Number(event.target.value))} /></Field>)}</div><div className="cs-thresholds">{['discovery', 'tagging'].map((stage) => <div key={stage}><h4>{stage === 'discovery' ? 'Discovery' : 'Classification'} engagement thresholds</h4><div className="cs-three-fields">{['x', 'linkedin', 'reddit'].map((platform) => <Field key={platform} id={`${p}-${stage}-${platform}`} label={platform === 'x' ? 'X' : readable(platform)}><input id={`${p}-${stage}-${platform}`} type="number" min="0" max="1000" value={draft.thresholds[stage][platform]} onChange={(event) => setDraft((current) => ({ ...current, thresholds: { ...current.thresholds, [stage]: { ...current.thresholds[stage], [platform]: Number(event.target.value) } } }))} /></Field>)}</div></div>)}</div><ProgramMatchFields idPrefix={p} draft={draft} setDraft={setDraft} /><ProgramCollectionFields idPrefix={p} draft={draft} setDraft={setDraft} /><label className="cs-check"><input type="checkbox" checked={draft.includeUndated} onChange={(event) => change('includeUndated', event.target.checked)} /><span>Include undated evidence in a dated search<small>Undated items otherwise stay outside the selected time frame.</small></span></label></>;
 
   if (grouped) {
-    const body = { basics, sources: <>{sourcesIntro}{sourceGroups}</>, when: <>{scheduleFields}{datesHeading}{dates}{schedulePreview}{consent}{(!activeGroup || activeGroup === 'when') && scheduleEstimate}</>, budgets: <><p className="cs-group-intro">These collection and AI limits apply separately to every run.</p>{budgets}{activeGroup !== 'when' && estimate}</>, ai: <><ProgramAiFields idPrefix={p} open draft={draft} setDraft={setDraft} api={api} />{notes}</>, automation, advanced };
+    const body = { basics, sources: <>{sourcesIntro}{sourceGroups}</>, when: <>{scheduleFields}{timingNote}{datesHeading}{dates}{schedulePreview}{(!activeGroup || activeGroup === 'when') && scheduleEstimate}</>, budgets: <><p className="cs-group-intro">These collection and AI limits apply separately to every run.</p>{budgets}{activeGroup !== 'when' && estimate}</>, ai: <><ProgramAiFields idPrefix={p} open draft={draft} setDraft={setDraft} api={api} />{notes}</>, automation, advanced };
     return <>{PROGRAM_GROUPS.map(([id, label]) => <section key={id} className={`pe-group${errorGroup === id ? ' has-error' : ''}`} id={`${p}-group-${id}`} aria-labelledby={`${p}-group-${id}-title`}><h3 id={`${p}-group-${id}-title`}>{label}</h3>{body[id]}</section>)}</>;
   }
   // The Research programs page: one column, in the order it has always had.
@@ -134,6 +159,7 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
     <div className="cs-form-divider" />
     <div className="cs-field-heading"><h4>When to run</h4><p>Run this program yourself, or collect fresh research on a repeating schedule.</p></div>
     {scheduleFields}
+    {timingNote}
     {datesHeading}
     {dates}
     {schedulePreview}
@@ -144,7 +170,6 @@ export function ProgramEditorFields({ draft, setDraft, programs = [], capabiliti
     {automation}
     <ProgramAiFields idPrefix={p} draft={draft} setDraft={setDraft} api={api} />
     {notes}
-    {consent}
 
     <details className="cs-details"><summary><Settings2 size={14} />Advanced research controls</summary>{advanced}</details>
   </>;

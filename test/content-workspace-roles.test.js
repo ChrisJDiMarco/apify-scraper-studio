@@ -110,6 +110,32 @@ function kitHarness({ hold = false, publishCampaign } = {}) {
 }
 const refusalOf = (fn) => { try { fn(); } catch (error) { return error; } return null; };
 
+it('ties an owner’s publication to their commitment and ends the reminder when saved', async () => {
+  const dataDir = tempRoot('publication-commitment-');
+  const { root } = seedStudio(dataDir, { team: false });
+  let now = new Date('2026-12-10T16:00:00Z');
+  let channel = 'social';
+  const plans = [{ id: 'adoption-test', themeId: 'theme-citations', channelId: 'social', status: 'using', trendName: TREND,
+    at: '2026-12-08T15:00:00Z', link: 'https://example.com/live' }];
+  const api = createContentWorkspace({ root, defaultWorkspaceId: 'semrush', actor: () => ALEX, getCallerChannel: () => channel,
+    getPublicationPlans: () => plans, clock: () => now, runAI: vi.fn() });
+  expect((await api.readPublicationResults({ remindersOnly: true })).plans).toEqual([]);
+  now = new Date('2026-12-11T16:00:00Z');
+  const due = (await api.readPublicationResults({ remindersOnly: true })).plans[0];
+  expect(due).toMatchObject({ themeId: 'theme-citations', plannedFor: '', link: 'https://example.com/live' });
+  channel = 'blog';
+  expect((await api.readPublicationResults({ remindersOnly: true })).plans).toEqual([]);
+  const submission = { title: 'An independently produced article', themeId: due.themeId, channelId: 'social', publishedAt: '2026-12-11', link: due.link };
+  expect(() => api.recordTrendPublication(submission)).toThrow();
+  channel = 'social';
+  expect(() => api.recordTrendPublication({ ...submission, assetId: 'asset-report' })).toThrow();
+  const { publicationId } = api.recordTrendPublication(submission);
+  expect(api.recordTrendPublication(submission).publicationId).toBe(publicationId);
+  const result = await api.readPublicationResults({ publicationId });
+  expect(result.entries[0].attachments).toMatchObject([{ title: submission.title, themeTitle: TREND, channelId: 'social' }]);
+  expect((await api.readPublicationResults({ remindersOnly: true })).plans).toEqual([]);
+});
+
 describe('reports edited in the studio', () => {
   it('saves an edit beside the generated files and every reader uses it', async () => {
     const h = kitHarness();
@@ -309,6 +335,29 @@ describe('asset status', () => {
     expect(h.api.setAssetStatus({ assetId: 'asset-report', status: 'published', link: 'semrush.com/blog/ai-citations' })).not.toHaveProperty('adoptionSuggested');
     expect(() => h.api.setAssetStatus({ assetId: 'asset-report', status: 'shipped' })).toThrow('Choose Draft, In review, Approved, Scheduled or Published.');
     expect(() => h.api.setAssetStatus({ assetId: 'asset-report', status: 'published', link: 'javascript:alert(1)' })).toThrow('That doesn’t look like a web link.');
+  });
+
+  it('uses the same UTC reporting day for a saved publication, Results filters and the Share of Conversation marker', async () => {
+    const h = kitHarness();
+    h.person.current = CHRIS;
+    const { publicationId } = h.api.setAssetStatus({
+      assetId: 'asset-kit-social', status: 'published',
+      link: 'https://www.linkedin.com/feed/update/urn:li:activity:7403807399798427648/',
+      publishedAt: '2026-11-12T20:30:00-05:00', account: 'Semrush on LinkedIn',
+    });
+    h.api.saveShareOfVoice({ programId: 'program-pulse', config: {
+      enabled: true, source: 'import', terms: ['ai search'], brands: [{ name: 'Semrush' }, { name: 'Ahrefs' }],
+    } });
+    const localDay = { start: '2026-11-12', end: '2026-11-12' };
+    const utcDay = { start: '2026-11-13', end: '2026-11-13' };
+    expect((await h.api.readPublicationResults(localDay)).entries).toEqual([]);
+    expect((await h.api.readPublicationResults(utcDay)).entries).toMatchObject([
+      { id: publicationId, reportingDay: utcDay.start, publishedAt: '2026-11-13T01:30:00.000Z', account: 'Semrush' },
+    ]);
+    expect((await h.api.readShareOfVoice({ programId: 'program-pulse', ...localDay })).publicationMarkers).toEqual([]);
+    expect((await h.api.readShareOfVoice({ programId: 'program-pulse', ...utcDay })).publicationMarkers).toMatchObject([
+      { id: publicationId, day: utcDay.start },
+    ]);
   });
 
   it('suggests the channel’s Using answer when a channel asset made from a trend is published', () => {

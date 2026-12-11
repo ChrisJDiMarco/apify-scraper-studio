@@ -43,6 +43,18 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
   const me = String(viewer?.id || '');
   const askAdmin = adminWord(state);
 
+  const reminders = state.resultNotices;
+  if (reminders && allows(viewer, 'readPublicationResults')) {
+    for (const row of list(reminders.reminders)) push({
+      id: row.id, kind: 'publication-reminder', at: row.dueAt,
+      title: `Measure ${quote(row.title)}`, detail: row.checkpoint === 'day-1' ? 'Day 1 results are due.' : 'Day 7 results are due.',
+      target: { kind: 'publication', id: row.publicationId },
+    });
+    for (const row of list(reminders.plans)) push({ id: row.id, kind: 'publication-reminder', at: row.dueAt,
+      title: `Record the publication for ${quote(row.title)}`, detail: row.plannedFor ? 'Your planned publish date has arrived.' : 'Follow up on your publishing commitment.',
+      target: { kind: 'publication-plan', id: row.id } });
+  }
+
   // A channel owner's inbox comes from their channel's view: new trends (routed to them, or to everyone) and their sets.
   if (studio.channelView) {
     const view = studio.channelView; const channel = view.channel?.name || 'your channel';
@@ -52,6 +64,12 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
       push({ id: `routed:${trend.themeId}`, kind: 'routed', at: trend.readyAt,
         title: trend.forUs && by ? `${by} suggested ${quote(trend.name)} for ${channel}` : `New trend for ${channel}: ${quote(trend.name)}`,
         detail: trend.suggestion?.note ? `“${firstLine(trend.suggestion.note, 140)}”` : 'Read the brief, then say whether you’re using it.',
+        target: { kind: 'trend', id: trend.themeId, page: 'trends' } });
+    }
+    for (const trend of list(view.trends)) {
+      if (!trend.surfaced || !trend.hasUpdate || !list(viewer?.prefs?.followedTrends).includes(trend.themeId)) continue;
+      push({ id: `followed:${trend.themeId}:${trend.readyAt}`, kind: 'followed-trend', at: trend.readyAt,
+        title: `Trend updated · ${firstLine(trend.name)}`, detail: firstLine(trend.change, 160),
         target: { kind: 'trend', id: trend.themeId, page: 'trends' } });
     }
     for (const run of list(view.runs)) {
@@ -94,15 +112,23 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
     }
 
     // Trends waiting for a yes or a skip, one row per research run.
+    const followed = new Set(list(viewer?.prefs?.followedTrends));
     for (const run of researchRuns) {
       if (run.origin === 'quick-scan') continue;
       const discovered = list(run.discoveredThemes).length ? run.discoveredThemes : list(run.themes);
       if (run.status === 'awaiting-review' && canDecide) {
-        const waiting = discovered.filter((theme) => !['approved', 'passed'].includes(run.decisions?.[theme.id]));
-        if (waiting.length) push({ id: `needs-ok:${run.id}`, kind: 'needs-ok', at: run.updatedAt || run.createdAt, title: `${plural(waiting.length, 'trend needs', 'trends need')} your OK`, detail: [programName(run) || run.title, shortDay(run.createdAt) ? `${shortDay(run.createdAt)}’s run` : ''].filter(Boolean).join(' · '), target: { kind: 'trend', id: waiting[0].id, page: 'trends' } });
+        const waiting = discovered.filter((theme) => theme.disposition !== 'watch' && !['approved', 'passed'].includes(run.decisions?.[theme.id]));
+        if (waiting.length) push({ id: `needs-ok:${run.id}`, kind: 'needs-ok', at: run.updatedAt || run.createdAt, title: run.editorialFlow ? `${plural(waiting.length, 'trend needs', 'trends need')} editor review` : `${plural(waiting.length, 'trend needs', 'trends need')} your OK`, detail: [programName(run) || run.title, shortDay(run.createdAt) ? `${shortDay(run.createdAt)}’s run` : ''].filter(Boolean).join(' · '), target: { kind: 'trend', id: waiting[0].id, page: 'trends' } });
       }
       const at = run.updatedAt || run.createdAt;
-      if (run.status === 'succeeded') push({ id: `run:${run.id}`, kind: 'run-finished', at, title: `Research run finished · ${plural(discovered.length, 'trend')}`, detail: programName(run) || run.title || '', target: { kind: 'page', id: run.id, page: 'trends' } });
+      if (run.editorialFlow) for (const theme of discovered) {
+        if (run.decisions?.[theme.id] !== 'approved' || !followed.has(theme.id) ||
+            !['development', 'resurfacing'].includes(theme.editorial?.kind)) continue;
+        push({ id: `followed:${run.id}:${theme.id}`, kind: 'followed-trend', at: run.createdAt,
+          title: `Trend updated · ${firstLine(theme.name)}`, detail: firstLine(theme.editorial.newInformation || theme.editorial.reason, 160),
+          target: { kind: 'trend', id: theme.id, runId: run.id, page: 'trends' } });
+      }
+      if (run.status === 'succeeded') push({ id: `run:${run.id}`, kind: 'run-finished', at, title: run.editorialOutcome ? run.message : `Research run finished · ${plural(discovered.length, 'trend')}`, detail: programName(run) || run.title || '', target: { kind: 'page', id: run.id, page: 'trends' } });
       else if (STOPPED.has(run.status) && !(run.status === 'cancelled' && !discovered.length && run.createdBy?.id === me)) {
         const message = typeof run.error === 'string' ? run.error : run.error?.message || run.message || '';
         push({ id: `run:${run.id}`, kind: 'run-stopped', at, title: `Research run stopped${message ? `: ${firstLine(message, 70)}` : ''}`, detail: [programName(run) || run.title, NEEDS_ADMIN.test(message) && !allows(viewer, 'saveSettings') ? `ask ${askAdmin}` : ''].filter(Boolean).join(' · '), target: { kind: 'run', id: run.id, page: 'research' } });
@@ -212,4 +238,4 @@ export function buildInbox({ state = {}, viewer = {}, seenAt = '', now = Date.no
 }
 
 // Words for the kind of row, for screen readers and the filter.
-export const INBOX_KIND_LABEL = Object.freeze({ 'official-update': 'Official updates', 'breaking-news': 'Breaking news', 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });
+export const INBOX_KIND_LABEL = Object.freeze({ 'publication-reminder': 'Publishing', 'official-update': 'Official updates', 'breaking-news': 'Breaking news', 'needs-ok': 'Needs your OK', adoption: 'Channel answer', edit: 'Edit', 'run-finished': 'Finished', 'run-stopped': 'Stopped', 'prompt-change': 'Prompt change', routed: 'For your channel', 'workflow-review': 'Needs your OK', 'workflow-budget': 'Needs a budget', 'workflow-draft': 'Needs a budget', 'workflow-finished': 'Workflow finished', 'workflow-stopped': 'Workflow stopped', note: 'Note' });
