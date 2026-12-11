@@ -53,6 +53,21 @@ describe('persistent content workspace orchestration', () => {
     expect(api.readTrendPosts({ themeId: scan.themes[0].id, runId: scan.id, cited: true })[0].publishedAt).toMatch(/^2026-09-22/);
   });
 
+  it('keeps old approvals and evidence while preserving the channel report requirement', async () => {
+    const legacy = harness();
+    const run = await discover(legacy);
+    const theme = run.themes[0];
+    legacy.api.decideResearchTheme({ runId: run.id, themeId: theme.id, decision: 'approved' });
+    const migrated = createContentWorkspace({ ...legacy.deps, editorialTrends: true });
+    const studio = migrated.publicState();
+    const saved = migrated.readStudioRun({ runId: run.id });
+    expect(saved.status).toBe('succeeded');
+    expect(saved.decisions[theme.id]).toBe('approved');
+    expect(saved.discoveredThemes[0].evidenceIds).toEqual(theme.evidenceIds);
+    expect(channelView.buildChannelView({ contentStudio: studio, channelId: 'blog' }).trends).toEqual([]);
+    expect(buildTrendBoard(studio).columns.approved).toMatchObject([{ themeId: theme.id }]);
+  });
+
   it('recommends completed legacy reports before the first editorial scan and honors a later quiet scan', async () => {
     let day = 21;
     const legacy = harness({ clock: () => new Date(`2026-09-${day}T18:00:00Z`) });
