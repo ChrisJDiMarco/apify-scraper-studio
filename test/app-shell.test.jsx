@@ -283,6 +283,7 @@ describe('Simple mode', () => {
     fireEvent.click(nav('Assets'));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search assets' }), { target: { value: 'Evidence' } });
     fireEvent.click(await within(screen.getByRole('table', { name: 'Produced assets' })).findByRole('button', { name: /^Evidence report: AI search/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open asset', exact: true }));
   };
 
   it('reads a report and decides a trend in one tap', async () => {
