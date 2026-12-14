@@ -39,7 +39,7 @@ const AUDITED = new Set(['saveMember', 'removeMember', 'createSignInLink', 'revo
 // answers from the channel projection only (src/main/ask-channel.js), in that person's channel space of conversations
 // and memory (ask-store.js), with pictures only for a role that makes channel assets.
 const ASK_METHODS = Object.freeze(['readAskProgress', 'cancelAsk', 'askHelp', 'listAskConversations', 'readAskConversation', 'renameAskConversation', 'deleteAskConversation', 'recordAskOutcome', 'listAskMemory', 'saveAskMemory', 'forgetAskMemory', 'createHelpImage', 'saveHelpImage', 'listHelpImages', 'readHelpImage']);
-const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'readPublicationResults', 'recordTrendPublication', 'savePublicationReminder', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelFormatExamples', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
+const SCOPE_METHODS = Object.freeze({ channel: Object.freeze(['readEditorialDesk', 'updateEditorialDesk', 'addChannelReference', 'saveChannelReference', 'readChannelReference', 'removeChannelReference', 'planAssetKit', 'createAssetKit', 'stageKitReference', 'readStudioAsset', 'readPublicationResults', 'recordTrendPublication', 'savePublicationReminder', 'openStudioAsset', 'saveAssetKitFolder', 'cancelStudioRun', 'retryStudioRun', 'setTrendAdoption', 'setViewPrefs', 'openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'creatorPage', 'readChannelSettings', 'saveChannelFormatExamples', 'saveChannelKnowledge', 'saveChannelInstructions', 'revertChannelInstructions', ...ASK_METHODS]), editor: Object.freeze(['saveResearchReview']) });
 // The methods that read a file the browser uploads first (web-api.js FILE_PICKERS), for studio-server's upload check.
 const UPLOAD_METHODS = Object.freeze(['importStudioSource', 'importWorkbook', 'pickImportFile', 'openSetupFile', 'applySetup', 'addBrandImage', 'addChannelReference', 'stageKitReference']);
 const osName = () => { try { return os.userInfo().username || 'You'; } catch (_) { return 'You'; } };
@@ -185,7 +185,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
       if (!deliverableIds.length) throw fail('Nothing for your channel can be made from this trend right now.', 409);
       // No maxBudgetUsd: the server uses the plan's own cap.
       // referenceIds (pictures the owner attached to this set) are checked by the workspace like anyone else's.
-      return { source: { kind: 'report', assetId }, deliverableIds, ...(Array.isArray(payload.referenceIds) && payload.referenceIds.length ? { referenceIds: payload.referenceIds } : {}), ...(create ? { onlyIfIdle: true } : {}) };
+      return { source: { kind: 'report', assetId }, deliverableIds, ...(typeof payload.direction === 'string' ? { direction:payload.direction.slice(0,900) } : {}), ...(Array.isArray(payload.referenceIds) && payload.referenceIds.length ? { referenceIds: payload.referenceIds } : {}), ...(create ? { onlyIfIdle: true } : {}) };
     };
   }
   function channelFile(payload, viewer) {
@@ -217,6 +217,12 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
   }
   const channelImageScope = (payload, viewer) => ({ channelId: viewer.channelId, ...(payload.formatId ? { formatId: text(payload.formatId) } : {}) });
   const SCOPES = {
+    readEditorialDesk: { channel: () => ({}) },
+    updateEditorialDesk: { channel: payload => {
+      if (!['assign','update','prefs','lesson'].includes(payload.action)) throw fail('Unavailable for your channel.',403);
+      return Object.fromEntries(['action','kind','id','runId','type','owner','priority','instructions','due','task','version','comment','mention','status','keys','key','decision','text']
+        .filter(key => Object.hasOwn(payload,key)).map(key => [key,payload[key]]));
+    } },
     addChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), description: text(payload.description) }) },
     saveChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId), description: text(payload.description) }) },
     readChannelReference: { channel: (payload, viewer) => ({ ...channelImageScope(payload, viewer), imageId: text(payload.imageId) }) },
@@ -361,6 +367,7 @@ function createAccess({ teamStore, roles: policy = roles, workspace, web = false
     const earlierSets = list(value.sourceKey ? workspace.kitRunsFor(value.sourceKey) : []).filter((run) => kitChannelIds(run, edition()).includes(viewer.channelId))
       .sort((a, b) => time(b.createdAt) - time(a.createdAt)).map((run) => ({ runId: run.id, createdAt: run.createdAt || '', status: publicKitRun(run, viewer.channelId, edition()).status }));
     return {
+      ...(value.direction ? { direction:value.direction } : {}),
       title: text(value.title), folder: { id: folder.id, name: folder.name, items: list(folder.items).filter((item) => item.selected !== false && item.available !== false).map((item) => ({ id: item.id, label: item.label, kind: item.kind || 'text', pictures: Number(item.pictures) || 0 })) },
       minutes: Number(value.minutes) || 0, imagesReady: Boolean(value.imagesReady), edited: value.edited?.at ? { at: value.edited.at, byName: value.edited.byName || '' } : null, earlierSets,
     };

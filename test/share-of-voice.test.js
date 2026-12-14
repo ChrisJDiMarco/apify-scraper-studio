@@ -73,7 +73,7 @@ describe('program Share of Conversation', () => {
       post('d', 'AI search and Moz', 'reddit', '2026-11-24'),
     ].map(voice.normalizePost);
     expect(voice.trackingSummary(config, rows, { days: 1 }).comparison).toEqual({
-      start: '2026-11-24', end: '2026-11-24', platforms: ['x', 'reddit'], brandCounts: [0, 2], topicCounts: [2],
+      start: '2026-11-24', end: '2026-11-24', platforms: ['x', 'reddit'], postsCount: 2, brandCounts: [0, 2], topicCounts: [2],
     });
     expect(voice.trackingSummary(config, rows.slice(0, -1), { days: 1 }).comparison).toBeNull();
     expect(voice.trackingSummary(config, rows.slice(0, -1), { days: 1, platform: 'x' }).comparison?.brandCounts).toEqual([0, 1]);

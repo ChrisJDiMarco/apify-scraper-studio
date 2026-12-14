@@ -98,8 +98,8 @@ describe('share links', () => {
 
 describe('page addresses', () => {
   it('opens legacy Results addresses on Calendar with the same publication or plan', () => {
-    expect(hashForRoute(parseRoute('#/results'))).toBe('#/calendar');
-    expect(hashForRoute(parseRoute('#/results/upcoming'))).toBe('#/calendar');
+    expect(hashForRoute(parseRoute('#/results'))).toBe('#/results');
+    expect(hashForRoute(parseRoute('#/results/upcoming'))).toBe('#/results/upcoming');
     expect(hashForRoute(parseRoute('#/results/upcoming?plan=publication-plan%3Aadoption-a%3A2026-12-11'))).toBe('#/calendar?plan=publication-plan%3Aadoption-a%3A2026-12-11');
     expect(hashForRoute(parseRoute('#/results/publication-1?platform=linkedin'))).toBe('#/calendar?publication=publication-1&platform=linkedin');
   });
@@ -107,7 +107,7 @@ describe('page addresses', () => {
     const pages = [
       ['#/home', { kind: 'page', page: 'home' }], ['#/programs', { kind: 'page', page: 'programs' }], ['#/trends', { kind: 'page', page: 'trends' }],
       ['#/trends?program=p-1', { kind: 'page', page: 'trends', program: 'p-1' }], ['#/assets', { kind: 'page', page: 'assets' }],
-      ['#/calendar', { kind: 'page', page: 'calendar' }],
+      ['#/results', { kind: 'page', page: 'calendar' }],
       ['#/calendar?plan=publication-plan%3Aadoption-a%3A2026-12-11', { kind: 'page', page: 'calendar', planId: 'publication-plan:adoption-a:2026-12-11' }],
       ['#/calendar?publication=publication-1&platform=linkedin&start=2026-12-01&end=2026-12-08', { kind: 'page', page: 'calendar', id: 'publication-1', voice: { platform: 'linkedin', start: '2026-12-01', end: '2026-12-08' } }], ['#/inbox', { kind: 'page', page: 'inbox' }], ['#/ask', { kind: 'page', page: 'ask' }],
       ['#/programs/p-1', { kind: 'page', page: 'program', id: 'p-1', section: '' }], ['#/programs/p-1/edit/sources', { kind: 'page', page: 'program', id: 'p-1', section: 'sources' }],

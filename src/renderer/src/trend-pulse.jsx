@@ -180,8 +180,9 @@ export function TrendPosts({ api, card, followUp = false, cited = false }) {
 // that reads research), two real posts open in place for free; Ask AI can then search for more.
 export function WhyItMatters({ card, trend = null, fits = [], api = null, onAsk, className = '' }) {
   const runsSeen = Number(trend?.runsSeen) || Number(card?.detectionCount) || 0;
-  const novelty = NOVELTY_LABEL[card?.novelty] || '';
-  const parts = [novelty, runsSeen > 1 ? `Seen in ${number(runsSeen)} runs` : runsSeen === 1 && !card?.platforms?.includes('google') ? 'First seen in this run' : ''].filter(Boolean);
+  const returning = ['resurfacing', 'development'].includes(card?.editorial?.kind);
+  const novelty = returning ? '' : NOVELTY_LABEL[card?.novelty] || '';
+  const parts = [novelty, runsSeen > 1 ? `Seen in ${number(runsSeen)} runs` : runsSeen === 1 && !returning && !card?.platforms?.includes('google') ? 'First seen in this run' : ''].filter(Boolean);
   const posts = typeof api?.readTrendPosts === 'function' && Boolean(card?.themeId || card?.name);
   if (!parts.length && !trend?.momentum && !fits.length && !onAsk && !posts) return null;
   return <div className={`tp-why ${className}`.trim()}>

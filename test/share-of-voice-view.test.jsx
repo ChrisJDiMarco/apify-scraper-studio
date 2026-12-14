@@ -86,7 +86,7 @@ it('opens a single program’s charts by default and opens its settings only for
   };
   const props = { api, programs: [program], overview: { data: { start, end, rows, ...voice.indexSummary(rows) } } };
   const home = render(<ShareOfVoiceHome {...props} />);
-  await screen.findByText('33.3%');
+  await screen.findAllByText('33.3%');
   fireEvent.click(screen.getByRole('button', { name: 'About competitive share' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('tracked brand mentions');
   home.unmount();

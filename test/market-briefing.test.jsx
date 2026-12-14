@@ -88,3 +88,15 @@ it('offers a direct source for public examples and groups related posts in the c
   expect(screen.getAllByRole('figure')).toHaveLength(3);
   expect(screen.getByRole('link', { name: 'Open post on X' })).toHaveAttribute('href', data.conversations[1].url);
 });
+
+it('routes compact opportunities with platform and related trend without expanding Home', () => {
+  const all = vi.fn();
+  const conversations = Array.from({length:6},(_,i) => ({key:String(i),at:hoursAgo(2),expiresAt:hoursAgo(-70),target:{kind:'trend',id:'t'+(i%4)},trend:'Story '+(i%4),platform:i===5?'reddit':'x',text:'Post '+i,url:'https://x.com/a/status/'+i}));
+  render(<ConversationOpportunities briefing={{data:{conversations},now:clock,all}} compact />);
+  fireEvent.click(screen.getByRole('button',{name:'X'}));
+  fireEvent.click(screen.getByRole('button',{name:'+1 related'}));
+  expect(all).toHaveBeenCalledWith('x','t0');
+  fireEvent.click(screen.getByRole('button',{name:'Show all 5 opportunities'}));
+  expect(all).toHaveBeenCalledWith('x');
+  expect(screen.getAllByRole('figure')).toHaveLength(3);
+});

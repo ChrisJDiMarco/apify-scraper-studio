@@ -95,6 +95,8 @@
     "setPromptLock": "studio:setPromptLock",
     "setAssetStatus": "studio:setAssetStatus",
     "readTrendOpportunities": "studio:readTrendOpportunities",
+    "readEditorialDesk": "studio:readEditorialDesk",
+    "updateEditorialDesk": "studio:updateEditorialDesk",
     "readMarketBriefing": "studio:readMarketBriefing",
     "readPublicationResults": "studio:readPublicationResults",
     "recordTrendPublication": "studio:recordTrendPublication",

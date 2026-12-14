@@ -79,7 +79,7 @@ export function MondayStatusLine({ monday, api, compact = false, canSetup = fals
   const canSync = canCall(viewer, 'syncTrendBoardToMonday') && typeof api?.syncTrendBoardToMonday === 'function';
   const canLog = canCall(viewer, 'readMondaySyncLog') && typeof api?.readMondaySyncLog === 'function';
   if (!link?.boardId) {
-    if (!canSetup) return null;
+    if (!canSetup || !monday.connected) return null;
     return <div className={`md-status${compact ? ' is-compact' : ''}`} data-spot="trends.monday"><button type="button" className="md-quiet" onClick={openMondaySettings}><SquareKanban size={14} aria-hidden="true" />{monday.connected ? 'Choose a Monday board' : 'Connect Monday.com'}</button></div>;
   }
   if (!canSync && !canLog) return null;

@@ -582,8 +582,34 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     return /^workflow-[a-zA-Z0-9_-]{1,170}$/.test(link.id) && /^wfrun-[a-zA-Z0-9_-]{1,170}$/.test(link.runId) ? link : null;
   }
   // A research run's cost includes its report runs and a quick scan's trends report (ownCostUsd is its own).
+  const sourceMemo = new Map();
+  function legacyGroups(run) {
+    if (sourceMemo.has(run.id)) return sourceMemo.get(run.id);
+    const groups = new Map();
+    try {
+      const items = read(file(run.id,'evidence.json')).items;
+      const program = read(file(run.id,'input.json')).program;
+      const discovery = run.editorialFlow ? items.map(item => item.publishedAt && item.url && item.author && !item.isRepost
+        ? { ...item, eligible:{ ...item.eligible, discovery:true } } : item) : items;
+      const { batches } = research.buildDiscoveryBatches({ runId:run.id, items:discovery, batchSize:program.discoveryBatchSize });
+      const candidates = batches.flatMap(batch => read(file(run.id,batch.id+'.validated.json')).candidates);
+      const merged = research.mergeCandidates(candidates);
+      if (merged.length === run.candidateCount.merged && candidates.length === run.candidateCount.raw) {
+        const posts = new Map(items.map(item => [item.id,item]));
+        for (const theme of run.themes) groups.set(theme.id,require('./trend-sources').sourceGroups(theme,merged,posts));
+      }
+    } catch { /* Leave unverified legacy references unlinked. */ }
+    sourceMemo.set(run.id,groups);
+    return groups;
+  }
   function publicRun(run) {
     const value = withoutAsk(copy(run));
+    if (run.type === 'research' && run.candidateCount?.merged && value.themes?.some(theme => !theme.sourceGroups && /\bc\d+\b/.test(theme.description))) {
+      const legacy = legacyGroups(run);
+      for (const theme of [...value.themes,...(value.discoveredThemes || [])]) {
+        if (legacy.has(theme.id)) theme.sourceGroups = legacy.get(theme.id);
+      }
+    }
     if (run.type === 'research') {
       value.ownCostUsd = run.costUsd;
       for (const link of value.reportRunIds || []) delete link.budgetAttempt;
@@ -928,8 +954,16 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const promptsAll = promptSnapshot(w, assetPromptIds(offered, { kit: true }));
     // Notes a workflow's assets step adds for the writers (only when there are some, so other kits keep their exact input).
     const teamNotes = payload.teamNotes === undefined || payload.teamNotes === '' ? '' : require('../shared/workflow-core').notesText(payload.teamNotes, 'teamNotes');
-    const brand = brandFor(w, picked.source?.kind === 'report' && picked.source.id ? programOfAsset(picked.source.id) : '');
+    const brand = brandFor(w, picked.reportAssetId ? programOfAsset(picked.reportAssetId) : '');
     const input = { editionId: w.editionId, source: picked.source, brandKnowledge: brand.brandKnowledge, productRegistry: brand.productRegistry, deliverableIds, imageVariants: 3, prompts: pickPrompts(promptsAll, assetPromptIds(deliverableIds, { kit: true })), ...(teamNotes ? { teamNotes } : {}), ...assetTypeInput(w, deliverableIds), ...channelKnowledgeInput(w, deliverableIds) };
+    if (w.editionId === 'semrush' && !brand.ownBrand && picked.reportAssetId && deliverableIds.includes('social')) {
+      const guidance = deskData().guidance.filter(row => row.decision === 'Approve').slice(-5).map(row => row.text);
+      if (guidance.length) {
+        input.guidance = guidance;
+        input.channelKnowledge = { ...input.channelKnowledge, social: 'LinkedIn section only. Approved guidance: '+JSON.stringify(guidance)+'\n'+(input.channelKnowledge?.social || '') };
+      }
+    }
+    if (typeof payload.direction === 'string' && payload.direction.trim()) input.teamNotes = [teamNotes,'Editorial direction (style only, verify claims against supplied sources): '+payload.direction.trim().slice(0,900)].filter(Boolean).join('\n');
     const plan = content.buildContentPlan(input);
     const ai = kitAiNow(w);
     const extras = stagedReferences(w, payload.referenceIds);
@@ -1068,7 +1102,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     });
   }
   function saveTextAsset(run, deliverable, output) {
-    const asset = { id: id('asset'), workspaceId: run.workspaceId, runId: run.id, deliverableId: deliverable.id, title: output.title, kind: 'text', channel: deliverable.channel, format: deliverable.extension || 'markdown', createdAt: stamp(), reviewStatus: 'draft' };
+    const asset = { id: id('asset'), workspaceId: run.workspaceId, runId: run.id, deliverableId: deliverable.id, ...(deliverable.id === 'social' && run.kit?.guidance ? { guidance:run.kit.guidance } : {}), title: output.title, kind: 'text', channel: deliverable.channel, format: deliverable.extension || 'markdown', createdAt: stamp(), reviewStatus: 'draft' };
     write(file(run.id, `${asset.id}.json`), output); fs.writeFileSync(file(run.id, `${asset.id}.md`), content.renderContentExport(output)); fs.writeFileSync(file(run.id, `${asset.id}.html`), content.renderContentExport(output, { format: 'html' })); state.assets.unshift(asset); assetChanged(asset, 'created'); return asset;
   }
   const knownCost = receipt => Number.isFinite(receipt?.costUsd) && receipt.costUsd >= 0;
@@ -1579,7 +1613,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       catch (error) { throw unusableStep(run, error, 'Theme synthesis', `All ${discovery.batches.length} discovery batches are saved and won't be paid for again.`); }
       write(synthesisCache, synthesized);
     }
-    let themes = synthesized.themes;
+    const citationPosts = new Map(evidence.items.map(post => [post.id, post]));
+    let themes = synthesized.themes.map(theme => ({ ...theme,
+      sourceGroups: require('./trend-sources').sourceGroups(theme, merged, citationPosts),
+    }));
     let previousEvidence = new Set();
     // n8n "Match Themes": compare against the active repository; a match keeps the tracked theme's
     // stable ID (so velocity accrues) and the cleaner of the two names. Quick scans skip it: they never join the repository.
@@ -1732,7 +1769,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       state.detections.push({ workspaceId: run.workspaceId, themeId: theme.id, runId: run.id, name: theme.name, detectedAt: now, origin });
       if (origin === 'quick-scan') continue;
       const previous = state.themes.find(row => row.workspaceId === run.workspaceId && row.id === theme.id);
-      const { candidateIds: _c, evidenceIds: _e, runId: _r, breakingNews: _news, ...fields } = theme;
+      const { sourceGroups: _groups, candidateIds: _c, evidenceIds: _e, runId: _r, breakingNews: _news, ...fields } = theme;
       const entry = { ...(previous || {}), ...fields, workspaceId: run.workspaceId, status: previous?.status === 'archived' && theme.editorial?.kind !== 'watch' ? 'active' : previous?.status || 'active', firstDetectedAt: previous?.firstDetectedAt || now, lastDetectedAt: now, detectionCount: theme.scoring.count, lastRunId: run.id, evidenceCount: theme.evidenceCount, updatedAt: now };
       state.themes = state.themes.filter(row => !(row.workspaceId === run.workspaceId && row.id === theme.id)); state.themes.push(entry);
     }
@@ -2781,7 +2818,64 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     };
     return { bundle, target, ...lib.summarizeSetupBundle(bundle, context) };
   }
+  function deskData() {
+    return state.editorialDesks?.[currentWorkspaceId()] || { tasks: [], feedback: [], guidance: [], prefs: {} };
+  }
+  function deskTargets(studio, viewer) {
+    const targets = new Map();
+    const add = (kind,id,title,detail = {}) => {
+      const key = JSON.stringify([kind,id,detail.runId]);
+      if (id && !targets.has(key)) targets.set(key,{kind,id,title,...detail});
+    };
+    const channel = studio?.channelView;
+    for (const trend of channel?.trends || []) {
+      add('trend',trend.themeId,trend.name,{runId:trend.researchRunId});
+      if (viewer.allowed.includes('readStudioAsset')) for (const asset of trend.reportAssets || []) add('asset',asset.id,asset.title);
+    }
+    if (viewer.base !== 'channel') for (const run of studio?.researchRuns || []) {
+      for (const theme of run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []) add('trend',theme.id,theme.name,{runId:run.id});
+    }
+    const programIndex = programScope.indexStudio(state);
+    if (viewer.allowed.includes('readStudioAsset')) for (const asset of channel?.assets || studio?.assets || []) {
+      add('asset',asset.id,asset.title,{runId:asset.runId, text:asset.kind === 'text',pilot:asset.deliverableId === 'social' && !ownBrandOf(programIndex.ofAsset(asset.id)),used:asset.guidance});
+    }
+    return [...targets.values()];
+  }
   const api = {
+    editorialDesk({ viewer, members, project, request }) {
+      const desk = require('./editorial-desk');
+      const studio = project(viewer);
+      const channel = viewer.base === 'channel';
+      const admin = viewer.base === 'admin';
+      const targets = deskTargets(studio,viewer);
+      const publications = viewer.allowed.includes('readPublicationResults') ? visiblePublications() : [];
+      for (const pub of publications) targets.push({kind:'publication',id:pub.id,title:pub.attachments[0]?.title || pub.url});
+      const pilot = workspace().editionId === 'semrush' && viewer.allowed.includes('readStudioAsset') && (!channel || viewer.channelId === 'social');
+      const ctx = { targets, publications, pilot, admin, me:viewer.id, preview:viewer.preview,
+        people:[...members.values()].map(row => ({id:row.id,name:row.name || row.id,role:row.base,channel:row.channelId})),
+        review:viewer.allowed.includes('setAssetStatus'), manage:admin || (channel && viewer.channelId === 'social' && viewer.allowed.includes('saveChannelInstructions')),
+        canAssign: (id,target) => {
+          const to = members.get(id);
+          const own = deskTargets(project(to),to);
+          if (target.kind === 'publication') return to.allowed.includes('readPublicationResults') && publications.find(p => p.id === target.id)?.attachments.some(a => own.some(item => a.assetId ? item.kind === 'asset' && item.id === a.assetId : item.kind === 'trend' && item.id === a.themeId && (!a.programId || project(to).programs?.some(program => program.id === a.programId))));
+          return own.some(item => item.id === target.id && item.kind === target.kind && item.runId === target.runId);
+        },
+        failures:admin ? (studio.researchRuns || []).filter(run => run.status === 'failed').slice(0,5).map(run => run.title || run.programId) : [],
+        recommendations:targets.filter(row => row.kind === 'trend').slice(0,3).map(row => row.title),
+        reminders:publications.flatMap(p => results.dueCheckpoints(p,stamp())).filter(row => activeReminder(row,stamp())).map(row => ({...row,title:targets.find(t => t.id === row.publicationId)?.title})),
+        read:assetId => api.readStudioAsset({assetId}), status:(assetId,status) => api.setAssetStatus({assetId,status}),
+      };
+      const data = deskData();
+      if (!viewer.allowed.includes('updateEditorialDesk')) throw new Error('Assignments require permission to comment.');
+      if (!request) return desk.view(data,ctx);
+      const next = copy(data);
+      ctx.lessons = desk.view(data,ctx).lessons;
+      desk.apply(next,ctx,request);
+      state.editorialDesks ||= {};
+      state.editorialDesks[currentWorkspaceId()] = next;
+      save();
+      return desk.view(next,ctx);
+    },
     withWorkspace: (workspaceId, fn) => workspaceContext.run(workspaceId, fn),
     defaultWorkspaceId: () => state.activeWorkspaceId,
     publicState, flushSave, recoverInterrupted, interruptActiveWork, checkDueResearchSchedules, checkOfficialSearchUpdates, startResearchScheduler, stopResearchScheduler, audiencePlatformGuide,
@@ -3217,7 +3311,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return { accepted: batch.posts.length, added: merged.size - saved.posts.length, skipped: batch.skipped, duplicates: batch.duplicates };
     },
     async readShareOfVoiceOverview(options) {
-      const range = voice.trackingWindow({ days: 30 }, '', clock());
+      const range = voice.trackingWindow({ days: options?.days === 7 ? 7 : 30 }, '', clock());
       const scope = callerPrograms();
       const programs = state.programs.filter((program) => program.workspaceId === currentWorkspaceId() && (!scope || scope.has(program.id)));
       const includeDefaultReport = options?.includeDefaultReport === true && programs.length === 1;
@@ -3227,9 +3321,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         try {
           const report = program.shareOfVoice?.enabled ? await api.readShareOfVoice(
             { programId: program.id, start: range.start, end: range.end },
-            { overview: !includeDefaultReport, aggregateOnly: true },
+            { aggregateOnly: true },
           ) : undefined;
-          rows.push(voice.indexRow(program, report));
+          rows.push({ ...voice.indexRow(program, report), refreshedAt: report?.refreshedAt || report?.importedAt,
+            series: report?.series?.map(day => day.posts ? day.brands[0] / day.posts : null),
+            previous: report?.comparison && { own: report.comparison.brandCounts[0], posts: report.comparison.postsCount } });
           if (includeDefaultReport && report) defaultReport = { programId: program.id, data: report };
         } catch { rows.push({ id: program.id, name: program.name, status: 'unavailable' }); }
       }
@@ -3504,6 +3600,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     // Asset kits: what a kit from this source would make and cost, before anything is spent.
     planAssetKit(payload = {}) {
       const { w, picked, input, plan, ai, imagesReady, videoReady, offered, references, estimate, promptsAll } = kitPlan(payload);
+      const evidence = (picked.source.evidence || []).filter(item => /^https?:\/\//.test(item.url));
+      const weight = item => Number(!!item.author) + Number(!!item.publishedAt) + Number(/\d+%/.test(item.text)) + Number(item.platform === 'linkedin' && input.deliverableIds.includes('social'));
+      const strongest = evidence.sort((a,b) => weight(b)-weight(a))[0];
       const chosen = new Set(plan.deliverables.map(d => d.id));
       // Every offered asset is priced, so ticking one back on shows what it adds.
       const pricedPlan = content.buildContentPlan({ ...input, prompts: promptsAll, deliverableIds: offered.filter(id => { const kind = content.CONTENT_DELIVERABLES.find(d => d.id === id).kind; return kind === 'video' ? videoReady : imagesReady || kind !== 'image'; }) });
@@ -3517,6 +3616,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       // What each picture set would send the image model now: { style, logo } from Settings → Brand reference images.
       const referencesFor = id => imageReferenceSummary(w, id);
       return {
+        ...(picked.reportAssetId ? { direction: {
+          angle: picked.source.title, hook: 'What does '+picked.source.title+' change for practitioners?',
+          format: 'Evidence-led takeaway', source: strongest?.url || '',
+          why: strongest ? 'Suggested from the report, prioritizing attribution, dates, figures and channel fit. Verify the claim before publishing.' : 'No direct source link was verified. Use only evidence available in the report.', guidance:input.guidance || [],
+        } } : {}),
         title: picked.source.title, sourceKey: picked.key, sourceKind: picked.kind, characters: picked.source.text.length, evidenceCount: (picked.source.evidence || []).length,
         earlierRuns: state.contentRuns.filter(run => run.workspaceId === w.id && run.kit?.sourceKey === picked.key).length,
         folders: kit().kitFolders(w.editionId).map(folder => ({ id: folder.id, name: folder.name, items: folder.deliverableIds.map(id => { const kind = content.CONTENT_DELIVERABLES.find(d => d.id === id).kind; return { id, label: kit().kitFileLabel(id, w.editionId), kind, ...(kind === 'image' ? { pictures: 3, references: referencesFor(id) } : {}), ...(kind === 'video' ? { video: { seconds: videoOf.get(id)?.seconds || routing.resolve('video.social-clip').video?.durationSeconds || 8, modelLabel: videoOf.get(id)?.modelLabel || '' }, optIn: true, references: referencesFor('brand-image') } : {}), selected: chosen.has(id), available: kind === 'video' ? videoReady : kind !== 'image' || imagesReady, ...(kind === 'video' && !videoReady ? { unavailable: routing.mediaProblem?.('video.social-clip') || 'Connect fal.ai in Settings, AI connections to make videos.' } : {}), usd: priced.get(id) ?? null }; }) })),
@@ -3541,7 +3645,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         if (busy) throw refusal('alreadyMaking', { channel: kit().kitFolderFor((busy.jobs || []).find(job => wanted.has(job.id)).id, w.editionId).name }, 409);
       }
       const run = { id: id('content'), workspaceId: w.id, type: 'content', title: picked.source.title, ...(picked.reportAssetId ? { sourceAssetId: picked.reportAssetId } : {}), createdBy: by,
-        kit: { version: 1, sourceKey: picked.key, sourceKind: picked.kind, sourceTitle: picked.source.title, folderName: kit().kitRunFolderName({ title: picked.source.title, editionId: w.editionId, createdAt }), concurrency: ai.concurrency, estimateUsd: estimate.totalUsd, ...(picked.reportAssetId ? { reportAssetId: picked.reportAssetId } : {}), ...(picked.themeId ? { themeId: picked.themeId } : {}), ...(picked.url ? { sourceUrl: picked.url } : {}) },
+        kit: { version: 1, ...(input.guidance ? { guidance:input.guidance } : {}), sourceKey: picked.key, sourceKind: picked.kind, sourceTitle: picked.source.title, folderName: kit().kitRunFolderName({ title: picked.source.title, editionId: w.editionId, createdAt }), concurrency: ai.concurrency, estimateUsd: estimate.totalUsd, ...(picked.reportAssetId ? { reportAssetId: picked.reportAssetId } : {}), ...(picked.themeId ? { themeId: picked.themeId } : {}), ...(picked.url ? { sourceUrl: picked.url } : {}) },
         ai: { model: ai.model, effort: ai.effort, ...(ai.route === 'codex' ? { route: 'codex' } : {}), version: 2, routing: routing.snapshot(kitTaskIds(plan.deliverables)) }, prompts: promptRecord(input.prompts), status: 'queued', stage: 'content', createdAt, maxBudgetUsd: budget(payload.maxBudgetUsd ?? estimate.capUsd), reservedUsd: 0, costUsd: 0, receipts: [], warnings: plan.warnings, progress: { completed: 0, total: plan.deliverables.length },
         jobs: plan.deliverables.map(d => ({ id: d.id, label: kit().kitFileLabel(d.id, w.editionId), kind: d.kind, folder: kit().kitFolderFor(d.id, w.editionId).name, status: 'queued' })) };
       // A short video whose model starts from a picture draws its first frame with the campaign set, so that set is kept
@@ -4104,6 +4208,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         total: dated.length, market, missingLinks, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
         entries: dated.slice(offset, offset + 40).map(row => ({
           ...copy(row), reportingDay: results.publicationReportingDay(row.publishedAt),
+          checkpoints:results.CHECKPOINTS.map(point => ({ id:point.id, metrics:results.checkpointObservation(row,point)?.metrics || null })),
           canMeasure: !row.legacy && Boolean(linkedinAuthor(row)), benchmark: results.typicalResults(row, cohort),
           reminders: reminders.filter(item => item.publicationId === row.id),
         })),
@@ -4754,6 +4859,38 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   const reviewChanged = retireTrendReviewQueue();
   if (migrateSemrushBrandDefaults() || policyChanged || reviewChanged) write(stateFile, state);
   registerCustomChannels();
+  const cachePath = key => path.join(root, 'briefing-cache', key + '.json');
+  const cached = require('./briefing-cache').snapshots({
+    load: key => read(cachePath(key)),
+    save: (key, data) => { fs.mkdirSync(path.dirname(cachePath(key)), { recursive: true }); write(cachePath(key), data); },
+  });
+  for (const method of ['readMarketBriefing', 'readShareOfVoice']) {
+    const calculate = api[method];
+    api[method] = async (input = {}, options = {}) => {
+      const market = method === 'readMarketBriefing';
+      if (options.candidate || options.collectionSample || !input || typeof input !== 'object') return calculate(input, options);
+      const id = currentWorkspaceId();
+      const scope = callerPrograms();
+      const programId = input.programId;
+      const visible = row => row.workspaceId === id && (!programId || row.programId === programId) && (!scope || scope.has(row.programId));
+      const view = [method, id, callerRole(), [...callerCaps()].sort(), getCallerChannel(), scope && [...scope].sort(),
+        programId, Boolean(options.aggregateOnly), Boolean(options.overview), editorialTrends];
+      const studio = state.workspaces.find(row => row.id === id);
+      const version = [input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
+        state.programs.filter(p => visible({ workspaceId: p.workspaceId, programId: p.id })),
+        state.researchRuns.filter(visible).map(run => {
+          let evidence;
+          try { const stat = fs.statSync(path.join(root, 'runs', run.id, 'evidence.json')); evidence = [stat.size, stat.mtimeMs]; } catch { /* pending */ }
+          return [run.id, run.status, run.updatedAt, run.createdAt, evidence, run.collectionReceipt, market && [run.decisions, run.decisionsBy, run.archivedThemes, run.reportRunIds, run.editorialOutcome]];
+        }),
+        researchDatasets(id).map(row => [row.id, row.createdAt, row.updatedAt, row.itemCount]),
+        visiblePublications('', programId).map(row => [row.id, row.revision, row.publishedAt, row.attachments]),
+        market && state.contentRuns.filter(row => row.workspaceId === id).map(row => [row.id, row.status, row.updatedAt]),
+        market && state.assets.filter(row => row.workspaceId === id).map(row => [row.id, row.title, row.edited]),
+        market && state.themes.filter(row => row.workspaceId === id).map(row => [row.id, row.name, row.status, row.updatedAt])];
+      return cached(view, version, clock().getTime(), () => calculate(input, options));
+    };
+  }
   return api;
 }
 module.exports = { createContentWorkspace };

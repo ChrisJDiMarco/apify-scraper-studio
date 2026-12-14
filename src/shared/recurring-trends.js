@@ -46,7 +46,7 @@ function resolveEditorial({ theme, proposal, exactId, history = [], posts = [], 
   const freshAuthors = authors.size;
   const freshPosts = distinct.size;
   const reason = text(proposal?.reason).slice(0, 400);
-  const newInformation = text(proposal?.newInformation).slice(0, 500);
+  const newInformation = text(proposal?.newInformation);
   const references = [...new Map(prior.map((item) => [item.themeId, item])).values()].slice(0, 3);
   const result = { reason, freshPosts, freshAuthors, evidenceIds: evidence.map((post) => post.id).slice(0, 12), prior: references };
   if (!kinds.has(proposal?.kind)) return { ...result, kind: 'review', reason: 'Prior coverage exists. Review what is new before writing another report.' };

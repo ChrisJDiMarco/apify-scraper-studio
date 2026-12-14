@@ -601,7 +601,7 @@ function validateThemeMatches(output, { themes = [], existing = [], requireCompl
       const finalName = previous ? intel.preferredThemeName({ proposed: nameSource === 'existing' ? previous.name : proposed, existing: previous.name, original: theme.name }) : intel.preferredThemeName({ proposed, original: theme.name });
       matches.set(themeId, { themeId, matchedExistingId: usable, existingName: previous?.name || '', finalName, nameSource: !previous ? (finalName === theme.name ? 'new' : 'rewritten') : finalName === previous.name ? 'existing' : finalName === theme.name ? 'new' : 'rewritten', reason: lenientText(entry.reason, 2000), ...(isObject(entry.editorial) ? { editorial: {
         kind: oneOf(entry.editorial.kind, ['new', 'watch', 'resurfacing', 'development', 'review'], 'review'),
-        reason: lenientText(entry.editorial.reason, 400), newInformation: lenientText(entry.editorial.newInformation, 500),
+        reason: lenientText(entry.editorial.reason, 400), newInformation: lenientText(entry.editorial.newInformation, 5000),
         relatedThemeIds: lenientList(entry.editorial.relatedThemeIds, 3, 160).filter((id) => existingMap.has(id)),
         evidenceIds: lenientList(entry.editorial.evidenceIds, 12, 160).filter((id) => theme.evidenceIds?.includes(id)),
       } } : {}) });

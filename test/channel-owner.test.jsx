@@ -34,7 +34,7 @@ describe('the channel board and Assets generation', () => {
     render(<ChannelTrends api={api()} view={view([trend()])} viewer={viewer({ preview: true })} marketBriefing={{ data, now: Date.now() }} />);
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Recommended', 'All Trends', 'All Opportunities']);
     fireEvent.click(screen.getByRole('button', { name: 'View trend' }));
-    expect(await screen.findByRole('dialog', { name: 'AI Overviews' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level:1,name:'AI Overviews' })).toBeVisible();
   });
 
   it('starts with a board of shared channel decisions and moves a card without workspace approval', async () => {
@@ -351,18 +351,18 @@ describe('ChannelTrends: preview, groups and empty states', () => {
     expect(screen.queryByRole('heading', { name: /Welcome/ })).not.toBeInTheDocument();
   });
 
-  it('reads the brief in a dialog that closes on Esc and gives focus back', async () => {
+  it('opens a full trend page, reads the toolkit and returns to Trends', async () => {
     const services = api();
     render(<ChannelTrends api={services} view={view([trend({ briefEditedAt: '2026-10-14T15:00:00.000Z' })])} viewer={viewer()} />);
     const read = screen.getByRole('button', { name: /Read the brief/ });
     read.focus();
     fireEvent.click(read);
-    const dialog = await screen.findByRole('dialog', { name: 'AI Overviews' });
-    expect(await within(dialog).findByText('Body of asset-toolkit-1.')).toBeInTheDocument();
-    expect(within(dialog).getByText(`Edited by Riley · ${day('2026-10-14T15:00:00.000Z')}`)).toBeInTheDocument();
-    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByRole('heading', { level:1, name:'AI Overviews' })).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(read).toHaveFocus();
+    fireEvent.click(screen.getByRole('tab',{name:'Editorial toolkit'}));
+    expect(await screen.findByText('Body of asset-toolkit-1.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Trends'}));
+    expect(screen.getByRole('button',{name:/Read the brief/})).toBeVisible();
   });
 });
 
@@ -389,8 +389,8 @@ describe('ChannelAssets', () => {
     expect(await within(file).findByText('Body of asset-short.')).toBeVisible();
     fireEvent.keyDown(file, { key: 'Escape' });
     fireEvent.click(within(table).getAllByRole('button', { name: 'AI Overviews' })[0]);
-    const brief = await screen.findByRole('dialog', { name: 'AI Overviews' });
-    expect(await within(brief).findByText('Body of asset-toolkit-1.')).toBeVisible();
+    fireEvent.click(await screen.findByRole('tab',{name:'Editorial toolkit'}));
+    expect(await screen.findByText('Body of asset-toolkit-1.')).toBeVisible();
   });
 
   it('groups sets by trend with the answer row, reads a draft, and saves the folder', async () => {

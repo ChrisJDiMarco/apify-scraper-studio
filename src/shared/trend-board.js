@@ -27,7 +27,7 @@ function baseCard(run, theme, programName) {
     runId: run.id,
     themeId: theme.id,
     name: theme.name || 'Untitled trend',
-    description: theme.description || '',
+    description: theme.description || '', sourceGroups: theme.sourceGroups,
     evidenceCount: Number(theme.evidenceCount ?? list(theme.evidenceIds).length) || 0,
     platforms: list(theme.platforms),
     novelty: theme.novelty || '',

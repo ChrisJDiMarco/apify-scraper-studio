@@ -1,3 +1,4 @@
+import { InboxDesk } from './editorial-desk.jsx';
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, BadgeCheck, Bell, CheckCheck, CircleAlert, ExternalLink, FileText, FolderOpen, Megaphone, MessageSquareText, PenLine, Radar, ScrollText, Send, TrendingUp, Workflow, Wallet } from 'lucide-react';
 import { officialIncidentUrl } from '../../shared/news-identity.js';
@@ -85,6 +86,7 @@ export function InboxView({ state = {}, viewer: viewerIn, api = {}, onOpenTarget
   return <div className="studio-screen studio-page ib-page">
     <div className="studio-page-head"><div><h1>Inbox</h1><p>{unread ? `${unread} new since you last looked.` : 'You’re all caught up.'} What changed that needs you, from the last 30 days.</p></div>
       <div className="studio-head-actions"><button type="button" className="studio-quiet" {...writeProps(viewer, saving || !unread)} onClick={markAllRead}><CheckCheck size={15} aria-hidden="true" />Mark all read</button></div></div>
+    <InboxDesk viewer={viewer} api={api} open={onOpenTarget} />
     <p className="ib-note" role="status">{note}</p>
     {items.length > 0 && <div className="studio-filters" role="group" aria-label="Show">
       {[['all', 'All', items.length], ['unread', 'Unread', unread], ...kinds.map((kind) => [kind, INBOX_KIND_LABEL[kind] || kind, items.filter((item) => item.kind === kind).length])].filter(([value, , count]) => value === 'all' || count).map(([value, label, count]) => <button type="button" key={value} aria-pressed={active === value} onClick={() => setFilter(value)}>{label}<span>{count}</span></button>)}

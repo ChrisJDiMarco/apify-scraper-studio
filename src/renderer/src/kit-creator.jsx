@@ -1,3 +1,4 @@
+import { Direction } from './editorial-desk.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ClipboardCopy, FileText, Folder, Image as ImageIcon, ImagePlus, Link2, LoaderCircle, Search, Sparkles, Upload, X, Clapperboard } from 'lucide-react';
 import { trapTab, useModalFocus, useToast } from './role-screens.jsx';
@@ -60,6 +61,7 @@ export function KitCreator({ api, sources = [], preset, action, busy, picturesOf
   const [reading, setReading] = useState(false);
   const [problem, setProblem] = useState('');
   const [plan, setPlan] = useState(null);
+  const [direction, change] = useState(null);
   const [chosen, setChosen] = useState(null); // null: everything the kit offers
   const [planning, setPlanning] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -139,7 +141,7 @@ export function KitCreator({ api, sources = [], preset, action, busy, picturesOf
     if (!plan || !source) return;
     setStarting(true); setStartProblem('');
     try {
-      const run = await action(() => api.createAssetKit({ source, ...(chosen ? { deliverableIds: [...chosen] } : {}), ...(refIds.length && pictures > 0 ? { referenceIds: refIds } : {}), maxBudgetUsd: plan.estimate.capUsd }), `Making ${plural(plan.estimate.calls, 'asset')}. They’ll fill this folder as they’re ready.`, true);
+      const run = await action(() => api.createAssetKit({ source, ...(plan.direction ? { direction:direction ?? [plan.direction.angle,plan.direction.format,plan.direction.hook,plan.direction.source].filter(Boolean).join("\n") } : {}), ...(chosen ? { deliverableIds: [...chosen] } : {}), ...(refIds.length && pictures > 0 ? { referenceIds: refIds } : {}), maxBudgetUsd: plan.estimate.capUsd }), `Making ${plural(plan.estimate.calls, 'asset')}. They’ll fill this folder as they’re ready.`, true);
       setStarting(false);
       if (run) onCreated(run, plan);
     } catch (failure) {
@@ -179,7 +181,8 @@ export function KitCreator({ api, sources = [], preset, action, busy, picturesOf
       </div>
         : <div className="simple-sheet-body">
           {problem ? <p className="simple-error" role="alert">{problem}</p> : !plan ? <div className="simple-doc-skeleton" role="status" aria-label="Reading the report"><span /><span /><span /></div> : <>
-            <div className="simple-source-card"><span className="simple-doc-icon"><FileText size={18} aria-hidden="true" /></span><span><strong>{plan.title}</strong><small>{[SOURCE_LABEL[plan.sourceKind], plural(plan.characters, 'character'), plan.evidenceCount ? plural(plan.evidenceCount, 'cited source') : '', plan.earlierRuns ? `${plural(plan.earlierRuns, 'earlier run')} in its folder` : ''].filter(Boolean).join(' · ')}</small></span>{!fixed && <button type="button" className="simple-quiet" disabled={starting} onClick={() => { setStep('source'); setPlan(null); setChosen(null); }}>Change</button>}</div>
+            <div className="simple-source-card"><span className="simple-doc-icon"><FileText size={18} aria-hidden="true" /></span><span><strong>{plan.title}</strong><small>{[SOURCE_LABEL[plan.sourceKind], plural(plan.characters, 'character'), plan.evidenceCount ? plural(plan.evidenceCount, 'cited source') : '', plan.earlierRuns ? `${plural(plan.earlierRuns, 'earlier run')} in its folder` : ''].filter(Boolean).join(' · ')}</small></span>{!fixed && <button type="button" className="simple-quiet" disabled={starting} onClick={() => { setStep('source'); setPlan(null); change(null); setChosen(null); }}>Change</button>}</div>
+            <Direction plan={plan} value={direction} change={change} />
             <div className="simple-kit-plan" data-spot="kit-dialog.plan">{plan.folders.map((folder) => <div className="simple-kit-plan-folder" key={folder.id}>
               <span className="simple-kit-plan-name"><Folder size={15} aria-hidden="true" />{folder.name}</span>
               <span className="simple-kit-plan-items">{folder.items.map((item) => { const name = item.kind === 'video' ? videoName(item) : `${sentence(item.label.replace(/^[^—]+—\s*/, ''))}${item.kind === 'image' ? ` ×${item.pictures}` : ''}`; const off = item.kind === 'video' ? (onSettings ? item.unavailable || 'Connect fal.ai in Settings, AI connections to make videos' : 'Videos are off. Ask an admin to turn them on.') : onSettings ? 'Turn on pictures in Settings to include these' : picturesOff; return <button type="button" key={item.id} className="simple-check-chip" role="checkbox" aria-checked={item.selected} aria-label={name} disabled={!item.available || starting || planning} title={!item.available ? off : item.kind === 'image' ? referenceTitle(item.references) : undefined} onClick={() => toggle(item.id)}>
@@ -214,7 +217,7 @@ export function KitCreator({ api, sources = [], preset, action, busy, picturesOf
           </>}
         </div>}
       <footer className="simple-sheet-foot">
-        {step === 'review' && !fixed ? <button type="button" className="simple-quiet" disabled={starting} onClick={() => { setStep('source'); setPlan(null); setChosen(null); setProblem(''); }}><ArrowLeft size={15} aria-hidden="true" />Back</button> : <button type="button" className="simple-quiet" disabled={starting} onClick={onClose}>Cancel</button>}
+        {step === 'review' && !fixed ? <button type="button" className="simple-quiet" disabled={starting} onClick={() => { setStep('source'); setPlan(null); change(null); setChosen(null); setProblem(''); }}><ArrowLeft size={15} aria-hidden="true" />Back</button> : <button type="button" className="simple-quiet" disabled={starting} onClick={onClose}>Cancel</button>}
         {step === 'source'
           ? <button type="button" className="simple-primary" disabled={!source || text.length > MAX_SOURCE_CHARS} onClick={() => { setProblem(''); setStep('review'); }}>Next: check what’s made<ArrowRight size={15} aria-hidden="true" /></button>
           : <button type="button" data-spot="kit-dialog.make" className="simple-primary" {...writeProps(viewer, !plan || planning || starting || busy || !selected.length || Boolean(problem))} onClick={start}>{starting ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}{starting ? 'Starting…' : `Make ${plural(selected.length, 'asset')}`}</button>}

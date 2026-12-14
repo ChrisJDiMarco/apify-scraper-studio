@@ -34,7 +34,7 @@ describe('TrendPage', () => {
     expect(screen.getByRole('button', { name: 'Yes, use it' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Skip Zero click search' }));
     expect(onSkip).toHaveBeenCalled();
-    for (const name of ['Trends report', 'Editorial toolkit', 'Channel assets']) expect(screen.getByRole('tab', { name })).toBeDisabled();
+    for (const name of ['Trends report', 'Editorial toolkit', 'Channel assets']) expect(screen.getByRole('tab', { name })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Trends report' })).toHaveAttribute('title', 'Reports are written after a trend is approved.');
     expect(screen.getByText('Fewer clicks reach publishers.')).toBeInTheDocument();
     expect(screen.getByText('3 research runs')).toBeInTheDocument();
@@ -70,9 +70,9 @@ describe('TrendPage', () => {
     expect(onTab).toHaveBeenCalledWith('assets');
     expect(screen.getByRole('tab', { name: 'Channel assets, 15 files' })).toHaveFocus();
   });
-  it('falls back to the overview when the tab asked for has nothing yet', () => {
+  it('opens a missing report with next steps', () => {
     page(waiting, { tab: 'report' });
-    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Trends report' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByText(/^Document a-/)).toBeNull();
   });
   it('lets a recurring trend switch research runs', () => {
@@ -120,4 +120,11 @@ describe('trend addresses', () => {
     expect(hashForRoute({ kind: 'trend', id: 'theme-1', tab: 'report', run: 'research-2' })).toBe('#/trend/theme-1/report?run=research-2');
     expect(hashForRoute({ kind: 'trend', id: 'theme-1' })).toBe('#/trend/theme-1');
   });
+});
+
+it('opens the evidence for a numbered citation without exposing research identifiers', () => {
+  page({ ...waiting, description: 'Practitioners discussed this (c8).', sourceGroups:{ c8:[{author:'Sam',platform:'linkedin',url:'https://linkedin.com/posts/a'}] } });
+  expect(screen.queryByText(/c8/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Show source 1'}));
+  expect(screen.getByRole('link',{name:/Sam/})).toHaveAttribute('href','https://linkedin.com/posts/a');
 });

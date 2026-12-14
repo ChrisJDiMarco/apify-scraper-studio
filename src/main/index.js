@@ -2250,6 +2250,25 @@ handle('studio:creatorPage', async (_, input = {}) => {
   return creatorPages.edit(input, context);
 });
 
+function editorialDesk(request) {
+  const viewer = access.currentViewer();
+  const workspaceId = contentWorkspace.activeWorkspaceId();
+  const members = new Map();
+  for (const member of teamStore.listMembers()) {
+    if (member.disabled) continue;
+    const identity = teamStore.identityFor(member,'link');
+    if (!identity?.role) continue;
+    const person = access.viewerFor(identity,{workspaceId});
+    if ((!person.workspaceId || person.workspaceId === workspaceId) && person.allowed.includes('readEditorialDesk')) members.set(person.id,person);
+  }
+  if (!viewer.preview) members.set(viewer.id,viewer);
+  const base = publicState();
+  const project = who => access.project(base,who).contentStudio;
+  return contentWorkspace.editorialDesk({ viewer, members, project, request });
+}
+handle('studio:readEditorialDesk', () => editorialDesk());
+handle('studio:updateEditorialDesk', (_, payload) => editorialDesk(payload || {}));
+
 const studioMethods = ['saveChannelReference', 'readChannelReference', 'removeChannelReference', 'readChannelSettings', 'saveChannelKnowledge', 'saveCustomChannel', 'saveChannelAssetType', 'saveChannelFormatExamples', 'removeCustomChannel', 'saveChannelInstructions', 'revertChannelInstructions', 'contentCatalog', 'selectContentWorkspace', 'saveContentWorkspace', 'saveResearchProgram', 'startResearchRun', 'approveResearchThemes', 'decideResearchTheme', 'setTrendArchived', 'continueResearchRun', 'createContentRun', 'cancelStudioRun', 'retryStudioRun', 'readStudioRun', 'readProgramInfluencers', 'decideProgramInfluencer', 'exportStudioRun', 'readStudioAsset', 'openStudioAsset', 'importStudioSource', 'publishStudioRun', 'saveWorkspaceTaxonomy', 'saveReferenceDoc', 'readReferenceDoc', 'deleteReferenceDoc', 'importProductRegistry', 'estimateResearchProgram', 'setThemeStatus', 'planAssetKit', 'createAssetKit', 'readBrandImage', 'setBrandImageRole', 'removeBrandImage', 'editStudioAsset', 'restoreStudioAsset', 'estimateQuickScan', 'startQuickScan', 'readTrendHistory', 'readTrendPosts', 'readShareOfVoice', 'readShareOfVoiceOverview', 'configureShareOfVoice', 'saveShareOfVoice', 'importShareOfVoice', 'listPrompts', 'readPrompt', 'previewPrompt', 'diffPromptVersions', 'estimatePromptTest', 'savePromptVersion', 'revertPrompt', 'testPrompt', 'setPromptLock', 'setAssetStatus', 'recordTrendPublication', 'readPublicationResults', 'refreshLinkedInPublication', 'readTrendOpportunities', 'readMarketBriefing', 'savePublicationObservation', 'savePublicationReminder'];
 // Work that spends checks first that every connection and model it will use is ready (ai-connections.js preflight): the
 // tasks it resolves now (a run's own snapshot for continue and retry), each checked on its own connection.

@@ -130,6 +130,7 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram =
       const by = run.decisionsBy?.[theme.id];
       const decidedBy = by ? { name: String(by.name || ''), at: by.at || null, auto: by.id === 'system', note: typeof by.note === 'string' ? by.note : '', channels: list(by.channels).filter((id) => typeof id === 'string') } : null;
       ready.set(key, {
+        sourceGroups: theme.sourceGroups, editorial: theme.editorial && { kind: theme.editorial.kind, newInformation: theme.editorial.newInformation, reason: theme.editorial.reason, freshPosts: theme.editorial.freshPosts, freshAuthors: theme.editorial.freshAuthors },
         themeId: theme.id, name: theme.name || tracked.name || 'Untitled trend', description: theme.description || tracked.description || '',
         category: theme.scoring?.taxonomy?.category && theme.scoring.taxonomy.category !== 'UNMAPPED' ? theme.scoring.taxonomy.category : theme.taxonomyCategory || '',
         priorityTier: tier, priority: PRIORITY[tier] || null, evidenceCount: Number(theme.evidenceCount ?? list(theme.evidenceIds).length) || 0,
@@ -168,7 +169,7 @@ function buildChannelView({ contentStudio = {}, adoptions = [], channelId = null
   const runs = kitRuns.map((run) => publicKitRun(run, channelId, editionId));
   const themeOfRun = new Map(kitRuns.map((run) => [run.id, run.kit.themeId || null]));
   const assets = list(contentStudio.assets).filter((asset) => themeOfRun.has(asset.runId) && folderOf(asset.deliverableId, editionId) === channelId).sort(newestFirst('createdAt'))
-    .map((asset) => ({ id: asset.id, runId: asset.runId, themeId: themeOfRun.get(asset.runId), deliverableId: asset.deliverableId, title: asset.title || '', kind: asset.kind || 'text', format: asset.format || '', createdAt: asset.createdAt || '', variantIndex: Number.isInteger(asset.variantIndex) ? asset.variantIndex : null, edited: editedOf(asset), status: ASSET_STATUSES.has(asset.reviewStatus) ? asset.reviewStatus : 'draft', link: asset.review?.status === 'published' && typeof asset.review.link === 'string' ? asset.review.link : '' }));
+    .map((asset) => ({ id: asset.id, runId: asset.runId, themeId: themeOfRun.get(asset.runId), ...(asset.guidance ? { guidance:asset.guidance } : {}), deliverableId: asset.deliverableId, title: asset.title || '', kind: asset.kind || 'text', format: asset.format || '', createdAt: asset.createdAt || '', variantIndex: Number.isInteger(asset.variantIndex) ? asset.variantIndex : null, edited: editedOf(asset), status: ASSET_STATUSES.has(asset.reviewStatus) ? asset.reviewStatus : 'draft', link: asset.review?.status === 'published' && typeof asset.review.link === 'string' ? asset.review.link : '' }));
   // Sets and file counts per trend, grouped once (newest first, as runs are).
   const runsByTheme = new Map(); const assetCounts = new Map();
   for (const run of runs) { const key = run.kit.themeId; let rows = runsByTheme.get(key); if (!rows) { rows = []; runsByTheme.set(key, rows); } rows.push(run); }
@@ -186,7 +187,7 @@ function buildChannelView({ contentStudio = {}, adoptions = [], channelId = null
     const routed = list(trend.decidedBy?.channels); const forUs = routed.includes(channelId); const mayReadBrief = !routed.length || forUs; const offered = trend.surfaced || mayReadBrief;
     const decided = mayReadBrief ? trend.decidedBy : null;
     return {
-      themeId: trend.themeId, name: trend.name, description: trend.description, priority: trend.priority, category: trend.category, evidenceCount: trend.evidenceCount, readyAt: trend.readyAt,
+      themeId: trend.themeId, researchRunId: trend.researchRunId, programName: trend.programName, name: trend.name, description: trend.description, ...(trend.sourceGroups && { sourceGroups:trend.sourceGroups }), ...(trend.editorial && { editorial:JSON.parse(JSON.stringify(trend.editorial)) }), priority: trend.priority, category: trend.category, evidenceCount: trend.evidenceCount, readyAt: trend.readyAt,
       primaryReportId: mayReadBrief ? trend.primaryReportId : null, reportAssets: mayReadBrief ? trend.reportAssets : [],
       ...(trend.surfaced ? { surfaced: true, hasUpdate: trend.hasUpdate, change: trend.change, source: trend.source } : {}), adoption, isNew: !adoption && !earlier && offered, earlier, briefEditedAt: trend.briefEditedAt,
       latestRun: cardRun(own), runCount: own.length, assetCount: assetCounts.get(trend.themeId) || 0,

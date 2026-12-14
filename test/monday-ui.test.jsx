@@ -145,7 +145,7 @@ describe('Monday.com on trend cards and pages', () => {
     rerender(<ViewerContext.Provider value={editor}><MondayStatusLine monday={{ connected: false, link: null, items: {} }} api={calls} /></ViewerContext.Provider>);
     expect(container).toBeEmptyDOMElement();
     rerender(<ViewerContext.Provider value={{ role: 'admin', base: 'admin' }}><MondayStatusLine monday={{ connected: false, link: null, items: {} }} api={calls} canSetup /></ViewerContext.Provider>);
-    expect(screen.getByRole('button', { name: 'Connect Monday.com' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect Monday.com' })).not.toBeInTheDocument();
     rerender(<ViewerContext.Provider value={{ ...editor, preview: true, roleAllowed: editor.allowed, allowed: ['readMondaySyncLog'] }}><MondayStatusLine monday={monday({})} api={calls} /></ViewerContext.Provider>);
     expect(screen.getByRole('button', { name: /Sync now/ })).toBeDisabled();
     rerender(<ViewerContext.Provider value={editor}><MondayStatusLine monday={undefined} api={calls} /></ViewerContext.Provider>);

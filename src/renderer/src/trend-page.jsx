@@ -1,3 +1,4 @@
+import { Assign } from './editorial-desk.jsx';
 import { useState } from 'react';
 import { moveTab } from './tab-keys.js';
 // A trend's one page: what it is, where it stands and its one next step in the header, then tabs for the overview, the
@@ -43,13 +44,16 @@ export function StageChip({ stage }) {
   return <span className="stage-chip" data-tone={stage.tone}>{stage.tone === 'working' && <LoaderCircle className="spin" size={12} aria-hidden="true" />}{stage.tone === 'attention' && <TriangleAlert size={12} aria-hidden="true" />}{stage.label}</span>;
 }
 
-export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, shareTrend, channels, renderDoc, renderAssets }) {
+export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses = [], onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, shareTrend, channels, renderDoc, renderAssets, channelActions, requestReport }) {
   const [sharing, setSharing] = useState(false);
-  const shown = tabBlocked(card, tab) ? 'overview' : tab;
+  const shown = tab;
+  const missing = tabBlocked(card, tab);
+  const groups = Object.entries(card.sourceGroups || {});
+  const explain = channelActions ? 'An editor can create the report and toolkit together. Channel drafts follow once the report is ready.' : missing;
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
   const nextId = stage?.next?.id;
   const next = nextId === 'open-assets' || (nextId === 'make-assets' && shown !== 'overview') ? null : stage?.next;
-  const metadata = [card.programName, card.evidenceCount ? plural(card.evidenceCount, 'source') : ''].filter(Boolean).join(' · ');
+  const metadata = [card.programName, card.evidenceCount ? plural(card.evidenceCount, 'matching post') : ''].filter(Boolean).join(' · ');
   const facts = [
     ['Research program', card.programName],
     ['Found', card.discoveredAt ? formatDate(card.discoveredAt) : ''],
@@ -60,7 +64,14 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
     ['Keywords', list(card.keywords).join(', ')],
   ].filter(([, value]) => value);
   const editorial = card.editorial;
-  const notes = trendNotes(card.description);
+  const notes = trendNotes(card.description, true);
+  const citations = refs => refs.map(key => {
+    const n = groups.findIndex(([ref]) => ref === key) + 1;
+    return n ? <button key={key} className="studio-link" aria-label={'Show source '+n} onClick={() => {
+      const node = document.getElementById('trend-source-'+n);
+      if (node) { node.open = true; node.querySelector('summary')?.focus(); }
+    }}> [{n}]</button> : null;
+  });
   const editorialLabel = editorialStatus(card);
   const otherRuns = list(runs).filter((row) => row.runId !== card.runId);
   return <div className="simple-page trend-page" data-stage={stage?.id}>
@@ -71,6 +82,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
         <div className="trend-page-context-actions">
           {otherRuns.length > 0 && <label className="trend-page-run"><span className="sr-only">Research run</span><select value={card.runId} onChange={(event) => onRun?.(event.target.value)}>{list(runs).map((row) => <option key={row.runId} value={row.runId}>{[row.discoveredAt ? formatDate(row.discoveredAt) : 'Undated', row.programName].filter(Boolean).join(' · ')}</option>)}</select></label>}
           {card.editorialFlow && card.decision === 'approved' && shareTrend && <button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => setSharing(true)}><Send size={15} aria-hidden="true" />Share with a channel</button>}
+          <Assign api={api} kind="trend" id={card.themeId} runId={card.runId} type="Trend review" />
           {onCopyLink && <button type="button" className="simple-quiet trend-copy-link" onClick={onCopyLink}><Link2 size={15} aria-hidden="true" /><span>Copy trend link</span></button>}
           {onAddToBriefing && <button type="button" className="simple-quiet" onClick={() => onAddToBriefing(card.themeId)}>Add to briefing</button>}
         </div>
@@ -96,7 +108,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
         {TREND_PAGE_TABS.map(([id, label, compact]) => {
           const blocked = tabBlocked(card, id);
           const assetCount = id === 'assets' ? Number(card.assetCount) : 0;
-          return <button type="button" role="tab" key={id} id={`trend-tab-${id}`} aria-label={assetCount > 0 ? `${label}, ${plural(assetCount, 'file')}` : label} aria-selected={shown === id} aria-controls="trend-panel" tabIndex={shown === id ? 0 : -1} disabled={Boolean(blocked)} title={blocked || undefined} onClick={() => onTab?.(id)}>
+          return <button type="button" role="tab" key={id} id={`trend-tab-${id}`} aria-label={assetCount > 0 ? `${label}, ${plural(assetCount, 'file')}` : label} aria-selected={shown === id} aria-controls="trend-panel" tabIndex={shown === id ? 0 : -1} title={blocked ? channelActions ? explain : blocked : undefined} onClick={() => onTab?.(id)}>
             {compact ? <><span className="trend-tab-wide">{label}</span><span className="trend-tab-compact">{compact}</span></> : label}
             {assetCount > 0 && <span className="trend-tab-count" aria-hidden="true">{number(assetCount)}</span>}
           </button>;
@@ -104,12 +116,23 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
       </div>
     </header>
 
+    {channelActions}
     <div id="trend-panel" role="tabpanel" aria-labelledby={`trend-tab-${shown}`} className="trend-page-panel">
+      {missing && <section className="wb-card"><h2>{shown === 'assets' ? 'Create channel assets' : shown === 'report' ? 'Trends report' : 'Editorial toolkit'}</h2>
+        <p>{explain}</p>
+        {requestReport ? <button className="simple-quiet" type="button" {...writeProps(viewer, busy)} onClick={requestReport}>Request report</button>
+          : next && onNext && <p>{next.label} above to continue. You can review the estimate before generation.</p>}
+      </section>}
       {shown === 'overview' && <div className="trend-overview">
         <div className="trend-overview-main">
-          {notes.map(({ title, text }, index) => title
-            ? <section className="trend-overview-note" key={index}><h2>{title}</h2><p>{text}</p></section>
-            : <p className="trend-overview-summary" key={index}>{text}</p>)}
+          {notes.map(({ title, text, refs }, index) => title
+            ? <section className="trend-overview-note" key={index}><h2>{title}</h2><p>{text}{citations(refs)}</p></section>
+            : <p className="trend-overview-summary" key={index}>{text}{citations(refs)}</p>)}
+          {groups.length > 0 && <section aria-label="Supporting sources"><h2>Supporting sources</h2>
+            {groups.map(([key, links], i) => <details key={key} id={'trend-source-'+(i+1)}><summary>Source {i + 1} · {plural(links.length, 'post')}</summary>
+              {links.map(post => <p key={post.url}><a href={post.url} target="_blank" rel="noreferrer">{[post.author, post.platform, post.publishedAt && formatDate(post.publishedAt)].filter(Boolean).join(' · ') || 'Open post'}</a></p>)}</details>)}
+          </section>}
+          {card.source && /^https?:\/\//.test(card.source) && <a href={card.source} target="_blank" rel="noreferrer">Open source</a>}
           {notes.length > 0 && postsApi && card.evidenceCount > 0 && <TrendPosts key={card.key} api={postsApi} card={card} cited />}
           {card.judgement?.reason && !editorialLabel && <section aria-label={card.stage === 'potential' ? 'Why it needs review' : 'What changed'}>
             <h2>{card.stage === 'potential' ? 'Why it needs review' : 'What changed'}</h2>
@@ -119,7 +142,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
           {card.reportSkipped && <p>No report was generated for this trend.</p>}
           {card.breakingNews && <section aria-label={card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}>
             <h2>{card.breakingNews.officialUpdateId ? 'Confirmed Google update' : 'Possible breaking news'}</h2>
-            {!card.breakingNews.officialUpdateId && <><p><strong>{card.breakingNews.headline}</strong></p><p>{card.breakingNews.development}</p></>}
+            {!card.breakingNews.officialUpdateId && <><p><strong>{card.breakingNews.headline}</strong></p><p>{stripEvidenceReferences(card.breakingNews.development)}</p></>}
             {list(card.breakingNews.sources).map((source, index) => /^https:\/\//i.test(source.url || '') && <p key={source.url}>
               <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(source.url); } }}>{source.platform === 'google' ? 'View Google’s announcement' : `${PLATFORM[source.platform] || 'Source'} ${index + 1}`}</a>
             </p>)}
@@ -127,8 +150,8 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
           {editorialLabel && <section className="trend-follow-up" aria-label="What changed">
             <h2>What changed</h2>
             <p><strong>{editorialLabel}</strong></p>
-            {editorial.newInformation && <p>{stripEvidenceReferences(editorial.newInformation)}</p>}
-            {editorial.reason && editorial.reason !== editorial.newInformation && <p>{stripEvidenceReferences(editorial.reason)}</p>}
+            {editorial.newInformation && !notes.some(note => note.text === stripEvidenceReferences(editorial.newInformation)) && <p>{stripEvidenceReferences(editorial.newInformation)}{citations([...new Set(editorial.newInformation.match(/\bc\d+\b/g) || [])])}</p>}
+            {editorial.reason && editorial.reason !== editorial.newInformation && !notes.some(note => note.text === stripEvidenceReferences(editorial.newInformation)) && <p>{stripEvidenceReferences(editorial.reason)}</p>}
             {editorial.freshPosts > 0 && <p className="trend-follow-up-meta">{plural(editorial.freshPosts, 'fresh post')}{editorial.freshAuthors > 0 ? ` from ${plural(editorial.freshAuthors, 'author')}` : ''} in the cited evidence</p>}
             {postsApi && editorial.evidenceIds?.length > 0 && <TrendPosts key={card.key} api={postsApi} card={card} followUp />}
             {earlierCoverage.map(({ prior, destination }) => <p key={`${prior.runId}:${prior.themeId}`}>
@@ -143,7 +166,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
             {report || toolkit ? <div className="simple-report-list">
               {[[report, 'report', 'Trends report', 'What people are saying, with the evidence.'], [toolkit, 'toolkit', 'Editorial toolkit', 'Angles, headlines and briefs for writers.']].filter(([asset]) => asset).map(([asset, id, label, hint]) => <button type="button" key={asset.id} onClick={() => onTab?.(id)}><span className="simple-doc-icon"><FileText size={18} aria-hidden="true" /></span><span><strong>{label}</strong><small>{hint}</small></span></button>)}
               <button type="button" onClick={() => onTab?.('assets')}><span className="simple-doc-icon"><Images size={18} aria-hidden="true" /></span><span><strong>Channel assets</strong><small>{Number(card.assetCount) > 0 ? `${plural(card.assetCount, 'file')} made from the report.` : 'None made yet.'}</small></span></button>
-            </div> : <p className="trend-overview-none">{tabBlocked(card, 'report')}</p>}
+            </div> : <p className="trend-overview-none">{channelActions ? explain : tabBlocked(card, 'report')}</p>}
           </section>
           <section aria-labelledby="trend-uses-title">
             <h2 id="trend-uses-title">Channels using it</h2>
@@ -154,8 +177,8 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
         </div>
         {facts.length > 0 && <aside className="trend-facts" aria-label="About this trend"><dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></aside>}
       </div>}
-      {(shown === 'report' || shown === 'toolkit') && renderDoc?.(docOf(card, shown).id)}
-      {shown === 'assets' && renderAssets?.((report || toolkit).id)}
+      {!missing && (shown === 'report' || shown === 'toolkit') && renderDoc?.(docOf(card, shown).id)}
+      {!missing && shown === 'assets' && renderAssets?.((report || toolkit).id)}
     </div>
   </div>;
 }

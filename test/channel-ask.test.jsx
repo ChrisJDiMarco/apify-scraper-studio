@@ -51,7 +51,7 @@ describe('Ask AI in the channel layout', () => {
     expect(button.querySelector('kbd')).toHaveTextContent(/^(⌘J|Ctrl\+J)$/);
     expect(button).toHaveAttribute('aria-keyshortcuts', expect.stringMatching(/^(Meta|Control)\+J$/));
     // Programs are read-only for channel owners; Ask AI stays with the actions, as in Simple.
-    expect(within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('button').map((row) => row.textContent.replace(/\d+$/, ''))).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Calendar', 'My channel']);
+    expect(within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('button').map((row) => row.textContent.replace(/\d+$/, ''))).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'My plan', 'My channel']);
     fireEvent.click(button);
     expect(await screen.findByRole('heading', { name: 'What can I help with?' })).toBeInTheDocument();
     expect(button).toHaveAttribute('aria-current', 'page');
@@ -80,7 +80,7 @@ describe('Ask AI in the channel layout', () => {
       await screen.findByRole('heading', { level: 1, name: 'Trends for Semrush Blog' });
       const bottom = document.querySelector('.studio-bottom-nav');
       const ask = within(bottom).getByRole('button', { name: 'Ask AI' });
-      expect(within(bottom).getAllByRole('button').map((row) => row.textContent.replace(/^\d+|\d+$/g, ''))).toEqual(['Home', 'Programs', 'Trends', 'Assets', 'Calendar', 'Channel', 'Ask AI']);
+      expect(within(bottom).getAllByRole('button').map((row) => row.textContent.replace(/^\d+|\d+$/g, ''))).toEqual(['Home', 'Programs', 'Trends', 'Assets', 'My plan', 'Channel', 'Ask AI']);
       fireEvent.click(ask);
       expect(await screen.findByRole('heading', { name: 'What can I help with?' })).toBeInTheDocument();
       expect(ask).toHaveAttribute('aria-current', 'page');

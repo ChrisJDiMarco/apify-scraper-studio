@@ -69,6 +69,19 @@ describe('the gate on the browser studio', () => {
     await expect(runtime.invoke('app-meta', undefined, { user: null })).rejects.toMatchObject({ status: 403 });
   });
 
+  it('assigns an accessible trend and prevents a Blog owner from reading or reviewing Social assets', async () => {
+    const desk = await alex('studio:readEditorialDesk');
+    expect(desk.targets).toContainEqual(expect.objectContaining({kind:'trend', id:'theme-citations'}));
+    expect(desk.targets.some(t => t.id === 'asset-kit-social')).toBe(false);
+    const task = { action:'assign', kind:'trend', id:'theme-citations', runId:desk.targets.find(t => t.id === 'theme-citations').runId, type:'Report', owner:'member-riley', priority:'Normal' };
+    const assigned = await alex('studio:updateEditorialDesk',task);
+    expect(assigned.tasks[0].status).toBe('Assigned');
+    const received = await riley('studio:readEditorialDesk');
+    expect(received.tasks[0].id).toBe(assigned.tasks[0].id);
+    await riley('studio:updateEditorialDesk',{action:'update',task:assigned.tasks[0].id,status:'In progress'});
+    expect((await alex('studio:readEditorialDesk')).tasks[0].status).toBe('In progress');
+    await expect(alex('studio:updateEditorialDesk',{action:'feedback',id:'asset-kit-social',decision:'Approve',reason:'Lead with data'})).rejects.toThrow();
+  });
   it('keeps a channel owner to their own channel', async () => {
     await expect(alex('save-settings', { aiProvider: 'claude' })).rejects.toMatchObject({ status: 403, message: 'Only an admin can do that.' });
     await expect(alex('studio:startResearchRun', { programId: 'program-pulse' })).rejects.toMatchObject({ status: 403, message: 'Only editors and admins can do that. Ask an admin if you need it.' });
@@ -95,7 +108,7 @@ describe('the gate on the browser studio', () => {
   it('makes a channel owner’s set with their channel’s files and the server’s own budget', async () => {
     const plan = await chris('studio:planAssetKit', { source: { kind: 'report', assetId: 'asset-toolkit' }, deliverableIds: ['blogshort', 'bloglong'] });
     const ownPlan = await alex('studio:planAssetKit', { source: { kind: 'report', assetId: 'asset-toolkit' }, deliverableIds: ['social'] });
-    expect(ownPlan).toEqual({ title: TREND, folder: { id: 'blog', name: 'Semrush Blog', items: [expect.objectContaining({ id: 'blogshort' }), expect.objectContaining({ id: 'bloglong' })] }, minutes: expect.any(Number), imagesReady: false, edited: null, earlierSets: [] });
+    expect(ownPlan).toEqual({ direction: expect.objectContaining({angle:TREND,guidance:[]}), title: TREND, folder: { id: 'blog', name: 'Semrush Blog', items: [expect.objectContaining({ id: 'blogshort' }), expect.objectContaining({ id: 'bloglong' })] }, minutes: expect.any(Number), imagesReady: false, edited: null, earlierSets: [] });
     await expect(alex('studio:createAssetKit', { workspaceId: 'general', source: { kind: 'report', assetId: 'asset-toolkit' } })).rejects.toMatchObject({ status: 403 });
     const made = await alex('studio:createAssetKit', { source: { kind: 'report', assetId: 'asset-toolkit' }, deliverableIds: ['social', 'pr'], maxBudgetUsd: 999, imageVariants: 9 });
     expect(made).toMatchObject({ title: TREND, shared: false, kit: { themeId: 'theme-citations' }, jobs: [{ id: 'blogshort' }, { id: 'bloglong' }] });

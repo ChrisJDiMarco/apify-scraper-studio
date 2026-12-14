@@ -88,19 +88,44 @@ function SummaryNumbers({ data, single }) {
   </dl>;
 }
 
-export function ShareOfVoiceHome({ overview, onOpen, onSetup }) {
-  const { data } = overview;
-  const single = data?.rows.length === 1 ? data.rows[0] : null;
+export function ShareOfVoiceHome({ overview, onOpen, onSetup, api, results }) {
+  const [days, setDays] = useState(30);
+  const [short, setShort] = useState(null);
+  const [programId, choose] = useState('');
+  useEffect(() => {
+    if (days !== 7) return;
+    let live = true;
+    api.readShareOfVoiceOverview({ days: 7 }).then(data => {
+      if (live) setShort({ base: overview.data, data });
+    }, () => { if (live) setShort({ base: overview.data, error: true }); });
+    return () => { live = false; };
+  }, [days, api, overview.data]);
+  const result = days === 30 ? overview : short?.base === overview.data ? short || {} : {};
+  const data = result.data;
+  const single = data?.rows.find(row => row.id === programId) || data?.rows.find(row => row.posts) || data?.rows[0];
+  const delta = single?.posts && single.previous?.posts && !single.partial ? 100 * (single.own / single.posts - single.previous.own / single.previous.posts) : null;
   return <section className="voice-roll-card wb-card" aria-label="Share of Conversation summary">
     <header className="voice-roll-header">
-      <div><h2><ChartNoAxesCombined size={20} aria-hidden="true" />Share of Conversation</h2><p>{single?.name || 'All programs'} · Last 30 days</p></div>
+      <div><h2><ChartNoAxesCombined size={20} aria-hidden="true" />Share of Conversation</h2><p>{single?.name || 'All programs'} · Last {days} days</p></div>
       <div className="voice-roll-actions">
+        {data?.rows.length > 1 && <select aria-label="Performance program" value={single.id} onChange={event => choose(event.target.value)}>{data.rows.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select>}
+        {api?.readShareOfVoiceOverview && [7,30].map(value => <button type="button" className={value === days ? 'simple-primary' : 'simple-quiet'} key={value} aria-pressed={days === value} onClick={() => setDays(value)}>{value}d</button>)}
         {single && onSetup && !['setup', 'conversation'].includes(single.status) && <button type="button" className="simple-quiet voice-roll-settings" onClick={() => onSetup(single.id)}><Settings2 size={16} aria-hidden="true" />Tracking settings</button>}
-        <button type="button" className="simple-quiet voice-roll-open" onClick={onOpen}>View dashboard <ArrowRight size={16} aria-hidden="true" /></button>
+        <button type="button" className="simple-quiet voice-roll-open" onClick={onOpen}>{results ? 'View results' : 'View dashboard'} <ArrowRight size={16} aria-hidden="true" /></button>
       </div>
     </header>
-    {data?.score != null && <SummaryNumbers data={data} single={single} />}
-    <OverviewStatus {...overview} onSetup={onSetup} showCoverage={data?.total > 1 && data.measured !== data.total} />
+    {single?.posts > 0 ? <dl className="voice-roll-metrics">
+      <div className="voice-roll-metric voice-roll-feature"><dt>Share of Conversation</dt><dd><strong>{percent(single.own, single.posts)}</strong></dd>
+        <dd className="voice-roll-context">{single.own} of {count.format(single.posts)} on-topic posts mention {single.ownName}</dd>
+        <dd className="voice-roll-context">{delta == null ? 'No comparable prior period' : (delta > 0 ? '+' : '') + delta.toFixed(1) + ' pp vs previous ' + days + ' days'}</dd></div>
+      <div className="voice-roll-metric"><dt>Competitive share <VoiceMetricInfo label="competitive share">{competitiveHelp}</VoiceMetricInfo></dt>
+        <dd><strong>{single.brandCount > 1 ? percent(single.own, single.mentions) : '—'}</strong></dd>
+        {single.rank && <dd className="voice-roll-context">Rank {single.rank} of {single.brandCount} tracked brands</dd>}</div>
+      <div className="voice-roll-metric"><dt>Daily share</dt><dd><svg width="132" height="36" role="img" aria-label="Daily share of conversation" viewBox="0 0 132 36">
+        {single.series?.map((value,i) => value != null && <rect key={i} fill="currentColor" x={i*132/days} y={35-34*value} width={132/days-1} height={1+34*value}><title>{percent(value,1)}</title></rect>)}</svg></dd>
+        <dd className="voice-roll-context">{single.partial && 'Partial coverage · '}{single.refreshedAt ? 'Updated ' + new Date(single.refreshedAt).toLocaleString() : 'Through ' + data.end}</dd></div>
+    </dl> : data?.score != null && <SummaryNumbers data={data} single={single} />}
+    <OverviewStatus {...result} retry={days === 30 ? overview.retry : () => setDays(30)} onSetup={onSetup} showCoverage={data?.total > 1 && data.measured !== data.total} />
   </section>;
 }
 

@@ -278,7 +278,8 @@ describe('roles', () => {
     const viewer = { id: 'member-owner', name: 'Alex', role: 'channel', base: 'channel', channelId: 'blog', allowed: ['openReportDoc', 'closeReportDoc', 'listReportNotes', 'saveReportNote', 'resolveReportNote', 'deleteReportNote', 'readStudioAsset'] };
     const api = liveApi({ readStudioAsset: vi.fn(async () => ({ markdown: MARKDOWN })), openReportDoc: vi.fn(async () => ({ markdown: MARKDOWN, yState: '', versions: [], canEdit: false, canNote: true, editors: [] })) });
     render(<ViewerContext.Provider value={viewer}><ChannelBriefReader api={api} trend={{ themeId: 'theme-aio', name: 'AI Overviews', primaryReportId: asset.id }} onClose={() => {}} /></ViewerContext.Provider>);
-    const page = await screen.findByRole('document', { name: 'The brief for AI Overviews' });
+    fireEvent.click(screen.getByRole('tab',{ name:'Editorial toolkit' }));
+    const page = await screen.findByRole('document', { name: 'AI Overviews' });
     await waitFor(() => expect(page).toHaveTextContent('Zero-click'));
     expect(screen.queryByRole('textbox', { name: /Text of/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Saving…')).not.toBeInTheDocument();

@@ -254,6 +254,7 @@ export function SimpleMode({ api: apiIn, state, meta, busy, loading, notice, err
   // Trends shows one research program's trends, or all of them (remembered for this person on this device). Picking one
   // also makes it the program Find new trends runs.
   const [trendProgram, setTrendProgramState] = useState(() => readChoice(viewer, 'trends.program', ''));
+  useEffect(() => { if (marketBriefing?.landing) setTrendProgramState(''); },[marketBriefing?.landing]);
   const shownProgram = programs.some((row) => row.id === trendProgram) ? trendProgram : '';
   const setTrendProgram = (id) => { setTrendProgramState(id); saveChoice(viewer, 'trends.program', id); if (id) setProgramId(id); };
   const inProgram = (row) => !shownProgram || row.programId === shownProgram;
@@ -501,12 +502,13 @@ function SimpleTrends({ reviewRequested = false, onOpenTracker, board, waiting, 
   // The editorial feed opens to Recommended the first time, then honors an explicit view choice.
   const layoutPreference = board.editorialFlow ? 'trends.editorial-layout' : 'trends.layout';
   const [layout, setLayout] = useState(() => {
+    if (marketBriefing?.landing) return 'opportunities';
     const saved = readChoice(viewer, layoutPreference, '');
     if (board.editorialFlow) return reviewRequested || saved === 'list' ? 'list' : 'recommended';
     if (saved) return saved === 'board' ? 'board' : 'list';
     try { return localStorage.getItem('simple.trends.layout') === 'board' ? 'board' : 'list'; } catch { return 'list'; }
   });
-  const [opportunityTrend, setOpportunityTrend] = useState('');
+  const [opportunityTrend, setOpportunityTrend] = useState(marketBriefing?.landing?.trend || '');
   const recommended = layout === 'recommended';
   const editorialList = Boolean(board.editorialFlow && layout === 'list');
   const chooseLayout = (next) => { setLayout(next); if (next !== 'opportunities') saveChoice(viewer, layoutPreference, next); };

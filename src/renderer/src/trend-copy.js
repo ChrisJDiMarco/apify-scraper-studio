@@ -7,7 +7,10 @@ const SECTION_NAMES = {
 };
 
 export function stripEvidenceReferences(value) {
-  return String(value || '').replace(/\s*(\([^()\n]+\)|\[[^\[\]\n]+\])/g, (match, reference) => {
+  return String(value || '')
+    .replace(/https?:\/\/[^\s)\]]+?(?=[.,;!?]?(?:\s|$|[)\]]))/gi, '')
+    .replace(/\s*\b[cp]\d+\b/g, '')
+    .replace(/\s+([.,])/g, '$1').replace(/\s*(\([^()\n]*\)|\[[^\[\]\n]*\])/g, (match, reference) => {
     const remainder = reference.slice(1, -1)
       .replace(/\bc\d+\s+p\d+(?:\s*,\s*p\d+)*/gi, '')
       .replace(/\bevidence-[\w-]+\b|\be\d{1,3}\b/gi, '')
@@ -18,14 +21,15 @@ export function stripEvidenceReferences(value) {
 
 const capitalize = value => value.replace(/^\p{Ll}/u, letter => letter.toUpperCase());
 
-export function trendNotes(value) {
+export function trendNotes(value, withSources = false) {
+  const references = raw => withSources ? { refs: [...new Set(raw.match(/\bc\d+\b/g) || [])] } : {};
   const pieces = String(value || '').replace(/\*\*/g, '').trim()
     .split(/(?:^|\s)(?:[-*]\s+)?(Observation|Inference|Proposal|Limits):\s*/gi);
   const preface = stripEvidenceReferences(pieces[0]).trim();
-  const sections = preface ? [{ title: '', text: preface }] : [];
+  const sections = preface ? [{ title: '', text: preface, ...references(pieces[0]) }] : [];
   for (let index = 1; index < pieces.length; index += 2) {
     const text = stripEvidenceReferences(pieces[index + 1]).trim();
-    if (text) sections.push({ title: SECTION_NAMES[pieces[index].toLowerCase()], text: capitalize(text) });
+    if (text) sections.push({ title: SECTION_NAMES[pieces[index].toLowerCase()], text: capitalize(text), ...references(pieces[index + 1]) });
   }
   return sections;
 }

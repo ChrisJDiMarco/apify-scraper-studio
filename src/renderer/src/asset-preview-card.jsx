@@ -1,3 +1,4 @@
+import { Assign } from './editorial-desk.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Clapperboard, FileText, Image as ImageIcon, Mail, MessageSquareText, PenLine } from 'lucide-react';
 import { statusLabel, statusOf } from './asset-editor.jsx';
@@ -94,7 +95,9 @@ export function AssetPreviewDetails({ api, item, source, busy, problem, onOpenFi
       {item.createdAt && <div><dt>Made</dt><dd>{formatDate(item.createdAt)}</dd></div>}
     </dl>
     {problem && <p className="results-error" role="alert">{problem}</p>}
+    {item.asset?.guidance?.map(text => <p key={text}>LinkedIn guidance used · {text}</p>)}
     <div className="asset-inspector-actions">
+      {item.asset?.id && <Assign api={api} kind="asset" id={item.asset.id} type="Draft review" />}
       <button type="button" className="studio-quiet simple-quiet" disabled={busy} onClick={onOpenFile}>{item.kind === 'video' ? 'Play video' : 'Open asset'}<ArrowRight size={14} aria-hidden="true" /></button>
       {action && <button type="button" className="simple-primary" {...action.props} onClick={action.onClick}>{action.label}</button>}
       {onRelated && <button type="button" className="studio-link simple-link" disabled={busy} onClick={onRelated}>Related assets<ArrowRight size={14} aria-hidden="true" /></button>}
