@@ -44,6 +44,17 @@ function harness({ configure = {}, root } = {}) {
 }
 
 describe('durable paid Actor collection', () => {
+  it.each([[15, 'complete'], [30, 'capped']])('tracks a profile with %i posts in a LinkedIn batch', async (count, status) => {
+    const items = Array.from({ length: count }, (_, i) => ({ type: 'post', id: String(i), content: 'LinkedIn example ' + i,
+      author: { publicIdentifier: 'one', name: 'One' }, linkedinUrl: 'https://www.linkedin.com/posts/one-' + i,
+      postedAt: { date: '2026-12-14T10:00:00Z' } }));
+    const h = harness({ configure: { items } });
+    const result = await h.host.collect(h.request({ coverage: { sources: {} }, program: program({
+      window: { startAt: '2026-12-13T10:00:00Z', endAt: '2026-12-14T12:00:00Z' },
+      sourceGroups: [{ platform: 'linkedin-profile', targets: ['https://linkedin.com/in/one', 'https://linkedin.com/in/two'] }],
+    }) }));
+    expect(result.receipt.sourceCoverage).toMatchObject([{ status, targetCount: 2 }]);
+  });
   it('recovers only a known failed source under the same cap and reuses the recovery on retry', async () => {
     let rejectReddit = false;
     const h = harness({ configure: { onStart: (record) => {
@@ -153,7 +164,7 @@ describe('durable paid Actor collection', () => {
     const inputs = Object.fromEntries(h.calls.starts.map(call => [call.actorId, call.input]));
     expect(inputs['apidojo/twitter-scraper-lite'].searchTerms[0]).toMatch(/^from:author1 since:\d{4}-\d{2}-\d{2}$/);
     expect(inputs['trudax/reddit-scraper-lite']).toMatchObject({ startUrls: [{ url: 'https://www.reddit.com/r/seo/new/' }], maxPostCount: 300, scrollTimeout: 300, skipComments: true });
-    expect(inputs['harvestapi/linkedin-profile-posts']).toMatchObject({ targetUrls: ['https://www.linkedin.com/in/someone/'], maxPosts: 15 });
+    expect(inputs['harvestapi/linkedin-profile-posts']).toMatchObject({ targetUrls: ['https://www.linkedin.com/in/someone/'], maxPosts: 30 });
   });
   it('refuses automatic retry when the start response was lost and the charging outcome is unknown', async () => {
     const h = harness({ configure: { onStart: () => { throw new Error('Connection lost after provider accepted POST'); } } });

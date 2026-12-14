@@ -488,7 +488,7 @@ Models: Claude Fable 5.1, Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 4.5. 
 | **Classification engagement thresholds** | X 20, LinkedIn 1, Reddit 1 | Minimum score to be tagged |
 | **X handles per Apify run** | 5 | Fewer is cheaper per tweet |
 | **X tweet ceiling per handle** | 50 | A cost ceiling; the per-author cap applies after |
-| **LinkedIn posts per profile** | 15 | Posts requested per profile |
+| **LinkedIn posts per profile** | 30 | Posts requested per profile |
 | **LinkedIn profiles per Apify run** | 100 | Profiles per LinkedIn job |
 | **Reddit posts per subreddit** | 300 | A listing stops after this many posts |
 | **Reddit scroll time (seconds)** | 300 | How long each listing scrolls back |
@@ -816,7 +816,7 @@ Planning uses Apify list prices (checked October 2026):
 | Reddit: `trudax/reddit-scraper-lite` | $0.004 per result, plus $0.02 per job | $0.04 |
 | LinkedIn keyword search: `supreme_coder/linkedin-post` | about $0.005 per result | $0.01 |
 
-- **Worst case** assumes every account and subreddit returns its maximum: 50 tweets per handle, 15 posts per profile, and for Reddit the smaller of 1.5× the target and 300 posts per subreddit, per group. Typical runs cost less, because many accounts post less and listings stop at the window start.
+- **Worst case** assumes every account and subreddit returns its maximum: 50 tweets per handle, 30 LinkedIn posts per profile by default, and for Reddit the smaller of 1.5× the target and 300 posts per subreddit, per group. Typical runs cost less, because many accounts post less and listings stop at the window start.
 - **Budget split**: each Apify job gets a share of the collection budget in proportion to its worst-case cost, never below the smallest cap above and at most $100. The share is sent to Apify as that job's spending cap. When it runs out, Apify stops the job and its posts are kept.
 - Below the worst case you see "The $X collection budget is below the worst-case Apify cost of about $Y. Each source stops when its share runs out; typical weeks cost less than the worst case."
 - If the budget can't cover every job's smallest cap, the run won't start: "This source roster needs N Actor jobs and at least $X so every Actor can start. Raise the collection budget."

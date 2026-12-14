@@ -101,13 +101,15 @@ describe('Simple Trends', () => {
       { ...run, id: 'old', createdAt: '2026-12-01T18:00:00Z', discoveredThemes: [historical], decisions: { older: 'approved' } },
     ], marketBriefing: { now: Date.parse(at), data: {
       news: [], recommendations: [{ target, title: current.name, programId: 'p', kind: 'official', reason: 'Teams can update their dashboards.', evidence: { url: readable } }],
-      editorialScans: [{ programId: 'p', program: 'AI search pulse', at, incomplete: true, watched: 0 }],
+      editorialScans: [{ programId: 'p', program: 'AI search pulse', at, incomplete: true, coverageNote: '1 LinkedIn batch reached the collection limit.', watched: 0 }],
       conversations: [{ key: 'old', target, programId: 'p', platform: 'x', url: 'https://x.com/search/status/1', expiresAt: at },
         { key: 'fresh', target, programId: 'p', platform: 'x', url, expiresAt: '2026-12-11T18:00:00Z' }],
     } } });
     expect(screen.getByRole('tab', { name: 'Recommended' })).toHaveAttribute('aria-selected', 'true');
     const recommended = screen.getByRole('region', { name: 'Recommended trends' });
     expect(within(recommended).getByText('Coverage incomplete')).toBeVisible();
+    expect(within(recommended).getByText('AI search pulse · 1 LinkedIn batch reached the collection limit.')).toBeVisible();
+    expect(within(recommended).queryByText(/sources were unavailable/i)).toBeNull();
     expect(within(recommended).getByText('Teams can update their dashboards.')).toBeVisible();
     expect(within(recommended).getByRole('link', { name: 'Read announcement' })).toHaveAttribute('href', readable);
     expect(within(recommended).getByRole('link', { name: 'Join on X' })).toHaveAttribute('href', url);

@@ -82,6 +82,26 @@ const LEGACY_SEMRUSH_BRAND_FIELDS = Object.freeze({
   positioning: 'Explain the practitioner problem and the relevant approved product fit. Treat this as editorial direction, not proof of product features, measured outcomes or corporate positioning claims.',
   editorialRules: 'Enterprise and self-serve products stay separate. Affiliate material uses only explicitly approved self-serve products. Comprehensive evidence reports quote X and LinkedIn sources directly; Reddit is summarized with links. Editorial toolkits contain both enterprise and self-serve angles, five product-agnostic headlines/subheads/hooks each, two Enterprise CTAs and three PLG CTAs. Search Engine Land copy is attributed journalism, not product advertising. PR research excludes Search Engine Land, MarTech, Backlinko, Exploding Topics and Search Engine Roundtable under the supplied workspace policy; no guessed contacts or prior articles.',
 });
+// Use saved job statuses so earlier scans get the same explanation without replaying collection.
+function coverageNote(run) {
+  if (!(run.editorialOutcome?.incomplete || run.analysisCoverageComplete === false || run.collectionReceipt?.coverageComplete === false)) return '';
+  const batches = new Map();
+  for (const source of run.collectionReceipt?.sourceCoverage || []) {
+    if (source.status === 'complete') continue;
+    const platform = { linkedin: 'LinkedIn', reddit: 'Reddit', x: 'X' }[source.platform] || 'source';
+    const key = platform + ':' + source.status;
+    if (!batches.has(key)) batches.set(key, { platform, status: source.status, count: 0 });
+    batches.get(key).count++;
+  }
+  return Array.from(batches.values(), ({ platform, status, count }) => {
+    const label = `${count} ${platform} ${count === 1 ? 'batch' : 'batches'}`;
+    if (status === 'capped') return `${label} reached the collection limit.`;
+    if (status === 'failed') return `${label} failed.`;
+    if (status === 'partial') return `${label} returned partial results.`;
+    return `Coverage could not be verified for ${label}.`;
+  }).join(' ') || 'Coverage could not be verified for the full scan.';
+}
+
 // actor() names the person calling a public method ({ id, name }). It is read once, synchronously, at the start of each
 // public method and passed down: the host's call context also follows background work a call starts, so reading it inside
 // a run would credit later automatic steps to whoever started the run.
@@ -3662,6 +3682,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (latestSocial) result.latestSocialScan = {
         at: latestSocial.createdAt,
         incomplete: latestSocial.analysisCoverageComplete === false || latestSocial.collectionReceipt?.coverageComplete === false,
+        coverageNote: coverageNote(latestSocial),
       };
       const latestScans = new Map();
       const recordScan = run => {
@@ -3686,6 +3707,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       }
       result.editorialScans = Array.from(latestScans.values(), run => ({
         programId: run.programId, program: programs.get(run.programId).name, at: run.createdAt,
+        coverageNote: coverageNote(run),
         incomplete: Boolean(run.editorialOutcome?.incomplete ?? (run.analysisCoverageComplete === false || run.collectionReceipt?.coverageComplete === false)),
         watched: run.editorialOutcome?.watched || 0,
         ...(!run.editorialFlow ? { legacy: true } : {}),
@@ -4698,7 +4720,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     run.message = [
       surfaced ? `${surfaced} new or updated ${surfaced === 1 ? 'trend' : 'trends'}` : !incomplete ? 'No meaningful changes' : '',
       watched ? `${watched} saved to trend history` : '',
-      incomplete ? 'Source coverage was incomplete' : '',
+      incomplete ? coverageNote(run).slice(0, -1) : '',
     ].filter(Boolean).join(' · ') + '.';
   }
 

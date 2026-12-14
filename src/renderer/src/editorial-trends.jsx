@@ -81,7 +81,7 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
     </header>
     {incomplete.length > 0 && <div className="recommended-status recommended-warning" role="status">
       <TriangleAlert size={17} aria-hidden="true" /><div><strong>Coverage incomplete</strong>
-        <p>{incomplete.map(scan => scan.program).join(', ')} · Some sources were unavailable for this scan.</p></div>
+        {incomplete.map(scan => <p key={scan.programId}>{scan.program} · {scan.coverageNote || 'Coverage could not be verified for the full scan.'}</p>)}</div>
     </div>}
     {rows.length > 0 ? <ul className="recommended-list">
       {rows.map(row => {

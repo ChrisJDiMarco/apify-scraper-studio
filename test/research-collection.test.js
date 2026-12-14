@@ -19,15 +19,26 @@ describe('n8n Golden Thread collection plans', () => {
     expect(createHash('sha256').update(JSON.stringify(result)).digest('hex')).toBe('80c7c609f20e43d285742a5139d003d79613bebeec56a913dc83ce701cb6ea03');
   });
   it('plans the full Semrush roster with n8n inputs, concurrent lanes and worst-case budgets', () => {
-    const result = plan({ budgets: { collectionUsd: 60, aiUsd: 5 }, sourceGroups: [{ id: 'x', platform: 'x', targets: Array.from({ length: 382 }, (_, i) => `account${i}`) }, { id: 'li', platform: 'linkedin-profile', targets: Array.from({ length: 515 }, (_, i) => `https://linkedin.com/in/profile-${i}`) }, { id: 'rd', platform: 'reddit', targets: Array.from({ length: 18 }, (_, i) => `community${i}`) }] });
+    const sourceGroups = [{ id: 'x', platform: 'x', targets: Array.from({ length: 382 }, (_, i) => `account${i}`) }, { id: 'li', platform: 'linkedin-profile', targets: Array.from({ length: 515 }, (_, i) => `https://linkedin.com/in/profile-${i}`) }, { id: 'rd', platform: 'reddit', targets: Array.from({ length: 18 }, (_, i) => `community${i}`) }];
+    const result = plan({ budgets: { collectionUsd: 75, aiUsd: 5 }, sourceGroups });
+    const daily = plan({ sourceGroups, targetPerPlatform: 1000, budgets: { collectionUsd: 50, aiUsd: 50 },
+      window: { startAt: '2026-12-13T10:00:00Z', endAt: '2026-12-14T12:00:00Z' } }, { now, coverage: { sources: {} } });
+    expect(daily.jobs).toHaveLength(86);
+    expect(daily.receipt.totalBudgetUsd).toBeLessThanOrEqual(50);
+    expect(daily.jobs.filter(job => job.platform === 'linkedin').map(job => job.recipe.input.maxPosts)).toEqual(Array(6).fill(30));
     expect(result.receipt.platforms.x).toMatchObject({ jobCount: 77, targetCount: 382 });
-    expect(result.receipt.platforms.linkedin).toMatchObject({ jobCount: 6, targetCount: 515, plannedPosts: 7725 });
+    expect(result.receipt.platforms.linkedin).toMatchObject({ jobCount: 6, targetCount: 515, plannedPosts: 15450 });
     // Reddit runs in parallel groups of 6 subreddits (3 × min(4,500, 6 × 300) posts), unlike n8n's single run.
     expect(result.receipt.platforms.reddit).toMatchObject({ jobCount: 3, targetCount: 18, plannedPosts: 5400 });
-    expect(result.receipt.worstCaseUsd).toBeCloseTo(50.86, 1);
-    expect(result.receipt.totalBudgetUsd).toBeLessThanOrEqual(60);
+    expect(result.receipt.worstCaseUsd).toBeCloseTo(66.31, 1);
+    expect(result.receipt.totalBudgetUsd).toBeLessThanOrEqual(75);
     expect(result.jobs.every((job) => job.budgetUsd >= job.worstCaseUsd)).toBe(true);
     for (const job of result.jobs) expect(() => recipeTools.validateRecipe(job.recipe)).not.toThrow();
+  });
+  it('keeps explicit per-profile limits for saved programs and retries', () => {
+    const result = plan({ collection: { linkedinPostsPerProfile: 15 },
+      sourceGroups: [{ platform: 'linkedin-profile', targets: ['https://www.linkedin.com/in/a'] }] });
+    expect(result.jobs[0].recipe.input.maxPosts).toBe(15);
   });
   it('builds X terms exactly like n8n: from:<handle> since:<start>, Latest, generous per-handle ceiling', () => {
     const result = plan({ window: { startDate: '2026-09-30' } }); const job = result.jobs[0];
@@ -55,7 +66,7 @@ describe('n8n Golden Thread collection plans', () => {
   it('builds LinkedIn and Reddit inputs like the n8n Sources nodes, with a longer Reddit scroll', () => {
     const result = plan({ window: { startDate: '2026-09-01', endDate: '2026-09-07' }, sourceGroups: [{ platform: 'linkedin-profile', targets: ['https://www.linkedin.com/in/a?trk=x'] }, { platform: 'reddit', targets: ['marketing', 'seo'] }] });
     const [li, rd] = result.jobs;
-    expect(li.recipe.input).toEqual({ targetUrls: ['https://www.linkedin.com/in/a/'], maxPosts: 15, postedLimitDate: '2026-09-01T00:00:00.000Z', scrapeReactions: false, scrapeComments: false });
+    expect(li.recipe.input).toEqual({ targetUrls: ['https://www.linkedin.com/in/a/'], maxPosts: 30, postedLimitDate: '2026-09-01T00:00:00.000Z', scrapeReactions: false, scrapeComments: false });
     expect(li.recipe.runOptions.timeoutSecs).toBe(5400); expect(li.abortAfterSecs).toBe(5700);
     // n8n scrolled 90s per listing, which reached only 3–4 days back in busy subreddits.
     expect(rd.recipe.input).toEqual({ maxItems: 4500, maxPostCount: 300, maxComments: 75, skipComments: true, scrollTimeout: 300, navigationTimeout: 60, includeMediaLinks: true, includeNSFW: false, skipCommunity: true, skipUserPosts: true, proxy: { useApifyProxy: true, apifyProxyGroups: ['RESIDENTIAL'] }, startUrls: [{ url: 'https://www.reddit.com/r/marketing/new/' }, { url: 'https://www.reddit.com/r/seo/new/' }], postDateLimit: '2026-09-01T00:00:00.000Z', commentDateLimit: '2026-09-01T00:00:00.000Z', ignoreStartUrls: false, debugMode: false });
@@ -82,11 +93,15 @@ describe('n8n Golden Thread collection plans', () => {
     expect(result.jobs[1].recipe.input).toMatchObject({ skipComments: false, maxComments: 3, maxItems: 10000 });
     expect(result.jobs[1]).toMatchObject({ plannedPosts: 300 }); expect(result.jobs[1].worstCaseUsd).toBeCloseTo(0.02 + 300 * 4 * 0.004, 2);
   });
-  it('splits LinkedIn jobs to stay under provider row limits when comments and reactions are on', () => {
-    const result = plan({ sourceGroups: [{ platform: 'linkedin-profile', targets: Array.from({ length: 20 }, (_, i) => `https://linkedin.com/in/p${i}`), options: { includeComments: true, maxComments: 100, includeReactions: true, maxReactions: 100 } }] });
-    expect(result.jobs.every((j) => j.maxItems <= 10000)).toBe(true);
-    expect(result.jobs.flatMap((j) => j.targets)).toHaveLength(20);
-    expect(() => plan({ sourceGroups: [{ platform: 'linkedin-profile', targets: Array.from({ length: 40 }, (_, i) => `https://linkedin.com/in/p${i}`), options: { includeComments: true, maxComments: 100, includeReactions: true, maxReactions: 100 } }] })).toThrow(/100,000/);
+  it('splits LinkedIn jobs and enforces the 100,000 row limit with comments and reactions', () => {
+    const profiles = length => plan({ sourceGroups: [{ platform: 'linkedin-profile',
+      targets: Array.from({ length }, (_, i) => `https://linkedin.com/in/p${i}`),
+      options: { includeComments: true, maxComments: 100, includeReactions: true, maxReactions: 100 } }] });
+    // 30 posts × 201 rows = 6,030 rows per profile.
+    const result = profiles(16);
+    expect(result.jobs).toHaveLength(16);
+    expect(result.jobs.every(job => job.maxItems === 6030)).toBe(true);
+    expect(() => profiles(17)).toThrow(/100,000/);
   });
   it('gives every Actor at least its minimum charge and refuses budgets that cannot start them all', () => {
     const groups = [{ platform: 'x', targets: Array.from({ length: 41 }, (_, i) => `account${i}`) }];

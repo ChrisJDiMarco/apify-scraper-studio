@@ -186,7 +186,7 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
     <header className="market-section-head">
       <div><h2 id={titleId}>Share of Conversation opportunities</h2>
         <p>{data?.sample ? 'Sample conversations and illustrative scores.' : lastScan
-          ? <>Last research scan <time dateTime={lastScan.at}>{COLLECTED_DATE.format(Date.parse(lastScan.at))}</time>{lastScan.incomplete && ' · Some sources incomplete'}</>
+          ? <>Last research scan <time dateTime={lastScan.at}>{COLLECTED_DATE.format(Date.parse(lastScan.at))}</time>{lastScan.incomplete && ` · ${lastScan.coverageNote || 'Coverage incomplete'}`}</>
           : 'Fresh conversations your brand can join.'}</p></div>
       {onOpenVoice && <button type="button" className="market-text-button" onClick={onOpenVoice}>View Share of Conversation <ArrowRight size={15} aria-hidden="true" /></button>}
     </header>
