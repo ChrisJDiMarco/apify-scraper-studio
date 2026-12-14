@@ -47,6 +47,9 @@
 .market-post-identity strong { font-size: 12px; color: var(--s-ink); }
 .market-post-preview time { font-size: 11px; color: var(--s-muted); text-align: right; max-width: 7ch; }
 .market-conversation blockquote { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-height: 1.45; color: var(--s-ink); font-size: 13px; }
+.market-conversation.market-conversation-paired { gap: 8px; padding: 12px; }
+.market-conversation-paired blockquote { -webkit-line-clamp: 2; }
+.market-lead-evidence { font-size: 12px; color: var(--s-muted); }
 .market-post-context, .market-post-replies, .market-post-related { font-size: 12px; color: var(--s-muted); line-height: 1.45; }
 .market-post-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
 .studio-frame .market-source-button { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 8px; background: #6030a5; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; }

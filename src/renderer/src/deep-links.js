@@ -76,10 +76,17 @@ export function parseRoute(hash) {
   const [, head, rest = '', query = ''] = match;
   let parts;
   try { parts = rest.split('/').filter(Boolean).map((part) => decodeURIComponent(part).trim()); } catch { return null; }
-  if (head === 'calendar' && !parts.length) return { kind: 'page', page: 'calendar', section: 'upcoming' };
   const conversationPath = (part) => part === 'share-of-conversation' || part === 'share-of-voice';
   const voice = readVoiceQuery(query);
   const filters = Object.keys(voice).length ? { voice } : {};
+  if (head === 'calendar' && !parts.length) {
+    const params = new URLSearchParams(query);
+    const publicationId = params.get('publication') || '';
+    const planId = params.get('plan') || '';
+    if (ID.test(publicationId)) return { kind: 'page', page: 'calendar', id: publicationId, ...filters };
+    if (ID.test(planId)) return { kind: 'page', page: 'calendar', planId };
+    return { kind: 'page', page: 'calendar' };
+  }
   if (head === 'results') {
     if (!parts.length) return { kind: 'page', page: 'calendar' };
     if (parts.length !== 1 || !ID.test(parts[0])) return null;
@@ -118,8 +125,12 @@ export function hashForRoute(route) {
   if (route.kind !== 'page') return LINK_KINDS.includes(route.kind) && validId(route.kind, route.id) ? hashFor(route.kind, route.id ?? '') : '';
   const id = String(route.id || '');
   if (route.page === 'calendar') {
-    if (route.section === 'upcoming') return '#/results/upcoming' + (ID.test(route.planId || '') ? '?plan=' + encodeURIComponent(route.planId) : '');
-    return ID.test(id) ? withVoiceQuery(`#/results/${encodeURIComponent(id)}`, route.voice) : '#/results';
+    if (ID.test(id)) {
+      const query = new URLSearchParams({ publication: id, ...voiceQuery(route.voice || {}) });
+      return '#/calendar?' + query.toString();
+    }
+    if (ID.test(route.planId || '')) return '#/calendar?plan=' + encodeURIComponent(route.planId);
+    return '#/calendar';
   }
   if (route.page === 'program' && ID.test(id) && ID.test(String(route.run || ''))) return `#/programs/${encodeURIComponent(id)}/runs/${encodeURIComponent(route.run)}`;
   if (route.page === 'program' && route.section === 'share-of-voice' && ID.test(id)) return `#/programs/${encodeURIComponent(id)}/share-of-conversation`;

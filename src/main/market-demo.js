@@ -204,17 +204,16 @@ function marketDemo(now, channels) {
           detectedAt: at(age), evidenceIds: evidenceIds.slice(0, 3) } } : {}) };
     });
     const approved = themes.filter(theme => theme.disposition === 'surface');
-    const review = themes.filter(theme => theme.disposition === 'review');
-    const watched = themes.length - approved.length - review.length;
+    const watched = themes.length - approved.length;
     const platformCounts = Object.fromEntries(PLATFORMS.map(platform => [platform, items.filter(row => row.platform === platform).length]));
     const window = { startDate: at(age + 24).slice(0, 10), endDate: at(age).slice(0, 10), startAt: at(age + 24), endAt: at(age) };
     return { items, run: { id: runId, workspaceId: WORKSPACE, programId: PROGRAM, type: 'research', title,
-      status: runIndex ? 'succeeded' : 'awaiting-review', stage: runIndex ? 'complete' : 'theme-review',
+      status: 'succeeded', stage: 'discovery-complete',
       createdAt: at(age), updatedAt: at(age), createdBy: ACTOR, editorialFlow: true, window, analysisWindow: window,
       costUsd: 0, reservedUsd: 0, receipts: [], counts: { retained: items.length }, coverage: { platformCounts },
-      themes: [...approved, ...review], discoveredThemes: themes, reportRunIds: [], decisions: Object.fromEntries(approved.map(theme => [theme.id, 'approved'])),
+      themes: approved, discoveredThemes: themes.map(theme => theme.disposition === 'review' ? { ...theme, disposition: 'watch' } : theme), reportRunIds: [], decisions: Object.fromEntries(approved.map(theme => [theme.id, 'approved'])),
       decisionsBy: Object.fromEntries(approved.map(theme => [theme.id, { ...ACTOR, automatic: true, at: at(age) }])),
-      editorialOutcome: { surfaced: approved.length, review: review.length, watched, incomplete: false },
+      editorialOutcome: { surfaced: approved.length, watched, incomplete: false },
       message: `${items.length} sample posts and replies · ${approved.length} trends surfaced` } };
   });
   const workspace = { id: WORKSPACE, name: 'Market Briefing Demo · Sample data', editionId: 'semrush', knowledge: { name: BRANDS[0] },

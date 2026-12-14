@@ -196,7 +196,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   }), [studio.researchRuns, pending, workspace?.id]);
   const board = useMemo(() => buildTrendBoard({ researchRuns, contentRuns: list(studio.contentRuns).filter(mine), assets: list(studio.assets).filter(mine), programs, editorialFlow: studio.capabilities?.editorialTrends }), [researchRuns, studio.contentRuns, studio.assets, studio.programs, studio.capabilities?.editorialTrends]);
   const waiting = board.cards.filter((card) => card.stage === 'potential');
-  const approved = board.cards.filter((card) => card.stage === 'approved' && card.canDecide);
+  const approved = board.cards.filter((card) => card.stage === 'approved' && (card.editorialFlow || card.canDecide));
   const liveRuns = [...list(studio.researchRuns), ...list(studio.contentRuns)].filter(mine).filter((row) => ACTIVE.has(row.status)).sort(newestFirst);
   // Report folders of channel assets, newest run first, so Ask AI can name and open them.
   const kitFolders = useMemo(() => {
@@ -413,10 +413,10 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
     // The studio's own buttons show a refusal in the toast (they don't catch); Ask AI's show it under the button.
     const refuse = (text) => { if (inline) throw new Error(text); if (onError) onError(text); else onNotice?.(text); return null; };
     // Checked before anything is saved, so a role without Start research never approves trends it can't write.
-    if (!canWriteReports(canRun)) return refuse(viewer.preview ? PREVIEW_TITLE : `Writing reports needs “Approve trends” and “Start research”. Ask ${askAdmin}.`);
+    if (!canWriteReports(canRun)) return refuse(viewer.preview ? PREVIEW_TITLE : `Your role doesn’t have permission to write reports. Ask ${askAdmin}.`);
     const chosen = list(picks).length ? approved.filter((card) => picks.some((row) => row.runId === card.runId && row.themeId === card.themeId)) : list(names).length ? approved.filter((card) => names.some((name) => same(name, card.name))) : runId ? approved.filter((card) => card.runId === runId) : approved;
-    if (!chosen.length && runId && !list(picks).length && !list(names).length) { if (inline) throw new Error('Say yes to at least one trend from this run first.'); return 'Say yes to at least one trend from this run first.'; }
-    if (!chosen.length) { if ((list(picks).length || list(names).length) && inline) throw new Error('Those trends aren’t approved and waiting for reports anymore.'); return 'There are no approved trends waiting for reports.'; }
+    if (!chosen.length && runId && !list(picks).length && !list(names).length) { const message = board.editorialFlow ? 'There are no trends available for reports from this run.' : 'Say yes to at least one trend from this run first.'; if (inline) throw new Error(message); return message; }
+    if (!chosen.length) { if ((list(picks).length || list(names).length) && inline) throw new Error('Those trends are no longer available for new reports.'); return 'There are no trends waiting for reports.'; }
     const runIds = [...new Set(chosen.map((card) => card.runId))];
     if (runIds.some((runId) => chosen.filter((card) => card.runId === runId && !card.editorialFlow).length > 6)) return refuse('Pick up to six trends from one run; write the rest after.');
     if (!(await confirmWriteReports(chosen))) return false;
@@ -823,6 +823,7 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   // folderKey, programId, promptId, ref); names are the fallback for older stored answers.
   async function runAiAction(raw = {}) {
     const request = aiRequest(raw);
+    if (board.editorialFlow && ['approve-trend', 'pass-trend', 'undo-trend', 'approve-trends'].includes(request.kind)) throw new Error('Discovery now surfaces trends automatically.');
     const execute = executors[request.kind];
     if (!execute) throw new Error('That action isn’t available.');
     const blocked = AI_ACTION_METHOD[request.kind].find((method) => !canRun(method));

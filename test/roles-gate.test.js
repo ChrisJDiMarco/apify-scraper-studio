@@ -244,9 +244,9 @@ describe('the gate on the browser studio', () => {
     expect(await chris('team:remove-member', { id: result.members[0].id })).toEqual({ ok: true });
   });
 
-  it('tells an editor who is already searching with a program before anything is spent', async () => {
+  it('validates sources before spending once an old review queue is closed', async () => {
     const before = cli.calls.length;
-    await expect(chris('studio:startResearchRun', { programId: 'program-weekly' })).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/^Riley started a search with this program at Oct 15, .+\. It’s still running\.$/) });
+    await expect(chris('studio:startResearchRun', { programId: 'program-weekly' })).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/^Enable at least one source group/) });
     expect(cli.calls.length).toBe(before); // refused before the model check
   });
 });

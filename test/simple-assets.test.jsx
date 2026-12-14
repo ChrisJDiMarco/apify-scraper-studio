@@ -44,7 +44,7 @@ async function openSimple({ askHelp, withResearch = false } = {}) {
 const tab = (name) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: new RegExp(name) }));
 
 describe('Assets: report folders of channel assets', () => {
-  it('sorts the produced assets and opens the asset and its source trend independently', async () => {
+  it('sorts the produced assets and lets the row select its preview independently of the source trend link', async () => {
     const api = await openSimple({ withResearch: true });
     tab('Assets');
     const table = await screen.findByRole('table', { name: 'Produced assets' });
@@ -56,7 +56,10 @@ describe('Assets: report folders of channel assets', () => {
     expect(assetHeader).toHaveAttribute('aria-sort', 'descending');
     expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Social Team — Hero Graphic');
     const draft = within(table).getByRole('row', { name: /AI citations are the new rankings/ });
-    fireEvent.click(within(draft).getByRole('button', { name: 'AI citations are the new rankings' }));
+    fireEvent.click(within(draft).getByText('Short News Update', { exact: true, selector: 'td strong' }));
+    const preview = screen.getByRole('complementary', { name: 'Selected asset preview' });
+    expect(await within(preview).findByRole('heading', { name: 'AI citations are the new rankings' })).toBeVisible();
+    fireEvent.click(within(preview).getByRole('button', { name: 'Open asset' }));
     expect(await screen.findByText('Body text for kit-blog.')).toBeInTheDocument();
     expect(api.readStudioAsset).toHaveBeenCalledWith({ assetId: 'kit-blog' });
     fireEvent.keyDown(window, { key: 'Escape' });

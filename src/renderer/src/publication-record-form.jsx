@@ -25,7 +25,7 @@ export function ResultsSheet({ title, onClose, busy = false, children }) {
   </dialog>;
 }
 
-export function PublicationRecordForm({ api, viewer, assets, record, linkedinRefreshAvailable, officialSocialAccounts, onClose, onSaved, onBrowse }) {
+export function PublicationRecordForm({ api, viewer, assets, record, linkedinRefreshAvailable, officialSocialAccounts, onClose, onSaved, onBrowse, onReminderAction }) {
   const { preset, details, candidates, plan } = record;
   const [assetId, setAssetId] = useState(preset || '');
   const [titleValue, setTitleValue] = useState('');
@@ -62,6 +62,18 @@ export function PublicationRecordForm({ api, viewer, assets, record, linkedinRef
       if (live.current) setBusy(false);
     }
   }
+  async function updateReminder(action) {
+    setBusy(true);
+    setProblem('');
+    try {
+      await onReminderAction(action);
+      if (live.current) onClose();
+    } catch (error) {
+      if (live.current) setProblem(friendlyMessage(error.message));
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  }
   return <ResultsSheet title={title} busy={busy} onClose={onClose}>
     <p className="results-description">{details ? 'Update the date or placement of this publication.' : plan ? 'Enter the live link and the date it actually went out.' : 'Connect the live link and actual publication date to the asset you shipped.'}</p>
     {!plan && !available.length ? <div className="results-subcard">
@@ -87,6 +99,10 @@ export function PublicationRecordForm({ api, viewer, assets, record, linkedinRef
       <div className="results-actions">
         <button className="simple-primary" type="submit" {...writeProps(viewer, busy || (!selected && (!plan || !titleValue.trim())))}>{busy ? 'Saving…' : 'Save publication'}</button>
         <button className="simple-quiet" type="button" disabled={busy} onClick={onClose}>Cancel</button>
+        {onReminderAction && <>
+          <button className="simple-link" type="button" {...writeProps(viewer, busy)} onClick={() => updateReminder('snooze')}>Snooze</button>
+          <button className="simple-link" type="button" {...writeProps(viewer, busy)} onClick={() => updateReminder('dismiss')}>Dismiss reminder</button>
+        </>}
       </div>
     </form>}
   </ResultsSheet>;

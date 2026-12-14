@@ -64,7 +64,7 @@ export function briefingData({ state = {}, viewer = {}, now = new Date(), board:
   const focus = list(viewer?.prefs?.focusChannels).filter((id) => channels.some((channel) => channel.id === id));
   const adoptions = studio.adoptionsByTheme || {};
   const assetById = new Map(assets.map((asset) => [asset.id, asset]));
-  const waiting = board.cards.filter((card) => card.stage === 'potential' && card.canDecide);
+  const waiting = board.editorialFlow ? [] : board.cards.filter((card) => card.stage === 'potential' && card.canDecide);
   // Briefs that became ready this week: one per trend, the newest.
   const readyByTheme = new Map();
   for (const card of board.cards) {
@@ -125,6 +125,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   const can = (method) => canCall(viewer, method); const canRun = (method) => canRunCall(viewer, method);
   const data = useMemo(() => briefingData({ state, viewer, now: now || new Date(), board }), [state.contentStudio, viewer, board, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const { workspace, week, channels, waiting, ready, forYou, shipped, live, stopped, latestRun, researching, lastResearch, programs } = data;
+  const reviewTitle = 'Needs your OK';
   const askAdmin = adminNames(state, 'an admin');
   const needsSetup = state.keys && !state.keys.APIFY_API_TOKEN;
   const open = (target) => onOpenTarget?.(target);
@@ -149,7 +150,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   const changes = history?.changes || null;
   const trendOf = useMemo(() => { const byTheme = new Map(); for (const trend of list(history?.trends)) for (const id of list(trend.themeIds)) if (!byTheme.has(id)) byTheme.set(id, trend); return (card) => byTheme.get(card.themeId) || null; }, [history]);
 
-  const canDecide = can('decideResearchTheme');
+  const canDecide = !data.board.editorialFlow && can('decideResearchTheme');
   // Next up: what this person should do now that the cards below don't already show (Needs your OK has its own card).
   const steps = useMemo(() => nextSteps({ state, viewer, can, board: data.board, now: (now || new Date()).getTime(), askAdmin, origin: linkOrigin, exclude: canDecide && !voiceSummary ? ['decide'] : [] }), [state.contentStudio, state.keys, viewer, data.board, now, linkOrigin, canDecide, Boolean(voiceSummary)]); // eslint-disable-line react-hooks/exhaustive-deps
   const handlers = { 'write-reports': onWriteReports, retry: onRetryRun, 'make-assets': onMakeAssets, create: onCreate, open: onOpenTarget, copy: true };
@@ -209,7 +210,8 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   // At a glance: the week in four numbers, each opening the page that holds them. The cards below show only what has
   // something in it, so a zero lives here as one quiet tile instead of an empty card.
   const tiles = [
-    canDecide && { id: 'needs', label: 'Needs your OK', value: number(waiting.length), hint: waiting.length ? `${waiting.length === 1 ? 'Trend' : 'Trends'} waiting for a yes` : 'All caught up', icon: TrendingUp, tone: 'purple', hot: waiting.length > 0, target: page('trends') },
+    canDecide && { id: 'needs', label: reviewTitle, value: number(waiting.length), hint: waiting.length ? (data.board.editorialFlow
+      ? 'Trends flagged for review' : `${waiting.length === 1 ? 'Trend' : 'Trends'} waiting for a yes`) : 'All caught up', icon: TrendingUp, tone: 'purple', hot: waiting.length > 0, target: { ...page('trends'), ...(data.board.editorialFlow ? { section: 'review' } : {}) } },
     { id: 'ready', label: 'Ready for channels', value: number(ready.length), hint: ready.length ? 'Briefs ready this week' : latestReady ? `None new · latest ${latestReady}` : 'No briefs yet', icon: FileText, tone: 'mint', target: page('trends') },
     { id: 'shipped', label: 'Shipped', value: number(shipped.length), hint: shipped.length ? 'Used by channels this week' : 'Nothing yet this week', icon: Rocket, tone: 'mint', target: page('assets') },
     { id: 'research', label: 'Research', value: researching ? 'Running' : lastResearch ? (Number.isFinite(time(lastResearch.createdAt)) ? dayLabel(new Date(time(lastResearch.createdAt))) : 'Earlier') : 'None yet', hint: researching ? (researching.message || (researching.stage ? `${readable(researching.stage)}…` : 'Working…')) : lastResearch ? `Last run · ${readable(lastResearch.status)}` : 'No research runs yet', icon: Radar, tone: 'ink', target: can('saveResearchProgram') ? page('programs') : page('trends') },
@@ -278,7 +280,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
 
     {quiet && <section className="wb-quiet-week" aria-labelledby="wb-quiet-title">
       <CircleCheck size={26} aria-hidden="true" />
-      <div><h2 id="wb-quiet-title">Quiet week so far.</h2><p>New trends show up here after the next research run. {can('decideResearchTheme') ? 'Say yes to the ones worth a report, then press Write reports: the trends report and editorial toolkit land in Reports.' : 'Editors approve them, and their reports land in Reports.'}</p></div>
+      <div><h2 id="wb-quiet-title">Quiet week so far.</h2><p>New trends show up here after the next research run. {canDecide ? 'Say yes to the ones worth a report, then press Write reports: the trends report and editorial toolkit land in Reports.' : 'Editors approve them, and their reports land in Reports.'}</p></div>
       {startResearch && <button type="button" className="wb-primary" {...writeProps(viewer, busy)} onClick={startResearch}><Radar size={15} aria-hidden="true" />Start research</button>}
     </section>}
 
@@ -287,7 +289,7 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
     <div className="wb-layout">
       <div className="wb-col wb-col-main">
         {canDecide && waiting.length > 0 && <section className="wb-card wb-needs" aria-labelledby="wb-needs-title" data-spot="home.trends">
-          <header className="wb-card-head"><span className="wb-icon tone-purple" aria-hidden="true"><TrendingUp size={17} /></span><h2 id="wb-needs-title"><span className="wb-title-text">Needs your OK</span> <span className="wb-count">{number(waiting.length)}</span></h2>{waiting.length > 3 && <button type="button" className="wb-link" onClick={() => open({ kind: 'page', id: 'trends', page: 'trends' })}>See all<ArrowRight size={14} aria-hidden="true" /></button>}</header>
+          <header className="wb-card-head"><span className="wb-icon tone-purple" aria-hidden="true"><TrendingUp size={17} /></span><h2 id="wb-needs-title"><span className="wb-title-text">{reviewTitle}</span> <span className="wb-count">{number(waiting.length)}</span></h2>{waiting.length > 3 && <button type="button" className="wb-link" onClick={() => open({ kind: 'page', id: 'trends', page: 'trends', ...(data.board.editorialFlow ? { section: 'review' } : {}) })}>See all<ArrowRight size={14} aria-hidden="true" /></button>}</header>
           <ul className="wb-list">{waiting.slice(0, 3).map((card) => <li key={card.key} className="wb-trend">
             <div className="wb-trend-copy"><button type="button" className="wb-title-link" onClick={() => open({ kind: 'trend', id: card.themeId, page: 'trends' })}>{card.name}</button><WhyItMatters card={card} trend={trendOf(card)} api={postsApi} onAsk={onAsk && can('askHelp') ? (text) => onAsk(text, '') : undefined} /></div>
             <div className="wb-trend-actions"><TrendYesButton card={card} channels={channels} className="wb-yes" size={14} disabled={busy} onDecide={decide} onDecideWithNote={decideWithNote} /><button type="button" className="wb-skip" aria-label={`Skip ${card.name}`} {...writeProps(viewer, busy)} onClick={() => decide(card, 'passed')}>Skip</button></div>

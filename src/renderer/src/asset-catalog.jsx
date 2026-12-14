@@ -3,13 +3,28 @@ import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUp, TrendingUp } from 'lucide-
 import { AssetPreviewStatus, assetIcon } from './asset-preview-card.jsx';
 import { number } from './ui.jsx';
 import { studioRefDragProps } from './ask-slash.js';
+import { ASSET_STATUSES } from './asset-editor.jsx';
+
+export const catalogOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export const defaultAssetSort = { field: 'made', direction: 'desc' };
+const statusOrder = new Map(ASSET_STATUSES.map(([value], index) => [value, index]));
+statusOrder.set('reference', ASSET_STATUSES.length);
+
+export function compareAssets(a, b, { field, direction }) {
+  const left = field === 'trend' ? a.trend?.title : a[field];
+  const right = field === 'trend' ? b.trend?.title : b[field];
+  const newest = () => String(b.item.createdAt || '').localeCompare(String(a.item.createdAt || ''));
+  if (!left || !right) return Number(!left) - Number(!right) || newest();
+  const compared = field === 'status' ? statusOrder.get(left) - statusOrder.get(right) : catalogOrder.compare(left, right);
+  return compared * (direction === 'desc' ? -1 : 1) || newest() || catalogOrder.compare(a.item.key, b.item.key);
+}
 
 function SortHeading({ field, sort, onSort, children }) {
   const Icon = sort.field === field ? (sort.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowDownUp;
   return <button type="button" className="asset-sort-heading" onClick={() => onSort(field)}>{children}<Icon size={13} aria-hidden="true" /></button>;
 }
 
-export function AssetCatalogTable({ groups, label, sort, onSort, selected, onPreview, onOpen, onTrend, onFolder }) {
+export function AssetCatalogTable({ groups, label, sort, onSort, selected, onPreview, onTrend, onFolder }) {
   const order = sort.direction === 'asc' ? 'ascending' : 'descending';
   return <div className="asset-catalog-table-wrap" data-spot="assets.files">
     <table className="asset-catalog-table" aria-label={label}>
@@ -34,12 +49,14 @@ export function AssetCatalogTable({ groups, label, sort, onSort, selected, onPre
         {rows.map(row => {
           const { item, title, trend, format, channel, asset } = row;
           const Icon = assetIcon(item);
-          return <tr key={item.key} className={selected === item.key ? 'is-selected' : undefined}>
+          return <tr key={item.key} className={`asset-catalog-row${selected === item.key ? ' is-selected' : ''}`} onClick={event => {
+            if (!event.target.closest('button, a')) onPreview(item);
+          }}>
             <th scope="row"><div className="asset-catalog-identity">
               <button type="button" className="asset-catalog-preview-button" aria-label={`Preview ${title}`} title={`Preview ${title}`}
                 aria-pressed={selected === item.key} onClick={() => onPreview(item)}><Icon size={17} aria-hidden="true" /></button>
               <div className="asset-catalog-name">
-                <button type="button" className="asset-catalog-title" data-spot="assets.result" data-spot-item={title} onClick={() => onOpen(item)}>{title}</button>
+                <button type="button" className="asset-catalog-title" data-spot="assets.result" data-spot-item={title} onClick={() => onPreview(item)}>{title}</button>
                 {trend && <button type="button" className="asset-catalog-trend" onClick={() => onTrend(trend)}><TrendingUp size={12} aria-hidden="true" />{trend.title}</button>}
                 <small className="asset-catalog-mobile-format">{[format, channel].filter(Boolean).join(' · ')}</small>
               </div>

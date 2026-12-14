@@ -6,6 +6,7 @@ import { can as canCall, canRun as canRunCall, isChannelBase, useViewer, writePr
 import { CHECK_KINDS, checkBrand, checkSummary } from './brand-check.js';
 import { MAX_EDIT_CHARS, ReportDocument } from './report-editor/ReportDocument.jsx';
 import { PublicationSetup, publicationFields } from './publication-setup.jsx';
+import { hashForRoute } from './deep-links.js';
 import './asset-editor.css';
 
 // Editing a report in place (Simple's reader, the Library and Assets' file viewer for people who may edit). The page is
@@ -206,8 +207,8 @@ export function AssetStatusMenu({ api, asset, align = 'start', onChanged, onNoti
       choose('published', link.trim(), publicationFields(new FormData(event.currentTarget), details)); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setAsking(false); button.current?.focus(); } }}>
       <label className="studio-field"><span id={`${id}-live`}>Where is it live? <em>(optional)</em></span><input ref={input} type="text" inputMode="url" placeholder="linkedin.com/posts/…" value={link} onChange={(event) => setLink(event.target.value)} /></label>
       <PublicationSetup link={link} details={details} compact />
-      <p className="studio-hint">A live link adds this asset to Results. Add the publication date for the Share of Conversation timeline.</p>
-      {asset.review?.publicationId && <a className="simple-link" href={`#/results/${asset.review.publicationId}`}>View results</a>}
+      <p className="studio-hint">A live link records this asset’s publication. Add the publication date for the Share of Conversation timeline.</p>
+      {asset.review?.publicationId && <a className="simple-link" href={hashForRoute({ kind: 'page', page: 'calendar', id: asset.review.publicationId })}>View publication details</a>}
       <span className="studio-status-form-actions"><button type="button" className="studio-quiet small" onClick={() => { setAsking(false); button.current?.focus(); }}>Cancel</button><button type="submit" className="studio-primary small">Mark published</button></span>
     </form>}
     {loadingPublication && <span role="status">Loading publication details…</span>}

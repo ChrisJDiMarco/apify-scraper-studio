@@ -132,11 +132,11 @@ const webUrl = (value) => (/^https?:\/\/\S+$/i.test(String(value || '').trim()) 
 // One answer per trend for the session, shared by every card that shows it (Home, Trends, the board).
 const postCache = new Map();
 const postKey = (card) => String(card?.themeId || card?.name || '');
-export function readTrendPostsOnce(api, card, limit = 2, followUp = false) {
-  const key = followUp && card.runId ? JSON.stringify([card.runId, card.themeId, 'follow-up']) : postKey(card);
+export function readTrendPostsOnce(api, card, limit = 2, mode = '') {
+  const key = mode && card.runId ? JSON.stringify([card.runId, card.themeId, mode]) : postKey(card);
   if (!key || typeof api?.readTrendPosts !== 'function') return Promise.reject(new Error('unavailable'));
   if (!postCache.has(key)) {
-    const request = Promise.resolve().then(() => api.readTrendPosts({ themeId: card.themeId || '', name: card.name || '', limit, ...(followUp ? { runId: card.runId, followUp } : {}) }))
+    const request = Promise.resolve().then(() => api.readTrendPosts({ themeId: card.themeId || '', name: card.name || '', limit, ...(mode ? { runId: card.runId, [mode]: true } : {}) }))
       .then((result) => (Array.isArray(result) ? result : Array.isArray(result?.posts) ? result.posts : []).filter((post) => post && post.text).slice(0, limit));
     request.catch(() => postCache.delete(key)); // a failure isn't remembered; the next card asks again
     postCache.set(key, request);
@@ -147,7 +147,7 @@ export const forgetTrendPosts = () => postCache.clear(); // tests
 
 // "Show 2 real posts": opens in place and reads once. When the posts can't be read the panel says so and the button
 // stays (it has focus); closing and opening it again asks again.
-export function TrendPosts({ api, card, followUp = false }) {
+export function TrendPosts({ api, card, followUp = false, cited = false }) {
   const [open, setOpen] = useState(false);
   const [posts, setPosts] = useState(null); // null: not read yet
   const [failed, setFailed] = useState(false);
@@ -156,12 +156,12 @@ export function TrendPosts({ api, card, followUp = false }) {
   useEffect(() => {
     if (!open || posts) return undefined;
     let live = true;
-    readTrendPostsOnce(api, card, followUp ? 3 : 2, followUp).then((rows) => { if (live) setPosts(rows); }, () => { if (live) setFailed(true); });
+    readTrendPostsOnce(api, card, cited ? 10 : followUp ? 3 : 2, cited ? 'cited' : followUp ? 'followUp' : '').then((rows) => { if (live) setPosts(rows); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [open, card?.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const openUrl = (url) => (typeof api?.openSourceUrl === 'function' ? Promise.resolve(api.openSourceUrl(url)).catch(() => {}) : window.open(url, '_blank', 'noopener'));
   return <div className="tp-posts-wrap">
-    <button type="button" className="tp-why-ask tp-posts-toggle" aria-expanded={open} aria-controls={listId} onClick={() => { setFailed(false); setOpen((value) => !value); }}><MessageSquareQuote size={13} aria-hidden="true" />{followUp ? (open ? 'Hide supporting posts' : 'Show supporting posts') : official ? (open ? 'Hide official source' : 'Show official source') : (open ? 'Hide the posts' : 'Show 2 real posts')}<ChevronDown size={13} aria-hidden="true" className="tp-posts-chevron" /></button>
+    <button type="button" className="tp-why-ask tp-posts-toggle" aria-expanded={open} aria-controls={listId} onClick={() => { setFailed(false); setOpen((value) => !value); }}><MessageSquareQuote size={13} aria-hidden="true" />{cited ? (open ? 'Hide sources from this run' : 'View sources from this run') : followUp ? (open ? 'Hide supporting posts' : 'Show supporting posts') : official ? (open ? 'Hide official source' : 'Show official source') : (open ? 'Hide the posts' : 'Show 2 real posts')}<ChevronDown size={13} aria-hidden="true" className="tp-posts-chevron" /></button>
     {open && <div id={listId} className="tp-posts" aria-live="polite">
       {failed ? <p className="tp-posts-empty" role="status">The posts couldn’t be read. Close this and try again.</p>
         : !posts ? <div className="tp-posts-loading" role="status" aria-label={official ? "Reading the source" : "Reading the posts"}><span /><span /></div>

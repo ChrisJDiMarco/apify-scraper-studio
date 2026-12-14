@@ -103,11 +103,13 @@ function supportedFileType(name, bytes) {
   return TYPES[ext];
 }
 
-function createCreatorPages({ root, pilot = '', review = false, channelExists = () => true }) {
-  const [, workspaceId, pilotChannel] = /^([\w-]+)\/([\w-]+)$/.exec(pilot) || [];
-  // The reviewer environment enables each channel in the pilot workspace. Keep the original directory format
-  // so the Social Team's page, reader tokens and files survive the change.
-  const eligible = (channelId) => Boolean(workspaceId && /^[\w-]+$/.test(channelId || '') && (review || channelId === pilotChannel));
+function createCreatorPages({ root, workspace = '', pilot = '', review = false, channelExists = () => true }) {
+  const [, pilotWorkspace, pilotChannel] = /^([\w-]+)\/([\w-]+)$/.exec(pilot) || [];
+  const workspaceEnabled = /^[\w-]+$/.test(workspace);
+  const workspaceId = workspaceEnabled ? workspace : pilotWorkspace;
+  const allChannels = workspaceEnabled || review;
+  // Keep the pilot directory format so existing pages, reader tokens and files survive workspace rollout.
+  const eligible = (channelId) => Boolean(workspaceId && /^[\w-]+$/.test(channelId || '') && (allChannels || channelId === pilotChannel));
   const store = (channelId) => createChannelPage({ dir: path.join(root, `${workspaceId}~${channelId}`), review });
   function channelsOnDisk() {
     if (!workspaceId || !fs.existsSync(root)) return [];
@@ -118,7 +120,7 @@ function createCreatorPages({ root, pilot = '', review = false, channelExists = 
   }
   function scope(viewer) {
     if (!workspaceId || viewer?.workspaceId !== workspaceId || viewer.disabled) return '';
-    if (viewer.base === 'admin') return review ? '*' : pilotChannel;
+    if (viewer.base === 'admin') return allChannels ? '*' : pilotChannel;
     const methods = viewer.preview ? viewer.roleAllowed : viewer.allowed;
     return viewer.base === 'channel' && methods?.includes('creatorPage') && eligible(viewer.channelId) ? viewer.channelId : '';
   }
@@ -166,7 +168,9 @@ function createCreatorPages({ root, pilot = '', review = false, channelExists = 
   }
   function viewerFields(viewer) {
     const channel = scope(viewer);
-    if (channel === '*') return { creatorPageChannel: pilotChannel, creatorPagesAllChannels: true };
+    if (channel === '*') return {
+      ...(pilotWorkspace === workspaceId ? { creatorPageChannel: pilotChannel } : {}), creatorPagesAllChannels: true,
+    };
     return canAccess(viewer, channel) ? { creatorPageChannel: channel } : {};
   }
   return { edit, published, publishedFile, previewFile, review, canAccess, viewerFields };

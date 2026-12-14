@@ -200,6 +200,50 @@ function ResultRow({ symbol: Symbol, title, detail, action, children, tone = '' 
   </li>;
 }
 
+// The Calendar keeps its planning grid. Links from reminders and assets open just the referenced publication.
+export function CalendarPublicationDialog({ api, state, viewer, request, onClose }) {
+  const [revision, setRevision] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const publicationId = request.id || '';
+  const planId = request.planId || '';
+  const query = useMemo(() => publicationId ? { publicationId } : planId ? {} : null, [publicationId, planId]);
+  const read = usePublicationRead(api, query, revision);
+  const reload = () => setRevision(value => value + 1);
+  const studio = state.contentStudio || {};
+  const channel = isChannelBase(viewer);
+  const edition = (studio.workspaces || []).find(item => item.id === studio.activeWorkspaceId)?.editionId;
+  const channels = new Map([...libraryChannels(edition), ...(studio.customChannels || [])].map(item => [item.id, item.name]));
+  const assets = channel ? studio.channelView?.assets || [] : studio.assets || [];
+  const plan = (state.resultNotices?.commitments || state.resultNotices?.plans || []).find(item => item.id === planId);
+  const selected = publicationId ? read.data?.entries?.find(item => item.id === publicationId) : null;
+  const editable = selected?.attachments.find(item => assets.some(asset => asset.id === item.assetId));
+  const canEdit = Boolean(editable && canCall(viewer, 'setAssetStatus') && typeof api.setAssetStatus === 'function');
+  const canRecordPlan = Boolean(plan && canCall(viewer, 'recordTrendPublication') && typeof api.recordTrendPublication === 'function');
+  const canRemind = canRecordPlan && plan.due && canCall(viewer, 'savePublicationReminder') && typeof api.savePublicationReminder === 'function';
+  if (read.data && (canRecordPlan || (editing && canEdit))) {
+    const runs = new Map((studio.contentRuns || []).map(run => [run.id, run]));
+    const candidates = canRecordPlan ? assets.filter(asset => channel
+      ? asset.themeId === plan.themeId && viewer.channelId === plan.channelId
+      : runs.get(asset.runId)?.kit?.themeId === plan.themeId && channelOf(asset.deliverableId, edition) === plan.channelId).map(asset => asset.id) : undefined;
+    const record = canRecordPlan ? { candidates, plan: { ...plan, channelName: channels.get(plan.channelId) } }
+      : { preset: editable.assetId, details: selected };
+    return <PublicationRecordForm api={api} viewer={viewer} assets={assets} record={record}
+      officialSocialAccounts={read.data.officialSocialAccounts}
+      linkedinRefreshAvailable={canCall(viewer, 'refreshLinkedInPublication') && read.data.linkedinRefreshAvailable}
+      onClose={canRecordPlan ? onClose : () => setEditing(false)}
+      onReminderAction={canRemind ? action => api.savePublicationReminder({ planId, action }) : undefined}
+      onSaved={() => { if (canRecordPlan) onClose(); else { setEditing(false); reload(); } }} />;
+  }
+  return <ResultsSheet title={planId ? 'Publication reminder' : 'Publication details'} onClose={onClose}>
+    {(read.loading || (planId && !state.resultNotices)) && <p role="status">Loading publication…</p>}
+    {read.problem && <p className="results-error" role="alert">{read.problem} <button type="button" className="simple-link" onClick={reload}>Try again</button></p>}
+    {read.data && !selected && (!planId || state.resultNotices) && <p>This publication or commitment is unavailable in this workspace.</p>}
+    {selected && <PublicationDetail row={selected} market={read.data.market} programs={studio.programs || []}
+      api={api} viewer={viewer} channels={channels} voice={request.voice} reload={reload}
+      onEdit={canEdit ? () => setEditing(true) : undefined} />}
+  </ResultsSheet>;
+}
+
 const LIST_QUERY = {};
 const choiceRank = { approved: 0, scheduled: 1, published: 2, 'in-review': 3, draft: 4 };
 const daysAgo = days => {

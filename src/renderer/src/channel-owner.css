@@ -179,3 +179,6 @@
 /* My assets: a file row with its status chip. */
 .channel-files li.has-status { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 @media (max-width: 560px) { .channel-files li.has-status { grid-template-columns: minmax(0, 1fr); } .channel-files li.has-status > .studio-status-wrap { justify-self: start; } }
+.channel-trend-tabs { margin: 0 0 24px; flex-wrap: wrap; }
+.channel-assets-filters { margin-bottom: 12px; }
+.channel-assets-filters [role="status"] { margin-inline-start: auto; }

@@ -577,6 +577,27 @@ describe('creator briefing reader', () => {
   ] };
   const postCode = (h, url, code, cookie) => h.request(url, { method: 'POST', raw: new URLSearchParams({ code }), cookie, redirect: 'manual' });
   const cookieOf = (response) => response.headers.get('set-cookie')?.split(';')[0];
+  it('enables published pages for every channel in the configured production workspace', async () => {
+    let pages;
+    const h = await fixture({ creators: (root) => (pages = creatorModule.createCreatorPages({
+      root, workspace: 'semrush', channelExists: (workspaceId, channelId) => workspaceId === 'semrush' && ['blog', 'social'].includes(channelId),
+    })) });
+    const admin = { ...scope.viewer, workspaceId: 'semrush' };
+    expect(pages.viewerFields(admin)).toEqual({ creatorPagesAllChannels: true });
+    expect(pages.viewerFields({ ...admin, workspaceId: 'other' })).toEqual({});
+    expect(pages.canAccess(admin, 'removed-channel')).toBe(false);
+    const viewer = { base: 'channel', channelId: 'blog', allowed: ['creatorPage'] };
+    const blog = { ...scope, channelId: 'blog', channelName: 'Blog', viewer };
+    const fresh = pages.edit({ action: 'read' }, blog);
+    expect(fresh).toMatchObject({ published: null, url: '', draft: { access: 'password', sections: [{ kind: 'brief', title: 'Briefs' }] } });
+    expect(() => pages.edit({ action: 'read' }, { ...scope, viewer })).toThrow(/doesn’t have/);
+    const draft = { ...fresh.draft, access: 'anyone', items: [initial.items[0]] };
+    const saved = pages.edit({ action: 'save', rev: fresh.rev, draft }, blog);
+    expect(saved.url).toBe('');
+    const live = pages.edit({ action: 'publish', rev: saved.rev }, blog);
+    expect(live.reviewCode).toBe('');
+    expect(await (await h.request(live.url)).text()).toContain('Published summary');
+  });
   it('starts with Briefs and drops empty legacy defaults while keeping customized sections', async () => {
     let pages;
     await fixture({ creators: (root) => (pages = creatorModule.createCreatorPages({ root, pilot: 'semrush/social', review: true })) });

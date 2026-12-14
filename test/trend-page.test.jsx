@@ -15,6 +15,17 @@ const ready = { ...base, stage: 'ready', decision: 'approved', canDecide: false,
 const page = (card, props = {}) => render(<TrendPage card={card} stage={stageOf(card, { can: yes })} renderDoc={(id) => <p>Document {id}</p>} renderAssets={(id) => <p>Assets of {id}</p>} {...props} />);
 
 describe('TrendPage', () => {
+  it('formats research notes and opens only the sources saved with this run', async () => {
+    const readTrendPosts = vi.fn(async () => [{ text: 'We tested our Maps listing.', url: 'https://x.com/maya/status/54', platform: 'x', author: 'Maya' }]);
+    page({ ...ready, description: 'Observation: Reviews alone did not explain the ranking (c19 p54; evidence-abc). Inference: Other factors may matter. Limits: Small sample.' },
+      { postsApi: { readTrendPosts } });
+    expect(screen.getByRole('heading', { name: 'What research found' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Evidence limits' })).toBeVisible();
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/c19|evidence-abc/);
+    fireEvent.click(screen.getByRole('button', { name: 'View sources from this run' }));
+    expect(await screen.findByRole('link', { name: 'View post' })).toHaveAttribute('href', 'https://x.com/maya/status/54');
+    expect(readTrendPosts).toHaveBeenCalledWith(expect.objectContaining({ runId: ready.runId, themeId: ready.themeId, cited: true }));
+  });
   it('shows a waiting trend with its stage, Approve and Skip, and no documents yet', () => {
     const onSkip = vi.fn();
     page(waiting, { yes: <button type="button">Yes, use it</button>, onSkip });

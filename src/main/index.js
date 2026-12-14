@@ -2048,10 +2048,11 @@ workspaceService = contentWorkspace;
 // ── Access ────────────────────────────────────────────────────────────────────────────────────────
 // Who is calling and what they may do (src/main/access.js, policy in src/shared/roles.json). On the Mac the one person is
 // an admin, and View as lives in this process; on the web each browser request carries its identity and session.
-const creatorPilot = WEB_RUNTIME ? String(process.env.STUDIO_CREATOR_PILOT || '').trim() : '';
 const creatorReview = WEB_RUNTIME && process.env.STUDIO_CREATOR_REVIEW === '1';
-const creatorPages = creatorPilot && require('./creator-pages').createCreatorPages({
-  root: dataPath('content-studio', 'creator-pages'), pilot: creatorPilot, review: creatorReview,
+const creatorPilot = WEB_RUNTIME ? String(process.env.STUDIO_CREATOR_PILOT || '').trim() : '';
+const creatorWorkspace = WEB_RUNTIME ? String(process.env.STUDIO_CREATOR_WORKSPACE || '').trim() : '';
+const creatorPages = (creatorWorkspace || creatorPilot) && require('./creator-pages').createCreatorPages({
+  root: dataPath('content-studio', 'creator-pages'), workspace: creatorWorkspace, pilot: creatorPilot, review: creatorReview,
   channelExists: (workspaceId, channelId) => Boolean(contentWorkspace.workspaceById(workspaceId))
     && contentWorkspace.withWorkspace(workspaceId, () => channelList().some((channel) => channel.id === channelId)),
 });
@@ -2607,6 +2608,43 @@ function appGuide() {
 const helpMoney = (value) => (Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 : null);
 const helpThemes = (run) => (run.discoveredThemes?.length ? run.discoveredThemes : run.themes || []);
 const isQuickScan = (run) => run?.origin === 'quick-scan';
+function helpReviewFacts(run) {
+  if (run.editorialOutcome && !isQuickScan(run)) {
+    const { surfaced, watched, incomplete } = run.editorialOutcome;
+    const reportRequests = new Set((run.reportRunIds || []).map(link => link.themeId));
+    return { discovery: { surfaced, watched, incomplete, reportsAvailable: (run.themes || []).filter(theme => !reportRequests.has(theme.id)).length } };
+  }
+  if (run.status !== 'awaiting-review' || isQuickScan(run)) return {};
+  const review = { undecided: 0, approvedAwaitingReports: 0, skipped: 0, watching: 0 };
+  for (const theme of helpThemes(run)) {
+    const decision = run.decisions?.[theme.id];
+    if (run.editorialFlow && theme.disposition === 'watch') review.watching++;
+    else if (decision === 'approved' && !run.editorialFlow) review.approvedAwaitingReports++;
+    else if (decision === 'approved') continue;
+    else if (decision !== 'passed') review.undecided++;
+    else if (theme.editorial?.kind === 'watch' && run.decisionsBy?.[theme.id]?.id === 'system') review.watching++;
+    else review.skipped++;
+  }
+  return { review };
+}
+function helpResearchTheme(theme) {
+  const { editorial, breakingNews } = theme;
+  return {
+    name: String(theme.name || '').slice(0, 120),
+    summary: String(theme.description || theme.summary || '').slice(0, 300),
+    platforms: theme.platforms || [],
+    evidenceCount: theme.evidenceCount ?? null,
+    novelty: theme.novelty,
+    priorityTier: theme.scoring?.priorityTier,
+    gapSignal: theme.scoring?.gapSignal,
+    ...(editorial?.kind ? { editorial: {
+      kind: editorial.kind, reason: editorial.reason, newInformation: editorial.newInformation,
+      freshPosts: editorial.freshPosts, freshAuthors: editorial.freshAuthors,
+      prior: editorial.prior?.slice(0, 3).map(({ title, at }) => ({ title, at })),
+    } } : {}),
+    ...(breakingNews ? { breakingNews: { headline: breakingNews.headline, eventAt: breakingNews.eventAt, sources: breakingNews.sources } } : {}),
+  };
+}
 // Trend history and post search come from content-workspace when this build has them; a failure reads as "nothing".
 const helpSafe = (read, fallback = null) => { try { return read() ?? fallback; } catch (_) { return fallback; } };
 
@@ -2771,13 +2809,16 @@ function helpClock(value) {
   const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   return day === helpDay(value) ? time : `${time} on ${day}`;
 }
-const HELP_RUN_STATUS = { queued: 'queued', running: 'running', 'awaiting-review': 'trends need your OK', succeeded: 'done', partial: 'partly done', failed: 'didn’t finish', cancelled: 'stopped' };
+const HELP_RUN_STATUS = { queued: 'queued', running: 'running', 'awaiting-review': WEB_RUNTIME ? 'editor review available' : 'trends need your OK', succeeded: 'done', partial: 'partly done', failed: 'didn’t finish', cancelled: 'stopped' };
 // What tells two runs of the same name apart on a choice card, most telling first: when it started, its status, what it
 // found and kept, and the program it read from (help-assistant.js distinctChoices adds only the ones that differ).
 function helpRunFacts(run, programs = []) {
   const themes = helpThemes(run).length; const posts = Number(run?.counts?.retained) || 0;
   const program = programs.find((row) => row.id === run?.programId)?.name || '';
-  return [helpClock(run?.createdAt) && `started ${helpClock(run.createdAt)}`, HELP_RUN_STATUS[run?.status] || '', themes ? helpPlural(themes, 'theme') : '', posts ? helpPlural(posts, 'post') : '', program && `from “${program}”`];
+  const { review } = helpReviewFacts(run);
+  let status = HELP_RUN_STATUS[run.status] || '';
+  if (review?.undecided === 0) status = review.approvedAwaitingReports ? 'reports available to write' : 'review complete';
+  return [helpClock(run.createdAt) && `started ${helpClock(run.createdAt)}`, status, themes ? helpPlural(themes, 'theme') : '', posts ? helpPlural(posts, 'post') : '', program && `from “${program}”`];
 }
 // What was decided about a trend in earlier runs, from its history: "approved once (last 2026-10-01), skipped 2× (last
 // 2026-10-08), report 2026-10-02". "" when nothing was.
@@ -2815,11 +2856,11 @@ function helpAttention(studio, scope = {}, ready = helpReadyTrends(), adoptions 
   const kitRuns = contentRuns.filter((run) => run.kit); const kitIds = new Set(kitRuns.map((run) => run.id));
   const channels = helpChannels(); const channelName = (id) => channels.find((row) => row.id === id)?.name || id;
   for (const run of [...researchRuns, ...contentRuns.filter((row) => !row.kit)].filter((row) => ['failed', 'partial'].includes(row.status) && helpAgo(row.updatedAt || row.createdAt) <= 7).slice(0, 2)) add(`“${run.title}” didn’t finish`, String(run.message || '').slice(0, 160) || 'It stopped before the end. Finished work is kept.', 'retry-run', run.title);
-  const reviewing = researchRuns.filter((run) => run.status === 'awaiting-review' && !isQuickScan(run));
-  const waiting = reviewing.flatMap((run) => helpThemes(run).filter((theme) => !run.decisions?.[theme.id]).map(() => run));
+  const reviewing = WEB_RUNTIME ? [] : researchRuns.filter((run) => run.status === 'awaiting-review' && !isQuickScan(run));
+  const waiting = reviewing.flatMap((run) => helpThemes(run).filter((theme) => theme.disposition !== 'watch' && !run.decisions?.[theme.id]).map(() => run));
   if (waiting.length) { const oldest = Math.max(...waiting.map((run) => helpAgo(run.createdAt)).filter(Number.isFinite), 0); add(`${helpPlural(waiting.length, 'trend')} ${waiting.length === 1 ? 'needs' : 'need'} your OK`, oldest >= 1 ? `The oldest has waited ${helpPlural(Math.floor(oldest), 'day')}.` : 'Found today.', 'open-tab', 'trends'); }
-  const approved = reviewing.flatMap((run) => helpThemes(run).filter((theme) => run.decisions?.[theme.id] === 'approved'));
-  if (approved.length) add(`${helpPlural(approved.length, 'approved trend')} ${approved.length === 1 ? 'has' : 'have'} no report yet`, 'Write reports to get each trend’s report and toolkit.', 'write-reports');
+  const approved = helpReportCandidates(researchRuns);
+  if (approved.length) add(`Reports can be written for ${helpPlural(approved.length, 'trend')}`, 'Write reports to get each trend’s report and toolkit.', 'write-reports');
   const seenKeys = new Set();
   for (const run of kitRuns) {
     if (seenKeys.has(run.kit.sourceKey)) continue; seenKeys.add(run.kit.sourceKey);
@@ -2854,13 +2895,21 @@ function helpStudio(programIds) {
   const studio = contentWorkspace.publicState();
   return Array.isArray(programIds) ? programScope.scopeStudio(studio, new Set(programIds)) : studio;
 }
+function helpReportCandidates(researchRuns) {
+  return researchRuns.filter(run => !isQuickScan(run) && !run.workflow && (run.editorialFlow || (!WEB_RUNTIME && run.status === 'awaiting-review')))
+    .flatMap(run => {
+      const reports = new Set((run.reportRunIds || []).map(link => link.themeId));
+      return helpThemes(run).filter(theme => run.decisions?.[theme.id] === 'approved' && !reports.has(theme.id));
+    });
+}
+
 function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
   const data = loadData(); const studio = helpStudio(scope.programs);
   const workspace = (studio.workspaces || []).find((row) => row.id === studio.activeWorkspaceId) || {};
   const researchRuns = studio.researchRuns || []; const contentRuns = studio.contentRuns || []; const programs = studio.programs || [];
   const fullRuns = researchRuns.filter((run) => !isQuickScan(run));
   const kitRuns = contentRuns.filter((run) => run.kit); const kitIds = new Set(kitRuns.map((run) => run.id));
-  const reviewing = researchRuns.filter((run) => run.status === 'awaiting-review');
+  const reviewing = WEB_RUNTIME ? [] : researchRuns.filter((run) => run.status === 'awaiting-review');
   const done = (run) => (run.jobs || []).filter((job) => job.status === 'succeeded').length;
   const folders = new Map(); for (const run of kitRuns) { const key = run.kit.sourceKey; if (!folders.has(key)) folders.set(key, []); folders.get(key).push(run); }
   const view = page && typeof page === 'object' ? page : {};
@@ -2885,17 +2934,18 @@ function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
     // This workspace's channels, for routing a trend or making assets for some of them.
     channels: channels.slice(0, 12).map(({ id, name }) => ({ id, name })),
     programs: programs.slice(0, 10).map((program) => { const last = fullRuns.find((run) => run.programId === program.id); return { name: program.name, sources: helpSources(program), window: helpWindow(program), targetPerPlatform: program.targetPerPlatform, budgetsUsd: program.budgets, stageModels: program.ai?.models, approveThemesAutomatically: Boolean(program.autoApproveThemes), schedule: helpSchedule(program), ...(program.schedule?.enabled && program.schedule.nextRunAt ? { nextRun: program.schedule.nextRunAt } : {}), ...(last ? { lastRun: { started: helpDay(last.createdAt), status: last.status, aiCostUsd: helpMoney(last.ownCostUsd ?? last.costUsd) } } : {}), reddit: { communitiesPerRun: program.collection?.redditSubsPerJob, scrollSeconds: program.collection?.redditScrollTimeoutSecs } }; }),
-    recentResearchRuns: fullRuns.slice(0, 4).map((run) => ({ title: run.title, status: run.status, stage: run.stage, message: String(run.message || '').slice(0, 400), started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), aiBudgetUsd: run.maxBudgetUsd, postsKept: run.counts?.platforms || null, themes: helpThemes(run).length, warnings: (run.warnings || []).slice(0, 3).map((line) => String(line).slice(0, 300)) })),
+    recentResearchRuns: fullRuns.slice(0, 4).map((run) => ({ runId: run.id, title: run.title, status: run.status, stage: run.stage, ...helpReviewFacts(run), message: String(run.message || '').slice(0, 400), started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), aiBudgetUsd: run.maxBudgetUsd, postsKept: run.counts?.platforms || null, themes: helpThemes(run).length, warnings: (run.warnings || []).slice(0, 3).map((line) => String(line).slice(0, 300)) })),
     // Small, hour-level runs started from Ask AI: collect, find themes, then (unless turned off) write a short trends
     // report; no review or tagging. report / reportStatus: that report's title and how it went.
     quickScans: researchRuns.filter(isQuickScan).slice(0, 5).map((run) => ({ title: run.title, topic: run.quickScan?.topic || '', status: run.status, stage: run.stage, window: run.quickScan?.lookbackHours ? `last ${run.quickScan.lookbackHours} hours` : run.window?.startAt ? `since ${run.window.startAt}` : '', platforms: run.quickScan?.platforms || [], started: run.createdAt, aiCostUsd: helpMoney(run.costUsd), postsKept: run.counts?.platforms || null, themes: helpThemes(run).slice(0, 6).map((theme) => String(theme.name || '').slice(0, 120)), message: String(run.message || '').slice(0, 300), ...(run.scanReport ? { report: String(run.scanReport.title || '').slice(0, 160), reportStatus: run.scanReport.reason === 'budget' ? 'skipped (AI cap)' : String(run.scanReport.status || '') } : run.quickScan?.report === false ? { reportStatus: 'off' } : {}) })),
     workingNow: activeWorkSummary(),
     trends: {
+      ...WEB_RUNTIME && { automaticDiscovery: true },
       // run tells two runs' trends of the same name apart; history is what was decided about the trend before.
       waiting: reviewing.flatMap((run) => helpThemes(run).filter((theme) => !run.decisions?.[theme.id]).map((theme) => ({ run, theme }))).slice(0, 20).map(({ run, theme }) => { const before = past(run, theme); return { name: String(theme.name || '').slice(0, 120), why: String(theme.description || theme.summary || '').slice(0, 200), run: helpRunLabel(run, programs), ...(before ? { history: before } : {}) }; }),
       // Decided while the run still waits for review, so Undo still works.
       decided: reviewing.flatMap((run) => helpThemes(run).filter((theme) => ['approved', 'passed'].includes(run.decisions?.[theme.id])).map((theme) => ({ name: String(theme.name || '').slice(0, 120), decision: run.decisions[theme.id] === 'approved' ? 'yes' : 'skipped', by: run.decisionsBy?.[theme.id]?.name || '', run: helpRunLabel(run, programs) }))).slice(0, 20),
-      approvedAwaitingReports: reviewing.flatMap((run) => helpThemes(run).filter((theme) => run.decisions?.[theme.id] === 'approved').map((theme) => String(theme.name || '').slice(0, 120))).slice(0, 20),
+      [WEB_RUNTIME ? 'availableForReports' : 'approvedAwaitingReports']: helpReportCandidates(researchRuns).map(theme => String(theme.name || '').slice(0, 120)).slice(0, 20),
       reportsBeingWritten: contentRuns.filter((run) => !run.kit && ['queued', 'running'].includes(run.status)).map((run) => String(run.title || '').slice(0, 120)).slice(0, 10),
       // Reports ready, with which channels said they use it (and when they plan to) or not.
       ready: ready.slice(0, 15).map((trend) => { const answers = adoptions.filter((row) => row.themeId === trend.themeId); return { name: String(trend.name || '').slice(0, 120), report: String((trend.reportAssets || []).find((asset) => asset.id === trend.primaryReportId)?.title || trend.reportAssets?.[0]?.title || '').slice(0, 160), using: answers.filter((row) => row.status === 'using').map((row) => channelName(row.channelId)), notUsing: answers.filter((row) => row.status === 'not-using').map((row) => channelName(row.channelId)), planned: answers.filter((row) => row.status === 'using' && row.plannedFor).map((row) => `${channelName(row.channelId)} ${row.plannedFor}`) }; }),
@@ -2908,7 +2958,7 @@ function helpContext(page, role = 'admin', promptAccess = null, scope = {}) {
     counts: { scrapers: (data.recipes || []).length, datasets: (data.datasets || []).length, libraryAssets: (studio.assets || []).length, pictures: (studio.assets || []).filter((asset) => asset.kind === 'image').length },
     // The brand visual direction as this workspace saved it in Prompts (pictures.direction), else the default.
     pictures: { available: mediaRouter.ready('pictures.ask-ai'), visualDirection: require('../shared/content-studio').brandImageDirection(workspace.editionId, { blocks: helpSafe(() => contentWorkspace.promptEffective('pictures.direction').blocks) }), brandReferenceImages: (workspace.brandImageSets || []).map((set) => ({ family: set.id, set: set.label, styleExamples: (set.images || []).filter((image) => image.role === 'style').length, approvedLogo: (set.images || []).some((image) => image.role === 'logo') })) },
-    latestTrends: (() => { const run = fullRuns.find((row) => helpThemes(row).length); return run ? helpThemes(run).slice(0, 6).map((theme) => ({ name: String(theme.name || '').slice(0, 120), summary: String(theme.summary || theme.description || '').slice(0, 300) })) : []; })(),
+    latestTrends: (() => { const run = fullRuns.find((row) => helpThemes(row).length); return run ? helpThemes(run).slice(0, 6).map(helpResearchTheme) : []; })(),
     ...(promptAccess?.view ? { prompts: helpPromptRows() } : {}),
     // Admins only: who is in the studio, for invites and View as.
     ...(scope.admin ? { team: helpTeam() } : {}),
@@ -2962,7 +3012,7 @@ function helpPosts(query, limit = 12) {
   const found = helpSafe(() => contentWorkspace.searchRunPosts?.({ query, limit }), []);
   return (Array.isArray(found) ? found : Array.isArray(found?.posts) ? found.posts : []).slice(0, limit).map(helpPostView).filter((post) => post.text);
 }
-const helpTrendView = (record) => ({ name: record.name, aliases: (record.aliases || []).slice(0, 8), category: record.category || '', zone: record.zone || '', keywords: (record.keywords || []).slice(0, 12), firstSeen: record.firstSeen || '', lastSeen: record.lastSeen || '', runsSeen: record.runsSeen ?? null, runsSinceFirstSeen: record.runsSinceFirstSeen ?? null, momentum: record.momentum || '', momentumBasis: record.momentumBasis || '', latestPriorityTier: record.latestPriorityTier || '', appearances: (record.appearances || []).slice(-12).map((row) => ({ runTitle: row.runTitle || '', runDate: row.runDate || '', origin: row.origin || 'research', decision: row.decision || '', posts: row.posts || null, sharePercent: helpShare(row), priorityTier: row.priorityTier || '' })), reports: (record.reports || []).slice(0, 6).map((row) => ({ title: row.title || '', createdAt: row.createdAt || '' })) });
+const helpTrendView = (record) => ({ name: record.name, aliases: (record.aliases || []).slice(0, 8), category: record.category || '', zone: record.zone || '', keywords: (record.keywords || []).slice(0, 12), firstSeen: record.firstSeen || '', lastSeen: record.lastSeen || '', runsSeen: record.runsSeen ?? null, runsSinceFirstSeen: record.runsSinceFirstSeen ?? null, momentum: record.momentum || '', momentumBasis: record.momentumBasis || '', latestPriorityTier: record.latestPriorityTier || '', appearances: (record.appearances || []).slice(-12).map((row) => ({ runTitle: row.runTitle || '', runDate: row.runDate || '', origin: row.origin || 'research', decision: row.decision || '', editorialKind: row.editorialKind, posts: row.posts || null, sharePercent: helpShare(row), priorityTier: row.priorityTier || '' })), reports: (record.reports || []).slice(0, 6).map((row) => ({ title: row.title || '', createdAt: row.createdAt || '' })) });
 
 // ── Ask AI: finding things by name ──
 // Every named thing Ask AI can point at, newest first: { kind, id, title, where, date, aliases? } plus the id field a
@@ -3163,10 +3213,22 @@ function helpLookup({ kind, target }, scope = {}) {
     return { kind, target, found: true, title: run.kit.sourceTitle, runs: runs.length, latest: { folder: run.kit.folderName, status: run.status, started: run.createdAt, costUsd: helpMoney(run.costUsd), capUsd: run.maxBudgetUsd, model: run.ai?.model || '', files: (run.jobs || []).map((job) => ({ folder: job.folder, file: job.label, status: job.status, ...(job.error ? { error: String(job.error).slice(0, 300) } : {}), titles: assets.filter((asset) => asset.deliverableId === job.id).map((asset) => asset.title).slice(0, 3) })) } };
   }
   if (kind === 'run') {
-    const run = helpPick([...(studio.researchRuns || []), ...(studio.contentRuns || []).filter((row) => !row.kit)], (row) => row.title, target);
-    if (!run) return { kind, target, found: false };
+    const rows = [...(studio.researchRuns || []), ...(studio.contentRuns || []).filter((row) => !row.kit)];
+    const exact = rows.find((row) => row.id === target);
+    const parts = String(target || '').match(/^(.+?)\s*·\s*(\d{4}-\d{2}-\d{2})$/);
+    const matches = exact ? [exact] : parts
+      ? helpMatches(rows.filter((row) => helpDay(row.createdAt) === parts[2]), (row) => row.title, parts[1])
+      : helpMatches(rows, (row) => row.title, target);
+    if (matches.length !== 1) return { kind, target, found: false, matches: matches.slice(0, 8).map((row) => ({ runId: row.id, title: row.title, started: row.createdAt })) };
+    const [run] = matches;
     const costByStage = {}; for (const receipt of run.receipts || []) { const stage = String(receipt.stage || 'other').split(/[-:]/)[0]; costByStage[stage] = helpMoney((costByStage[stage] || 0) + (Number(receipt.costUsd) || 0)); }
-    return { kind, target, found: true, title: run.title, type: isQuickScan(run) ? 'quick-scan' : run.type, status: run.status, stage: run.stage, message: String(run.message || '').slice(0, 600), started: run.createdAt, costUsd: helpMoney(run.costUsd), budgetUsd: run.maxBudgetUsd, counts: run.counts || null, progress: run.discoveryProgress || run.assignmentProgress || run.progress || null, warnings: (run.warnings || []).slice(0, 5).map((line) => String(line).slice(0, 300)), jobs: (run.jobs || []).slice(0, 20).map((job) => ({ label: job.label || job.id, status: job.status, ...(job.error ? { error: String(job.error).slice(0, 300) } : {}) })), costByStage, ...(isQuickScan(run) ? { quickScan: run.quickScan || null, themes: helpThemes(run).slice(0, 8).map((theme) => ({ name: theme.name, summary: String(theme.description || theme.summary || '').slice(0, 300), platforms: theme.platforms || [], evidenceCount: theme.evidenceCount ?? null })) } : {}) };
+    const research = run.type === 'research' ? {
+      ...helpReviewFacts(run),
+      ...(run.autoApproved === true ? { automaticallyApproved: true } : {}),
+      ...(isQuickScan(run) ? { quickScan: run.quickScan || null } : {}),
+      themes: helpThemes(run).slice(0, 8).map(helpResearchTheme),
+    } : {};
+    return { kind, target, found: true, title: run.title, type: isQuickScan(run) ? 'quick-scan' : run.type, status: run.status, stage: run.stage, message: String(run.message || '').slice(0, 600), started: run.createdAt, costUsd: helpMoney(run.costUsd), budgetUsd: run.maxBudgetUsd, counts: run.counts || null, progress: run.discoveryProgress || run.assignmentProgress || run.progress || null, warnings: (run.warnings || []).slice(0, 5).map((line) => String(line).slice(0, 300)), jobs: (run.jobs || []).slice(0, 20).map((job) => ({ label: job.label || job.id, status: job.status, ...(job.error ? { error: String(job.error).slice(0, 300) } : {}) })), costByStage, ...research };
   }
   if (kind === 'trend') {
     const record = helpTrendRecord({ name: target });
@@ -3176,12 +3238,12 @@ function helpLookup({ kind, target }, scope = {}) {
     const hit = helpPick(seen, (row) => row.theme.name, target);
     if (!hit) return { kind, target, found: false };
     const { run, theme } = hit;
-    return { kind, target, found: true, title: theme.name, trend: { name: theme.name, aliases: (theme.aliases || []).slice(0, 8), category: theme.scoring?.taxonomy?.category || theme.taxonomyCategory || '', keywords: (theme.matchingKeywords || []).slice(0, 12), firstSeen: String(run.createdAt || '').slice(0, 10), lastSeen: String(run.createdAt || '').slice(0, 10), runsSeen: theme.scoring?.count || 1, momentum: '', momentumBasis: 'Seen in one run so far.', latestPriorityTier: theme.scoring?.priorityTier || '', appearances: [{ runTitle: run.title, runDate: String(run.createdAt || '').slice(0, 10), origin: isQuickScan(run) ? 'quick-scan' : 'research', decision: run.decisions?.[theme.id] || '', evidenceCount: theme.evidenceCount ?? null, platforms: theme.platforms || [] }], reports: [] } };
+    return { kind, target, found: true, title: theme.name, trend: { name: theme.name, aliases: (theme.aliases || []).slice(0, 8), category: theme.scoring?.taxonomy?.category || theme.taxonomyCategory || '', keywords: (theme.matchingKeywords || []).slice(0, 12), firstSeen: String(run.createdAt || '').slice(0, 10), lastSeen: String(run.createdAt || '').slice(0, 10), runsSeen: theme.scoring?.count || 1, momentum: '', momentumBasis: 'Seen in one run so far.', latestPriorityTier: theme.scoring?.priorityTier || '', appearances: [{ runTitle: run.title, runDate: String(run.createdAt || '').slice(0, 10), origin: isQuickScan(run) ? 'quick-scan' : 'research', decision: run.decisions?.[theme.id] || '', editorialKind: theme.editorial?.kind, evidenceCount: theme.evidenceCount ?? null, platforms: theme.platforms || [] }], reports: [] } };
   }
   // Loose words → exact titles: the best matches across everything with a name, and earlier conversations.
   if (kind === 'find') {
     const items = helpItems(studio, { prompts: Boolean(scope.promptAccess?.view), role: scope.role });
-    const found = helpFind(items, target, 8).map(({ item }) => ({ type: item.kind === 'folder' ? 'asset folder' : item.kind, title: item.title, where: item.where, ...(item.date ? { date: item.date } : {}) }));
+    const found = helpFind(items, target, 8).map(({ item }) => ({ type: item.kind === 'folder' ? 'asset folder' : item.kind, title: item.title, where: item.where, ...(item.date ? { date: item.date } : {}), ...(item.kind === 'run' ? { runId: item.runId, started: item.at } : {}) }));
     const conversations = scope.identityId ? helpSafe(() => askStore.searchConversations(scope.identityId, target, 3, { workspaceId: scope.workspaceId || '', exclude: scope.conversationId || '' }), []) : [];
     const rows = [...found, ...conversations.map((row) => ({ type: 'conversation', title: row.title, where: 'Ask AI', date: helpDay(row.updatedAt) }))].slice(0, 10);
     return { kind, target, found: rows.length > 0, title: target, matches: rows };
