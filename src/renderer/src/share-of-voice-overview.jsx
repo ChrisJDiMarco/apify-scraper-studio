@@ -117,11 +117,11 @@ export function ShareOfVoiceHome({ overview, onOpen, onSetup, api, results }) {
     {single?.posts > 0 ? <dl className="voice-roll-metrics">
       <div className="voice-roll-metric voice-roll-feature"><dt>Share of Conversation</dt><dd><strong>{percent(single.own, single.posts)}</strong></dd>
         <dd className="voice-roll-context">{single.own} of {count.format(single.posts)} on-topic posts mention {single.ownName}</dd>
-        <dd className="voice-roll-context">{delta == null ? 'No comparable prior period' : (delta > 0 ? '+' : '') + delta.toFixed(1) + ' pp vs previous ' + days + ' days'}</dd></div>
+        <dd className="voice-roll-context">{delta == null ? 'No comparable prior period' : Math.abs(delta) < 0.05 ? 'Stable vs previous '+days+' days' : (delta > 0 ? '+' : '') + delta.toFixed(1) + ' pp vs previous ' + days + ' days'}</dd></div>
       <div className="voice-roll-metric"><dt>Competitive share <VoiceMetricInfo label="competitive share">{competitiveHelp}</VoiceMetricInfo></dt>
         <dd><strong>{single.brandCount > 1 ? percent(single.own, single.mentions) : '—'}</strong></dd>
         {single.rank && <dd className="voice-roll-context">Rank {single.rank} of {single.brandCount} tracked brands</dd>}</div>
-      <div className="voice-roll-metric"><dt>Daily share</dt><dd><svg width="132" height="36" role="img" aria-label="Daily share of conversation" viewBox="0 0 132 36">
+      <div className="voice-roll-metric"><dt>Daily share</dt><dd><svg width="132" height="36" preserveAspectRatio="none" role="img" aria-label="Daily share of conversation" viewBox="0 0 132 36">
         {single.series?.map((value,i) => value != null && <rect key={i} fill="currentColor" x={i*132/days} y={35-34*value} width={132/days-1} height={1+34*value}><title>{percent(value,1)}</title></rect>)}</svg></dd>
         <dd className="voice-roll-context">{single.partial && 'Partial coverage · '}{single.refreshedAt ? 'Updated ' + new Date(single.refreshedAt).toLocaleString() : 'Through ' + data.end}</dd></div>
     </dl> : data?.score != null && <SummaryNumbers data={data} single={single} />}

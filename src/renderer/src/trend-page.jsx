@@ -49,7 +49,8 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
   const shown = tab;
   const missing = tabBlocked(card, tab);
   const groups = Object.entries(card.sourceGroups || {});
-  const explain = channelActions ? 'An editor can create the report and toolkit together. Channel drafts follow once the report is ready.' : missing;
+  const explain = list(card.reportAssets).length ? 'This scan did not include that document. You can still read the available document or request the missing one from an editor.'
+    : channelActions ? 'An editor can create the report and toolkit together. Channel drafts follow once the report is ready.' : missing;
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
   const nextId = stage?.next?.id;
   const next = nextId === 'open-assets' || (nextId === 'make-assets' && shown !== 'overview') ? null : stage?.next;
@@ -120,7 +121,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
     <div id="trend-panel" role="tabpanel" aria-labelledby={`trend-tab-${shown}`} className="trend-page-panel">
       {missing && <section className="wb-card"><h2>{shown === 'assets' ? 'Create channel assets' : shown === 'report' ? 'Trends report' : 'Editorial toolkit'}</h2>
         <p>{explain}</p>
-        {requestReport ? <button className="simple-quiet" type="button" {...writeProps(viewer, busy)} onClick={requestReport}>Request report</button>
+        {requestReport ? <button className="simple-quiet" type="button" {...writeProps(viewer, busy)} onClick={requestReport}>{shown === 'toolkit' ? 'Request toolkit' : 'Request report'}</button>
           : next && onNext && <p>{next.label} above to continue. You can review the estimate before generation.</p>}
       </section>}
       {shown === 'overview' && <div className="trend-overview">

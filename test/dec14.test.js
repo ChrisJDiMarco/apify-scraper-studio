@@ -43,3 +43,25 @@ it('scopes assignments, prevents duplicate updates and limits learning to repeat
   data.feedback.push({...data.feedback[0],assetId:'3'});
   expect(suggestions(data,[])[0].count).toBe(3);
 });
+
+it('excludes stale and mixed-distribution reviews from LinkedIn learning', async () => {
+  const { apply, view, suggestions } = await import('../src/main/editorial-desk.js');
+  const data = { tasks:[],feedback:[],guidance:[],prefs:{} };
+  const targets = Array.from({length:8},(_,i)=>({kind:'asset',id:String(i),pilot:true,text:true,title:'Social draft '+i}));
+  const ctx = {me:'editor',people:[],pilot:true,targets,review:true,manage:true,publications:[],read:()=>({originalMarkdown:'v1',markdown:'v2',asset:{createdAt:'2026-11-01'}}),status:()=>{}};
+  const feedback = {action:'feedback',decision:'Approve',reason:'Lead with data',reviewed:'v2'};
+  expect(() => apply(data,ctx,{...feedback,id:'1',reviewed:'v1'})).toThrow(/changed/);
+  for (const {id} of targets.slice(0,3)) apply(data,ctx,{...feedback,id});
+  for (const row of data.feedback) row.at = '2026-11-02T00:00Z';
+  ctx.publications = targets.map(({id},i)=>({id,platform:'linkedin',distribution:'organic',precision:'instant',publishedAt:'2026-12-01T00:00Z',account:'Semrush',attachments:[{assetId:id,channelId:'social',format:'social'}],observations:[1,7].map(day=>({observedAt:'2026-12-0'+(day+1)+'T00:00Z',metrics:{reactions:i<3?40:20}}))}));
+  ctx.lessons = view(data,ctx).lessons;
+  expect(ctx.lessons).toHaveLength(2);
+  expect(suggestions(data,ctx.publications.map(p=>p.id==='6'?{...p,distribution:'paid'}:p))).toHaveLength(0);
+  const key = ctx.lessons[0].key;
+  const lesson = {action:'lesson',decision:'Approve',text:'Check the number first.',key};
+  expect(() => apply(data,{...ctx,manage:false},lesson)).toThrow();
+  apply(data,ctx,lesson);
+  expect(data.guidance[0].text).toBe('Check the number first.');
+  apply(data,ctx,{action:'lesson',key,decision:'Revoke'});
+  expect(data.guidance[0].decision).toBe('Revoke');
+});

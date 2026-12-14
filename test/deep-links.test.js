@@ -141,3 +141,8 @@ describe('page addresses', () => {
     expect(takeStashedDeepLink(storage, 2000)).toEqual({ kind: 'report', id: 'asset-1' });
   });
 });
+
+it('keeps the exact assignment when copying an Inbox link', () => {
+  const hash = '#/inbox?task=4b1de73c-a332-43e3-b727-087854302e44';
+  expect(hashForRoute(parseRoute(hash))).toBe(hash);
+});

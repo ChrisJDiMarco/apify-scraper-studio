@@ -674,6 +674,7 @@ function StudioApp({ api }) {
   }
   // { key, section }: the Settings section to jump to (settings-sections.js ids; '' = the top), once per key.
   const [settingsRequest, setSettingsRequest] = useState(null);
+  const [inboxTask, setInboxTask] = useState('');
   const [resultsRequest, setResultsRequest] = useState({});
   function openSettings(section = '', { confirmed = false } = {}) {
     if (!settingsAllowed || (!confirmed && !guard.confirmLeave())) return;
@@ -1098,6 +1099,7 @@ function StudioApp({ api }) {
   // The page on screen as a route (deep-links.js): a Simple page (with the report open in its reader, the Assets folder
   // open, or Trends' program), an Advanced page (a Workbench tool, a program's editor at its section or its runs), Settings.
   function screenRoute() {
+    if ((mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : active) === 'inbox' && inboxTask) return { kind:'page', page:'inbox', task:inboxTask };
     if ((mode === 'channel' ? channelTab : simpleTab) === 'share-of-voice') return { kind: 'page', page: 'share-of-voice', voice: voiceRequest };
     if (mode === 'channel' && channelTab === 'calendar') return { kind: 'page', page: 'calendar', ...resultsRequest };
     if (mode === 'channel') return channelTab === 'programs' && channelProgramFocus ? { kind: 'page', page: 'program', id: channelProgramFocus, section: channelProgramTab } : { kind: 'page', page: ['home', 'share-of-voice', 'programs', 'assets', 'plan', 'inbox', 'ask', 'mychannel'].includes(channelTab) ? channelTab : 'trends' };
@@ -1130,6 +1132,7 @@ function StudioApp({ api }) {
     if (!route?.kind) return;
     if (route.kind !== 'page') { const target = deepLinkTarget(route); if (target) openTarget(target); return; }
     const { page } = route;
+    if (page === 'inbox') setInboxTask(route.task || '');
     if (page === 'share-of-voice' && channelAllowed('share-of-voice') && mode === 'channel') {
       if (channelTab !== 'share-of-voice' && !guard.confirmLeave()) return;
       withViewTransition(() => { setVoiceRequest(route.voice || null); setChannelTab('share-of-voice'); });
@@ -1437,7 +1440,7 @@ function StudioApp({ api }) {
   // Pages both layouts share (SHARED_PAGES): Inbox and Calendar for the team, My plan and Inbox for channel owners, and
   // Prompts. Their links go through openTarget and openPrompt (read through refs: the Advanced page is memoized).
   function renderSharedPage(id) {
-    if (id === 'inbox') return <InboxView state={inboxState} viewer={viewer} api={api} onOpenTarget={(target) => openTargetRef.current(target)} onMarkRead={() => setInboxSeen((value) => value + 1)} />;
+    if (id === 'inbox') return <InboxView focusTask={inboxTask} state={inboxState} viewer={viewer} api={api} onOpenTarget={(target) => openTargetRef.current(target)} onMarkRead={() => setInboxSeen((value) => value + 1)} />;
     if (id === 'calendar') return <PublicationResultsView voiceDashboard={voiceDashboard} voiceHome={voiceHome} key={workspaceKey} state={inboxState} viewer={viewer} api={api} request={resultsRequest} onNavigate={setResultsRequest} onOpenTarget={(target) => openTargetRef.current(target)} />;
     if (id === 'plan') return <ChannelPlan state={state} api={api} viewer={viewer} />;
     if (id === 'prompts' && typeof api.listPrompts === 'function') return <PromptLibrary api={api} state={state} viewer={viewer} can={can} request={promptRequest} onAsk={askAllowed ? (text, context) => openAskAiRef.current(text, { context }) : undefined} onNotice={setNotice} linkOrigin={linkOrigin} />;
@@ -1545,7 +1548,7 @@ function StudioApp({ api }) {
         renderConversations={() => <ThreadsView {...common} payload={datasetPayload} selectedDataset={selectedEvidence} onReadAnalysis={(analysisId) => api.readAnalysis(analysisId)} onOpenAnalysisOutput={(analysisId) => runAction(() => api.openAnalysisOutput(analysisId), fileNotice('Analysis output opened.'))} onRevealAnalysisOutput={(analysisId) => runAction(() => api.revealAnalysisOutput(analysisId), fileNotice(`Analysis output ${revealed}.`))} onAnalyze={selectedEvidence?.programId ? undefined : (datasetId, kind) => runBackground(`analyze:${datasetId}:${kind}`, 'Conversation summary', () => api.analyzeDataset({ datasetId, kind }), 'Conversation summary complete.')} />} />;
     }
     if (active === 'settings') return renderSettings();
-    if (active === 'inbox' || active === 'calendar') return renderSharedPage(active);
+    if (active === 'inbox' || active === 'calendar') return null;
     if (ADMIN_PAGES[active]) return renderAdminPage(active);
     // Automate: Playbooks and Workflows (workflows-view.jsx, playbooks-view.jsx); the setup sheet opens at the shell.
     if (active === 'workflows') return <WorkflowsView state={state} api={api} viewer={viewer} can={can} confirm={confirm} action={runAction} onOpenTarget={openTarget} onOpenPlaybooks={pageAllowed('playbooks') && can('estimateWorkflow') ? () => navigate('playbooks') : undefined} initial={workflowRequest} desktop={!web} edition={semrushShell ? 'semrush' : 'general'} settingsAllowed={settingsAllowed} />;
@@ -1623,7 +1626,7 @@ function StudioApp({ api }) {
   const voicePrograms = list(studioState.programs);
   const voiceScopeKey = JSON.stringify([viewer.id, workspaceKey, roleKey, Boolean(viewer.preview), viewer.viewAs?.memberId, can('readTrendPosts'), can('saveShareOfVoice')]);
   const keepVoiceOnReload = web && Boolean(state.viewer?.id) && !viewer.preview;
-  const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : '';
+  const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : active;
   const voiceOverview = useShareOfVoiceOverview({
     api, programs: voicePrograms, scopeKey: voiceScopeKey,
     rememberOnReload: keepVoiceOnReload,
@@ -1638,7 +1641,7 @@ function StudioApp({ api }) {
     scope: JSON.stringify([voiceScopeKey, roleEpoch, viewer.channelId, voicePrograms.map(p => p.id).sort()]),
     revision: JSON.stringify([marketRevision,voicePrograms.map(p => [p.shareOfVoiceRevision,p.shareOfVoiceDataAt,p.publicationDataAt])]) });
   const [landing, setLanding] = useState(null);
-  useEffect(() => { if (voiceTab !== 'home') setLanding(null); }, [voiceTab]);
+  useEffect(() => { if (voiceTab !== 'home') setLanding(null); if (voiceTab !== 'inbox') setInboxTask(''); }, [voiceTab]);
   const viewResults = (section = '') => openRoute({ kind: 'page', page: 'calendar', section });
   const marketBriefing = marketRead && { ...marketRead, landing, all: (platform, trend) => {
     setLanding({ platform, trend });
@@ -1784,7 +1787,7 @@ function StudioApp({ api }) {
           {active === 'playbooks' && <button type="button" className="simple-back tool-parent" onClick={() => navigate('workflows')}><ArrowLeft size={15} aria-hidden="true" />Automations</button>}
           {active === 'runs' && simpleAllowed('home') && <button type="button" className="simple-back tool-parent" onClick={() => goSimple('home')}><ArrowLeft size={15} aria-hidden="true" />Home</button>}
           {(error || notice) && <div className="feedback" onMouseEnter={() => setNoticeHeld(true)} onMouseLeave={() => setNoticeHeld(false)}><StatusBanner error={error} notice={notice} /><Button className="ghost icon-button" aria-label="Dismiss notification" onClick={dismiss}><X size={16} /></Button></div>}
-          {loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" size={26} aria-hidden="true" /><h2>Opening your workspace</h2><p>Loading your research, sheets and reports.</p></div> : <ErrorBoundary page key={active} resetKey={`${active}:${studioView}`}>{content}</ErrorBoundary>}
+          {loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" size={26} aria-hidden="true" /><h2>Opening your workspace</h2><p>Loading your research, sheets and reports.</p></div> : <ErrorBoundary page key={active} resetKey={`${active}:${studioView}`}>{active === 'inbox' || active === 'calendar' ? renderSharedPage(active) : content}</ErrorBoundary>}
         </div>
         {askAllowed && <HelpAssistant api={askApi} open={helpOpen} imagesReady={askImagesReady} copy={settingsAllowed ? {} : { noPictures: `Pictures are off for your team. ${askAdmin} can turn them on.` }} onClose={() => setHelpOpen(false)} page={{ id: active === 'content-studio' ? studioView : active, label: classicTitle || '', layout: 'classic', ...(active === 'content-studio' ? Object.fromEntries(['report', 'folder', 'run', 'trend'].filter((key) => classicContext[key]).map((key) => [key, String(classicContext[key]).slice(0, 160)])) : {}) }} onOpenPage={openHelpPage} onOpenSettings={settingsAllowed ? () => navigate('settings') : undefined} seed={helpSeed} state={state} nav={classicStudioNav} onAction={classicActions.runAiAction} onShow={showClassicTour} />}
       </main>;

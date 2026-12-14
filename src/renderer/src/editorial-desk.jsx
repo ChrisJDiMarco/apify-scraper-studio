@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ResultsSheet } from './publication-record-form.jsx';
+import { copyText } from './role-screens.jsx';
+import { routeLink } from './deep-links.js';
 import { canRun, useViewer } from './viewer.js';
 import './editorial-desk.css';
 
@@ -72,7 +74,7 @@ function Pilot({ api, data, send }) {
   </details>;
 }
 
-function Desk({ api, viewer, open, initial, close }) {
+function Desk({ api, viewer, open, initial, close, focusTask }) {
   const [data,setData] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -95,11 +97,18 @@ function Desk({ api, viewer, open, initial, close }) {
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
+  const ready = Boolean(data);
+  useEffect(() => {
+    if (!ready || !focusTask) return;
+    const node = document.getElementById('assignment-'+focusTask);
+    if (node) { node.open = true; node.querySelector('summary')?.focus(); }
+    else setError('This assignment is unavailable in this workspace.');
+  },[ready,focusTask]);
   if (!data) return <p role="status">{error || 'Loading assignments…'}</p>;
   const person = id => data.people.find(row => row.id === id)?.name || 'Teammate';
   const options = data.people.map(row => <option key={row.id} value={row.id}>{row.name} · {row.channel || row.role}</option>);
   const selected = data.targets.findIndex(t => t.id === initial?.id && t.kind === initial.target && (!initial.runId || initial.runId === t.runId));
-  const visit = target => open(target.kind === 'asset' ? { kind:'report', id:target.id } : {...target,tab:'overview'});
+  const visit = target => open(target.kind === 'asset' ? viewer.base === 'channel' && target.runId ? {kind:'run',id:target.runId} : { kind:'report', id:target.id } : {...target,tab:'overview'});
   return <section className="gt-desk wb-card">
     {error && <p role="alert">{error}</p>}{notice && <small role="status">{notice}</small>}
     {initial ? <form className="gt-desk" onSubmit={e => {
@@ -116,10 +125,15 @@ function Desk({ api, viewer, open, initial, close }) {
     </form> : <>
       <div className="gt-flex"><h2>Assignments · {data.tasks.filter(t => t.status !== 'Completed').length} open</h2>
         {!viewer.preview && <button className="simple-primary" onClick={() => request({})}>New assignment</button>}</div>
-      {data.tasks.map(task => <details key={task.id}>
+      {data.tasks.map(task => <details key={task.id} id={'assignment-'+task.id}>
         <summary>{task.type} · {task.target.title} · {task.status}</summary>
         <p>{person(task.owner)} · {task.priority} priority {task.due && '· Due '+task.due}</p><p>{task.instructions}</p>
         <button className="simple-quiet" onClick={() => visit(task.target)}>{task.target.kind === 'publication' ? 'Record results' : 'Open '+task.target.kind}</button>
+        {window.location.protocol === 'https:' && <button className="simple-quiet" type="button" onClick={async () => {
+          const link = routeLink({kind:'page',page:'inbox',task:task.id},{origin:window.location.origin});
+          setNotice(link && await copyText(link) ? 'Assignment link copied' : 'Could not copy this link.');
+        }}>Copy assignment link</button>}
+        {task.owner === data.me && task.status === 'Assigned' && <button className="simple-primary" disabled={busy} onClick={() => send({action:'update',task:task.id,version:task.history.length,status:'In progress'})}>Accept assignment</button>}
         {task.target.text && <Draft api={api} data={data} target={task.target} send={send} />}
         {task.history.map((h,i) => <p key={i}>{new Date(h.at).toLocaleString()} · {person(h.by)} · {h.status} {h.mention && '@'+person(h.mention)} {h.comment}</p>)}
         {[task.by,task.owner].includes(data.me) && !viewer.preview && <form key={task.history.length} className="gt-desk" onSubmit={e => send({...fields(e),action:'update',task:task.id,version:task.history.length})}>

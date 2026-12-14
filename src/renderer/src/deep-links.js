@@ -79,6 +79,10 @@ export function parseRoute(hash) {
   const conversationPath = (part) => part === 'share-of-conversation' || part === 'share-of-voice';
   const voice = readVoiceQuery(query);
   const filters = Object.keys(voice).length ? { voice } : {};
+  if (head === 'inbox' && !parts.length) {
+    const task = new URLSearchParams(query).get('task');
+    return { kind:'page', page:'inbox', ...(task && ID.test(task) ? { task } : {}) };
+  }
   if (head === 'calendar' && !parts.length) {
     const params = new URLSearchParams(query);
     const publicationId = params.get('publication') || '';
@@ -125,6 +129,7 @@ export function hashForRoute(route) {
   if (route.kind === 'trend') return ID.test(String(route.id || '')) ? trendHash(route) : '';
   if (route.kind !== 'page') return LINK_KINDS.includes(route.kind) && validId(route.kind, route.id) ? hashFor(route.kind, route.id ?? '') : '';
   const id = String(route.id || '');
+  if (route.page === 'inbox' && route.task && ID.test(route.task)) return '#/inbox?task=' + encodeURIComponent(route.task);
   if (route.page === 'calendar') {
     if (ID.test(id)) {
       const query = new URLSearchParams({ publication: id, ...voiceQuery(route.voice || {}) });

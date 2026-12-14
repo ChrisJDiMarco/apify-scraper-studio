@@ -176,6 +176,16 @@
 .voice-roll-header h2 svg { color: var(--s-soft-ink); flex: none; }
 .voice-roll-header p, .voice-roll-note { margin: 4px 0 0; color: var(--s-muted); font-size: 13px; }
 .voice-roll-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 12px; }
+.voice-roll-metrics:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.voice-roll-metric dd svg { color: var(--s-soft-ink); width: 100%; max-width: 240px; height: 48px; }
+@media (max-width: 960px) {
+  .voice-roll-metrics:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .voice-roll-metrics > :nth-child(3) { grid-column: 1 / -1; }
+}
+@media (max-width: 540px) {
+  .voice-roll-metrics:has(> :nth-child(3)) { grid-template-columns: minmax(0, 1fr); }
+  .voice-roll-actions select { max-width:100%; }
+}
 .voice-roll-metric { min-width: 0; background: var(--s-bg); border-radius: var(--s-radius-row, 16px); padding: 10px 14px 12px; }
 .voice-roll-feature { background: var(--s-soft, var(--s-bg)); }
 .voice-roll-metric dt { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
