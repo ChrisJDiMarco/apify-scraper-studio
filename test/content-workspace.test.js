@@ -36,6 +36,24 @@ async function discover(h, extra = {}) { const p = h.api.saveResearchProgram(pro
 async function approveAndContinue(h, run) { h.api.approveResearchThemes({ runId: run.id, themes: run.themes.map(t => t.id) }); h.api.continueResearchRun({ runId: run.id }); await h.api.waitForIdle(); return h.api.readStudioRun({ runId: run.id }); }
 
 describe('persistent content workspace orchestration', () => {
+  it.each([
+    [['capped'], '1 LinkedIn batch reached the collection limit.'],
+    [['failed'], '1 LinkedIn batch failed.'],
+    [['capped', 'failed', 'capped'], '2 LinkedIn batches reached the collection limit. 1 LinkedIn batch failed.'],
+    [['partial', 'unknown'], '1 LinkedIn batch returned partial results. Coverage could not be verified for 1 LinkedIn batch.'],
+    [[], 'Coverage could not be verified for the full scan.'],
+  ])('explains incomplete scans without exposing source details (%j)', async (statuses, note) => {
+    const sourceCoverage = statuses.map(status => ({ status, platform: 'linkedin', jobId: 'private-id' }));
+    const h = harness({ editorialTrends: true, clock: () => new Date('2026-09-21T18:00:00Z'),
+      collect: async () => ({ items: [], receipt: { coverageComplete: false, sourceCoverage } }) });
+    const saved = h.api.saveResearchProgram(program());
+    const run = h.api.startResearchRun({ programId: saved.id });
+    await h.api.waitForIdle();
+    const briefing = await h.api.readMarketBriefing();
+    expect(briefing.editorialScans).toMatchObject([{ incomplete: true, coverageNote: note }]);
+    expect(h.api.readStudioRun({ runId: run.id }).message).toContain(note);
+  });
+
   it('serves sample market data only in the demo workspace and carries its publication receipt', async () => {
     vi.stubEnv('STUDIO_MARKET_DEMO', '1');
     let h;

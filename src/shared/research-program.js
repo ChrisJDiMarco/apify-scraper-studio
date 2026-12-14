@@ -30,7 +30,7 @@ const DEFAULT_RESEARCH_AI = Object.freeze({
 const DEFAULT_TAGGING_BATCH_SIZES = Object.freeze({ x: 50, linkedin: 40, reddit: 50 });
 // Reddit departs from n8n (one run, 90s scroll): on a live run 90s reached only 3–4 days back in busy
 // subreddits, so subreddits run in parallel groups of 6 with 300s of scrolling each.
-const DEFAULT_COLLECTION_SETTINGS = Object.freeze({ xMaxItemsPerHandle: 50, xHandlesPerJob: 5, linkedinPostsPerProfile: 15, linkedinProfilesPerJob: 100, redditPostsPerSub: 300, redditScrollTimeoutSecs: 300, redditSubsPerJob: 6, laneConcurrency: 4 });
+const DEFAULT_COLLECTION_SETTINGS = Object.freeze({ xMaxItemsPerHandle: 50, xHandlesPerJob: 5, linkedinPostsPerProfile: 30, linkedinProfilesPerJob: 100, redditPostsPerSub: 300, redditScrollTimeoutSecs: 300, redditSubsPerJob: 6, laneConcurrency: 4 });
 const DEFAULT_RESEARCH_PROGRAM = {
   targetPerPlatform: 3000, maxEvidenceItems: MAX_EVIDENCE_ITEMS, perAuthorCap: 10, lookbackDays: 7,
   discoveryBatchSize: 200, taggingBatchSize: 40, taggingBatchSizes: { ...DEFAULT_TAGGING_BATCH_SIZES }, maxThemes: 6,
