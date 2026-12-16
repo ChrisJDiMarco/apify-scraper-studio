@@ -1,7 +1,7 @@
 import React, { useId, useState } from 'react';
 import { ArrowRight, ArrowUpRight, LayoutList, MessagesSquare, Search, Sparkles, TrendingUp, TriangleAlert, X } from 'lucide-react';
 import { MomentumBadge, MOMENTUM_COPY, Sparkline } from './trend-pulse.jsx';
-import { stageOf } from './trend-stage.js';
+import { hasStarterToolkit, prepareLabel, stageOf } from './trend-stage.js';
 import { can, writeProps } from './viewer.js';
 import { number } from './ui.jsx';
 import { ShowMore } from './trend-kanban.jsx';
@@ -183,8 +183,8 @@ export function EditorialTrends({ cards, trendOf = () => null, onOpen, onWrite, 
       </div>
       <div className="recommended-actions">
         <button type="button" className="market-text-button" onClick={() => onOpen(card)}>View trend <ArrowRight size={14} aria-hidden="true" /></button>
-        {card.stage === 'approved' && writer && !marketBriefing?.data?.sample && <button className="market-text-button" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>Write report <ArrowRight size={14} aria-hidden="true" /></button>}
-        {card.stage === 'ready' && <button className="market-text-button" type="button" onClick={() => onOpen(card, 'report')}>Read report <ArrowRight size={14} aria-hidden="true" /></button>}
+        {card.stage === 'approved' && writer && !marketBriefing?.data?.sample && <button className="market-text-button" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>{prepareLabel(card)} <ArrowRight size={14} aria-hidden="true" /></button>}
+        {(hasStarterToolkit(card) || (card.stage === 'ready' && card.reportAssets?.some(asset => asset.deliverableId === 'editorial-toolkit'))) && <button className="market-text-button" type="button" onClick={() => onOpen(card, 'toolkit')}>Open toolkit <ArrowRight size={14} aria-hidden="true" /></button>}
         {onConversations && conversations.get(card.themeId)?.length > 1 && <button className="market-text-button" type="button" onClick={() => onConversations(card.themeId)}>More conversations <ArrowRight size={14} aria-hidden="true" /></button>}
       </div>
     </TrendPair>;

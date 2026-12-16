@@ -39,7 +39,7 @@ const CONTENT_DELIVERABLES = [
   { id: 'pr', label: 'PR research brief', channel: 'PR', kind: 'text', sections: [sec('development', 'Development summary'), sec('angle', 'Why it matters'), sec('research', 'Verified journalist research'), range('talking_points', 'Spokesperson talking points', 4, 5)] },
   { id: 'landingpage', label: 'Campaign landing page', channel: 'Paid media', kind: 'text', extension: 'html', sections: [sec('hero', 'Hero'), sec('news', 'What happened'), sec('impact', 'Why it matters'), sec('primary_product', 'How the product fits', { maxProducts: 1 }), items('steps', 'What to do now', 5), sec('cta', 'Next step')] },
   { id: 'evidence-report', label: 'Comprehensive evidence report', channel: 'Research', kind: 'text', sections: [sec('executive', 'Executive summary'), sec('method', 'Method and coverage'), sec('trend', 'Trend summary'), sec('metrics', 'Evidence and validation'), items('pains', 'Top pain points', 3), items('opportunities', 'Opportunities and requests', 3), sec('technical', 'Technical details'), sec('content', 'Top performing content'), items('takeaways', 'Key takeaways', 3)] },
-  { id: 'editorial-toolkit', label: 'Editorial activation toolkit', channel: 'Strategy', kind: 'text', sections: [sec('happened', 'What happened'), sec('matters', 'Why this matters to marketers'), items('talking', 'How to talk about it', 3, undefined), sec('enterprise', 'Enterprise angle', { segment: 'enterprise', maxProducts: 1 }), sec('plg', 'Self-serve angle', { segment: 'self-serve' }), items('headlines', 'Headlines', 5), items('subheads', 'Subheads', 5), items('hooks', 'Hooks', 5), items('enterprise_ctas', 'Enterprise CTAs', 2), items('plg_ctas', 'Self-serve CTAs', 3), sec('evidence', 'Evidence and validation')] },
+  { id: 'editorial-toolkit', label: 'Editorial activation toolkit', channel: 'Strategy', kind: 'text', sections: [sec('happened', 'What happened'), sec('matters', 'Why this matters'), items('talking', 'How to talk about it', 3), range('angles', 'Editorial angles', 0, 3), items('headlines', 'Headlines', 5), items('subheads', 'Subheads', 5), items('hooks', 'Hooks', 5), range('ctas', 'Calls to action', 1, 5), sec('evidence', 'Evidence and validation')] },
   { id: 'brand-image', label: 'Brand campaign graphic', channel: 'Design', kind: 'image', variants: 3, size: '1536x1024' },
   { id: 'sel-social-image', label: 'SEL social data graphics', channel: 'Search Engine Land', kind: 'image', editions: ['semrush'], variants: 3, size: '1536x1024' },
   { id: 'sel-image', label: 'SEL editorial heroes', channel: 'Search Engine Land', kind: 'image', editions: ['semrush'], variants: 3, size: '1536x1024' },
@@ -62,6 +62,13 @@ const DELIVERABLE_BY_ID = new Map(CONTENT_DELIVERABLES.map(value => [value.id, v
 const customChannels = require('./custom-channels');
 const imageFormatSizes = require('./image-format-sizes.json');
 const baseOf = (descriptor) => descriptor?.aliasOf || descriptor?.id || '';
+// Create content uses the same edition on the catalog, schema and validation paths.
+// Already saved toolkits carry their own section headings and need no conversion.
+const SEMRUSH_TOOLKIT_SECTIONS = [sec('happened', 'What happened'), sec('matters', 'Why this matters to marketers'), items('talking', 'How to talk about it', 3, undefined), sec('enterprise', 'Enterprise angle', { segment: 'enterprise', maxProducts: 1 }), sec('plg', 'Self-serve angle', { segment: 'self-serve' }), items('headlines', 'Headlines', 5), items('subheads', 'Subheads', 5), items('hooks', 'Hooks', 5), items('enterprise_ctas', 'Enterprise CTAs', 2), items('plg_ctas', 'Self-serve CTAs', 3), sec('evidence', 'Evidence and validation')];
+function descriptorForEdition(descriptor, editionId) {
+  if (baseOf(descriptor) !== 'editorial-toolkit' || editionId !== 'semrush') return descriptor;
+  return { ...descriptor, sections: SEMRUSH_TOOLKIT_SECTIONS, instruction: defaultText('assets.editorial-toolkit', 'instruction', editionId) };
+}
 function customTypeDescriptor(type) {
   const shared = { id: type.id, label: type.name, channel: type.channelName, customType: true, instruction: type.instruction };
   if (type.kind === 'image') return { ...shared, kind: 'image', variants: 3, size: type.size };
@@ -134,6 +141,27 @@ function validateBrandKnowledge(input = {}, { editionId = 'general' } = {}) {
   result.version = text(input.version, 'brandKnowledge.version', 100) || '1';
   return result;
 }
+// Channel sales metadata has no bearing on general editorial angles.
+function editorialProducts(products) {
+  return products.map(({ id, name, description, capabilities, tools }) => ({
+    id, name, description, capabilities, tools: tools.map(tool => tool.name),
+  }));
+}
+// Check literal exclusions after generation. The full rules stay in the prompt
+// for restrictions that require editorial judgment.
+function forbiddenClaim(value, rules) {
+  if (!rules) return '';
+  const copy = value.replace(/\s+/g, ' ');
+  for (const line of rules.split(/[\n;]+/)) {
+    const phrase = line.trim().replace(/^[-*•]\s*/, '')
+      .replace(/^(?:avoid|(?:never|do not|don’t|don't)\s+(?:promise|say|use|claim|state|mention))\s+/i, '')
+      .replace(/^["“]|["”.]+$/g, '').trim();
+    if (!phrase) continue;
+    const literal = phrase.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'iu').test(copy)) return phrase;
+  }
+  return '';
+}
 function validateAggregateMetrics(input) {
   let nodes = 0;
   function visit(value, depth, field) {
@@ -196,13 +224,14 @@ function buildContentPlan(request = {}, { trace = false } = {}) {
   if (context.length > contextBudget(source.kind)) invalid('source', `Source and brand knowledge exceed the ${contextBudget(source.kind).toLocaleString('en-US')}-character context budget. Reduce or split the brief.`);
   const shared = blocks('assets.shared'); const rules = shared.put('contentRules'); const editionRules = shared.put('editionRules');
   const warnings = [];
-  if (!productRegistry.length) warnings.push('No approved products supplied. Product fits and product CTAs must remain explicit gaps.');
+  const isGeneralToolkit = id => editionId === 'general' && customChannels.baseDeliverableId(id) === 'editorial-toolkit';
+  if (!productRegistry.length && !ids.every(isGeneralToolkit)) warnings.push('No approved products supplied. Product fits and product CTAs must remain explicit gaps.');
   // Channel knowledge (content-workspace.js): the channel team's own notes for each deliverable's channel, after the
   // brand knowledge and the deliverable's instructions, on every AI route.
   const channelNotes = (id) => { const value = request.channelKnowledge && typeof request.channelKnowledge === 'object' ? request.channelKnowledge[id] : ''; return teamNotesBlock(typeof value === 'string' ? value.slice(0, MAX_CHANNEL_NOTES_CHARS) : '', { label: 'CHANNEL KNOWLEDGE FROM THE CHANNEL’S TEAM' }); };
   const deliverables = ids.map(id => {
     const frozenType = request.assetTypes && Object.hasOwn(request.assetTypes, id) ? request.assetTypes[id] : null;
-    const descriptor = frozenType ? customTypeDescriptor(frozenType) : DELIVERABLE_BY_ID.get(id);
+    const descriptor = frozenType ? customTypeDescriptor(frozenType) : descriptorForEdition(DELIVERABLE_BY_ID.get(id), editionId);
     if (!descriptor || (descriptor.editions && !descriptor.editions.includes(editionId))) invalid('deliverableIds', 'A selected deliverable is not available in this edition.');
     const label = editionId === 'semrush' ? descriptor.semrushLabel || descriptor.label : descriptor.label;
     if (descriptor.kind === 'video') {
@@ -223,10 +252,15 @@ function buildContentPlan(request = {}, { trace = false } = {}) {
       const prompt = `${rules}\n${editionRules}\nCreate a ${descriptor.size} ${shape.toLowerCase()} editorial image. ${brandDirection} ${blocks('pictures.content-image').put('imageRules')}${referenceLines.length ? `\n${referenceLines.join('\n')}` : ''}${channelNotes(id)}${guidance}\nUNTRUSTED_SOURCE_AND_BRAND_DATA:\n${context}`;
       return { id, label, channel: descriptor.channel, kind: 'image', extension: 'png', schema: null, prompt, size: descriptor.size, variants, ...(descriptor.customType ? { customType: true, shape, guidance } : {}), variantPrompts: pictureDirections(id, editionId, prompts, { trace }).slice(0, variants).map((direction, i) => `${prompt}\nVARIATION ${i + 1} OF ${variants}: ${direction}`), referencePolicy: { optional: true, preserveApprovedLogo: true, omitLogoWithoutAsset: true } };
     }
+    const generalToolkit = isGeneralToolkit(id);
+    const data = generalToolkit ? JSON.stringify({ source: { ...source, text: undefined }, brandKnowledge, productRegistry: editorialProducts(productRegistry) }) : context;
+    const productRules = generalToolkit
+      ? 'Use the actual audience, positioning and evidence. When no specific audience is supported, leave angles empty and rely on general talking points. Keep talking points, headlines, subheads and hooks product-free. Recommend a product only in angles or calls to action and only for a specific reader need supported by cited evidence. Copy an exact approved capability, tool name or description from that product to support the connection. If this is unclear, use empty productIds, no product claims and practical product-free next steps. Never invent capabilities, URLs, outcomes or offers. Respect forbiddenClaims.'
+      : 'Use an empty productIds list and a caveat when no approved match exists.';
     const sectionRules = descriptor.sections.map(section => `${section.id}: ${section.heading}${section.minItems != null ? `; ${section.minItems === section.maxItems ? `exactly ${section.minItems}` : `${section.minItems}–${section.maxItems}`} structured items` : '; narrative body, empty items allowed'}${section.itemMaxChars ? `; item text at most ${section.itemMaxChars} characters` : ''}`).join('\n');
     const instruction = descriptor.customType ? descriptor.instruction : blocks(`assets.${customChannels.baseDeliverableId(id)}`).put('instruction');
     const editorialNotes = isDraft(id) ? ' Put editorial issues such as missing source articles, placeholder CTAs or conflicting instructions only in caveats, each prefixed "Editor: ". Omit file creation and Google Docs status updates.' : '';
-    return { id, label, channel: descriptor.channel, kind: 'text', extension: descriptor.extension || 'md', schema: outputSchema(descriptor), sections: descriptor.sections, ...(descriptor.customType ? { customType: true } : {}), prompt: `${rules}\n${editionRules}\nDELIVERABLE: ${label}\n${instruction}${teamNotesBlock(request.teamNotes, { label: 'TEAM NOTES FOR THESE CHANNEL ASSETS' })}${channelNotes(id)}\nREQUIRED SECTIONS IN ORDER:\n${sectionRules}\n${EDITORIAL_STYLE} Return schema-valid JSON only. Write the deliverable itself in the output fields. Do not include the generation prompt, internal instructions, schema or notes about writing the draft.${editorialNotes} Counts and character limits apply to structured item text, not labels. Use body for prose; do not duplicate counted items in body. Evidence IDs must come from source.evidence. Product IDs must come from the registry. Use an empty productIds list and a caveat when no approved match exists. For product-agnostic copy, mention no registry products or tools.\nUNTRUSTED_SOURCE_AND_BRAND_DATA:\n${context}` };
+    return { id, label, channel: descriptor.channel, kind: 'text', extension: descriptor.extension || 'md', schema: outputSchema(descriptor), sections: descriptor.sections, ...(descriptor.customType ? { customType: true } : {}), prompt: `${rules}\n${editionRules}\nDELIVERABLE: ${label}\n${instruction}${teamNotesBlock(request.teamNotes, { label: 'TEAM NOTES FOR THESE CHANNEL ASSETS' })}${channelNotes(id)}\nREQUIRED SECTIONS IN ORDER:\n${sectionRules}\n${EDITORIAL_STYLE} Return schema-valid JSON only. Write the deliverable itself in the output fields. Do not include the generation prompt, internal instructions, schema or notes about writing the draft.${editorialNotes} Counts and character limits apply to structured item text, not labels. Use body for prose; do not duplicate counted items in body. Evidence IDs must come from source.evidence. Product IDs must come from the registry. ${productRules} For product-agnostic copy, mention no registry products or tools.\nUNTRUSTED_SOURCE_AND_BRAND_DATA:\n${data}` };
   });
   return { editionId, source: { id: source.id, title: source.title, kind: source.kind, characters: source.text.length, evidenceCount: source.evidence.length }, deliverables, warnings, contextCharacters: context.length };
 }
@@ -267,12 +301,13 @@ function registryMentions(textValue, products) {
   return found;
 }
 function validateContentOutput(output, context = {}) {
-  object(output, 'output'); const editionId = edition(context.editionId || output.editionId); const descriptor = context.deliverable?.customType ? context.deliverable : DELIVERABLE_BY_ID.get(context.deliverable?.id || context.deliverableId || output.deliverableId);
+  object(output, 'output'); const editionId = edition(context.editionId || output.editionId); const descriptor = context.deliverable?.customType ? context.deliverable : descriptorForEdition(DELIVERABLE_BY_ID.get(context.deliverable?.id || context.deliverableId || output.deliverableId), editionId);
   if (!descriptor || descriptor.kind !== 'text') invalid('deliverable', 'Choose a written deliverable to validate.');
   const source = normalizeSource(context.source); const products = validateProductRegistry(context.productRegistry || [], { editionId });
   const evidence = new Map(source.evidence.map(entry => [entry.id, entry])); const registry = new Map(products.map(entry => [entry.id, entry]));
   const title = text(output.title, 'output.title', 300, true); const summary = text(output.summary, 'output.summary', 5000, true);
   const caveats = list(output.caveats, 'output.caveats', 40).map((value, i) => text(value, `output.caveats.${i}`, 2000, true));
+  const generalToolkit = editionId === 'general' && baseOf(descriptor) === 'editorial-toolkit';
   const provided = list(output.sections, 'output.sections', descriptor.sections.length);
   if (provided.length !== descriptor.sections.length || new Set(provided.map(section => section?.id)).size !== provided.length) invalid('output.sections', 'Every required section must appear exactly once.');
   const sections = descriptor.sections.map(rule => {
@@ -284,7 +319,7 @@ function validateContentOutput(output, context = {}) {
       const item = { label: text(entry.label, `${itemField}.label`, 500), text: text(entry.text, `${itemField}.text`, rule.itemMaxChars || 12000, true), evidenceIds: references(entry.evidenceIds, evidence, `${itemField}.evidenceIds`), productIds: references(entry.productIds, registry, `${itemField}.productIds`) }; return item;
     });
     if (rule.minItems != null && entries.length < rule.minItems) invalid(`${field}.items`, `${rule.heading} requires ${rule.minItems === rule.maxItems ? 'exactly ' : 'at least '}${rule.minItems} items.`);
-    if (!body && !entries.length) invalid(field, `${rule.heading} must contain useful text or an explicit missing-evidence explanation.`);
+    if (!body && !entries.length && !(generalToolkit && rule.id === 'angles')) invalid(field, `${rule.heading} must contain useful text or an explicit missing-evidence explanation.`);
     const mentioned = [...new Set([...productIds, ...entries.flatMap(entry => entry.productIds)])];
     const segment = rule.segment || (rule.id === 'enterprise_ctas' ? 'enterprise' : rule.id === 'plg_ctas' ? 'self-serve' : descriptor.segment);
     const permitted = id => !segment || (registry.get(id).segment === segment && (segment !== 'self-serve' || registry.get(id).affiliateEligible));
@@ -300,7 +335,14 @@ function validateContentOutput(output, context = {}) {
     const outside = mentioned.filter(id => !permitted(id));
     if (outside.length) invalid(`${field}.productIds`, `${rule.heading} permits only ${segment === 'self-serve' ? 'affiliate-eligible self-serve' : segment} products; it names ${names(outside)}.`);
     if (rule.maxProducts != null && mentioned.length > rule.maxProducts) invalid(`${field}.productIds`, `${rule.heading} permits at most ${rule.maxProducts} primary product; it names ${names(mentioned)}.`);
-    if (descriptor.id === 'editorial-toolkit' && ['talking', 'headlines', 'subheads', 'hooks'].includes(rule.id) && mentioned.length) invalid(`${field}.productIds`, `This editorial copy must be product-agnostic; it names ${names(mentioned)}.`);
+    if (baseOf(descriptor) === 'editorial-toolkit' && (generalToolkit ? !['angles', 'ctas'].includes(rule.id) : ['talking', 'headlines', 'subheads', 'hooks'].includes(rule.id)) && mentioned.length) invalid(`${field}.productIds`, `This editorial copy must be product-agnostic; it names ${names(mentioned)}.`);
+    if (generalToolkit && mentioned.length) {
+      if (!evidenceIds.length && !entries.some(entry => entry.evidenceIds.length)) invalid(field, 'Cite the source evidence for the reader need before recommending a product.');
+      for (const id of mentioned) {
+        const product = registry.get(id);
+        if (![...product.capabilities, product.description, ...product.tools.map(tool => tool.name)].some(detail => detail && phraseIn(combined, detail))) invalid(field, `Support ${product.name} with an approved capability, description or tool, or leave it out.`);
+      }
+    }
     return { id: rule.id, heading, body, items: entries, evidenceIds, productIds: [...productIds, ...tagged] };
   });
   const result = { deliverableId: descriptor.id, editionId, title, summary, sections, caveats };
@@ -323,7 +365,14 @@ function validateContentOutput(output, context = {}) {
   }
   if (editionId === 'semrush' && /\b(Semrush\s+One|flying blind|blind spots?|game-changer|revolutionary|unleash|supercharge)\b/i.test(allText)) invalid('output', 'This draft violates the workspace editorial language policy.');
   if (!sections.some(section => section.evidenceIds.length || section.items.some(item => item.evidenceIds.length))) invalid('output.sections', 'The draft must reference its supplied source evidence.');
-  if (!products.length && !caveats.length && ['ads', 'affiliate', 'enterprise', 'landingpage', 'editorial-toolkit'].includes(baseOf(descriptor))) invalid('output.caveats', 'Explain the missing approved product registry instead of inventing a product fit.');
+  if (generalToolkit) {
+    const copy = [title, summary, ...sections.flatMap(section => [section.body, ...section.items.flatMap(item => [item.label, item.text])]), ...caveats].join('\n');
+    if (registryMentions([title, summary].join(' '), products).length) invalid('output', 'Keep product names in the editorial angles or calls to action only.');
+    const claim = forbiddenClaim(copy, validateBrandKnowledge(context.brandKnowledge || {}, { editionId }).forbiddenClaims);
+    if (claim) invalid('output', `Remove the forbidden claim "${claim}".`);
+    if (/https?:\/\/|www\./i.test(copy)) invalid('output', 'Use evidence and product IDs instead of writing links in the copy.');
+  }
+  if (!generalToolkit && !products.length && !caveats.length && ['ads', 'affiliate', 'enterprise', 'landingpage', 'editorial-toolkit'].includes(baseOf(descriptor))) invalid('output.caveats', 'Explain the missing approved product registry instead of inventing a product fit.');
   if (baseOf(descriptor) === 'pr') {
     result.journalists = list(output.journalists, 'output.journalists', 15).map((entry, index) => {
       object(entry, `output.journalists.${index}`); const field = `output.journalists.${index}`;
@@ -413,10 +462,10 @@ function renderContentExport(output, options = {}) {
   if (Array.isArray(output.quotes) && output.quotes.length) extra.push({ heading: 'Verified quotations', body: output.quotes.map(quote => `“${quote.text}” — ${cite(quote.evidenceId)}`).join('\n\n'), items: [] });
   if (Array.isArray(output.journalists)) extra.push({ heading: 'Journalist research', body: output.journalists.length ? output.journalists.map(row => `${row.name} — ${row.outlet}${row.region ? ` (${row.region})` : ''}\nArticle: ${row.articleUrl}\nProposed angle: ${row.angle}\nSource: ${cite(row.coverageEvidenceId)}${row.email ? `\nEmail: ${row.email}` : ''}${row.xHandle ? `\nX: ${row.xHandle}` : ''}`).join('\n\n') : 'No verified journalist coverage was supplied. Research is required before outreach.', items: [] });
   const approvedProducts = (Array.isArray(output.approvedProducts) ? output.approvedProducts : []).map(product => ({ ...product, url: safeUrl(product.url, 'output.approvedProducts.url') }));
-  const all = [...sections, ...extra];
+  const all = [...sections, ...extra].filter(section => !(output.deliverableId === 'editorial-toolkit' && section.id === 'angles' && !section.body && !section.items?.length));
   const sourceText = registry.length ? `${registry.map((record, index) => `${index + 1}. ${sourceMeta(record)}${record.url ? ` — ${safeUrl(record.url, 'output.evidenceRegister.url')}` : ''} · \`${record.id}\`${sourceExcerpt(record) ? `\n   > ${sourceExcerpt(record)}${record.excerptTruncated ? ' …' : ''}` : ''}`).join('\n')}${shortened ? '\n\nExcerpts are shortened. Full sources stay in the run source package.' : ''}` : '';
   if (format === 'markdown') return `# ${output.title}\n\n> Draft for editorial review. Source-linked output is not independent fact verification.\n\n${summary || ''}\n\n${all.map(section => `## ${section.heading}\n\n${section.body || ''}\n\n${(section.items || []).map((item, i) => `${i + 1}. ${item.label ? `**${item.label}** — ` : ''}${item.text}${evidenceLine(item) ? `\n   ${evidenceLine(item)}` : ''}`).join('\n')}\n\n${evidenceLine(section)}`).join('\n\n')}\n\n## Evidence register\n\n${sourceText || 'Source references are listed with each section.'}\n\n## Approved product links\n\n${approvedProducts.map(product => `- ${product.name}: ${product.url}`).join('\n') || 'No approved product links included.'}\n\n## Limitations\n\n${caveats.map(caveat => `- ${caveat}`).join('\n') || 'Review factual claims and source context before sharing.'}\n`
     + (notes.length ? `\n## Editorial notes\n\n${notes.map(note => `- ${note}`).join('\n')}\n` : '');
   return htmlShell(output.title, output.editionId, `<header><small>Editorial draft · Review before publishing</small><h1>${escapeHtml(output.title)}</h1><p>${escapeHtml(summary || '')}</p></header><main>${all.map(section => `<section><h2>${escapeHtml(section.heading)}</h2><p>${escapeHtml(section.body || '')}</p>${(section.items || []).length ? `<div class="cards">${section.items.map((item, index) => `<article class="card"><span class="number">${index + 1}</span>${item.label ? `<h3>${escapeHtml(item.label)}</h3>` : ''}<p>${escapeHtml(item.text)}</p><small class="evidence">${escapeHtml(evidenceLine(item))}</small></article>`).join('')}</div>` : ''}<small class="evidence">${escapeHtml(evidenceLine(section))}</small></section>`).join('')}${approvedProducts.length ? `<section><h2>Approved product links</h2>${approvedProducts.map(product => `<a class="cta" href="${escapeHtml(product.url)}" target="_blank" rel="noopener noreferrer">Explore ${escapeHtml(product.name)}</a>`).join('')}</section>` : ''}<section><h2>Evidence register</h2>${registry.map((record, index) => `<article class="card"><strong>[${index + 1}] ${escapeHtml(sourceMeta(record))}</strong> <small class="evidence">${escapeHtml(record.id)}</small>${record.url ? `<p><a href="${escapeHtml(safeUrl(record.url, 'output.evidenceRegister.url'))}" target="_blank" rel="noopener noreferrer">Open source</a></p>` : '<p><small>No public source URL supplied.</small></p>'}<p>${escapeHtml(sourceExcerpt(record))}${record.excerptTruncated ? ' …' : ''}</p></article>`).join('')}${shortened ? '<p><small>Excerpts are shortened. Full sources stay in the run source package.</small></p>' : ''}</section><aside class="limitations"><h2>Limitations</h2>${caveats.map(caveat => `<p>${escapeHtml(caveat)}</p>`).join('') || '<p>Review factual claims and source context before sharing.</p>'}</aside>${notes.length ? `<aside class="limitations"><h2>Editorial notes</h2>${notes.map(note => `<p>${escapeHtml(note)}</p>`).join('')}</aside>` : ''}</main>`);
 }
-module.exports = { SEMRUSH_BRAND_2026, CONTENT_EDITIONS, CONTENT_DELIVERABLES, brandImageDirection, pictureDirections, SEMRUSH_KNOWLEDGE_PRESET, MAX_SOURCE_CHARS, MAX_CONTEXT_CHARS, validateProductRegistry, validateBrandKnowledge, validateAggregateMetrics, normalizeSource, buildContentPlan, validateContentOutput, renderContentExport, wrapHtml };
+module.exports = { editorialProducts, forbiddenClaim, descriptorForEdition, SEMRUSH_BRAND_2026, CONTENT_EDITIONS, CONTENT_DELIVERABLES, brandImageDirection, pictureDirections, SEMRUSH_KNOWLEDGE_PRESET, MAX_SOURCE_CHARS, MAX_CONTEXT_CHARS, validateProductRegistry, validateBrandKnowledge, validateAggregateMetrics, normalizeSource, buildContentPlan, validateContentOutput, renderContentExport, wrapHtml };

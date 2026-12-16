@@ -39,7 +39,7 @@ function baseCard(run, theme, programName) {
     gapSignal: theme.scoring?.gapSignal || '',
     matchedExisting: Boolean(theme.match?.matched),
     ...(theme.editorial ? { editorial: theme.editorial } : {}),
-    ...(run.editorialFlow ? { editorialFlow: true, judgement: theme.editorialJudgement } : {}),
+    ...(run.editorialFlow ? { editorialFlow: true, judgement: theme.editorialJudgement, ...(run.toolkitOmissions?.[theme.id] ? { toolkitOmission: run.toolkitOmissions[theme.id] } : {}) } : {}),
     ...(theme.breakingNews ? { breakingNews: theme.breakingNews } : {}),
     keywords: list(theme.matchingKeywords).slice(0, 6),
     programId: run.programId || '',

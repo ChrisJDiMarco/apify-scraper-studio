@@ -338,10 +338,16 @@ function ChannelDocument({ api, trend }) {
   </section>;
 }
 
-export function ChannelBriefReader({ api, trend, onClose, linkOrigin, onAddToBriefing, make, answer, onAssets, reportId, viewer = {} }) {
-  const [tab, setTab] = useState(() => reportId ? tabOfDoc(list(trend.reportAssets).find(asset => asset.id === reportId)) : 'overview');
+function channelStage(trend) {
+  const needsAttention = ['failed', 'partial', 'cancelled'].includes(trend.reportStatus);
+  const writing = ['queued', 'running'].includes(trend.reportStatus);
+  return { needsAttention, stage: writing || needsAttention ? 'production' : trend.primaryReportId ? 'ready' : 'approved' };
+}
+
+export function ChannelBriefReader({ api, trend, initialTab, onClose, linkOrigin, onAddToBriefing, make, answer, onAssets, reportId, viewer = {} }) {
+  const [tab, setTab] = useState(() => reportId ? tabOfDoc(list(trend.reportAssets).find(asset => asset.id === reportId)) : initialTab || 'overview');
   const [message, setMessage] = useState('');
-  const card = { ...trend, reportAssets: trend.primaryReportId && !trend.reportAssets?.length ? [{ id:trend.primaryReportId, deliverableId:'editorial-toolkit' }] : trend.reportAssets, key: trend.themeId, runId:trend.researchRunId, discoveredAt: trend.readyAt, editorialFlow: true, stage: trend.primaryReportId ? 'ready' : 'approved',
+  const card = { ...trend, reportAssets: trend.primaryReportId && !trend.reportAssets?.length ? [{ id:trend.primaryReportId, deliverableId:'editorial-toolkit' }] : trend.reportAssets, key: trend.themeId, runId:trend.researchRunId, discoveredAt: trend.readyAt, editorialFlow: true, ...channelStage(trend),
     judgement: trend.change && { reason: trend.change } };
   useEffect(() => { document.querySelector('.channel-main')?.scrollTo?.({ top: 0 }); }, []);
   // Share the editorial reader's styles while keeping the channel's scroll container and scoped data.
@@ -484,7 +490,7 @@ const EMPTY = {
 
 // `linkOrigin` (deep-links.js shareOrigin) adds Copy link to the brief; `focusThemeId` opens one trend's brief (a share
 // link to #/trend/<themeId>).
-export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', focusReportId, onboarding = false, onAddToBriefing, marketBriefing, onOpenVoice, onOpenResults }) {
+export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', focusReportId, focusTab, onboarding = false, onAddToBriefing, marketBriefing, onOpenVoice, onOpenResults }) {
   const channel = view?.channel || {};
   const mayMake = can(viewer, 'planAssetKit') && can(viewer, 'createAssetKit');
   const mayAnswer = can(viewer, 'setTrendAdoption');
@@ -523,7 +529,13 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const inFilter = (row, which = shown) => (which === 'new' ? row.isNew : which === 'for-us' ? Boolean(row.trend.forUs) : which === 'using' ? row.answer?.status === 'using' : which === 'not-using' ? row.answer?.status === 'not-using' : !row.old);
   // A share link to one trend opens its brief once the trend is here.
   const linked = useRef('');
-  useEffect(() => { if (!focusThemeId || linked.current === focusThemeId) return; const trend = trends.find((row) => row.themeId === focusThemeId); if (trend) { linked.current = focusThemeId; setReading(trend); } }, [focusThemeId, trends]);
+  useEffect(() => {
+    if (!focusThemeId) { linked.current = ''; return; }
+    const key = JSON.stringify([focusThemeId, focusReportId, focusTab]);
+    if (linked.current === key) return;
+    const trend = trends.find(row => row.themeId === focusThemeId);
+    if (trend) { linked.current = key; setReading({ ...trend, initialTab: focusTab, reportId: focusReportId }); }
+  }, [focusThemeId, focusReportId, focusTab, trends]);
   const main = rows.filter((row) => inFilter(row));
   const earlier = ['new', 'all'].includes(shown) ? rows.filter((row) => row.old) : [];
   const groups = groupBy(main, (row) => dayGroup(row.trend.readyAt));
@@ -617,7 +629,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const showWelcome = !onboarding && !viewer.prefs?.welcomedAt && !preview && !welcomed;
   const openConversations = id => { setOpportunityTrend(id); setLayout('opportunities'); document.querySelector('.channel-main')?.scrollTo?.({ top: 0 }); };
   const channelCards = rows.filter(row => shown === 'all' || inFilter(row)).map(({ trend, answer }) => ({
-    ...trend, key: trend.themeId, rawTrend: trend, stage: trend.primaryReportId ? 'ready' : 'approved',
+    ...trend, key: trend.themeId, rawTrend: trend, editorialFlow: true, ...channelStage(trend),
     channelStatus: answer?.status === 'using' ? 'Using' : answer?.status === 'not-using' ? 'Not for us' : '',
     judgement: { change: trend.change },
   }));
@@ -629,7 +641,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
     const openAssets = () => onOpenAssets?.(trend.themeId);
     const showAnswer = (!trend.surfaced || trend.primaryReportId) && (mayAnswer || readingRow.answer);
     return <>
-      <ChannelBriefReader key={trend.themeId} viewer={viewer} reportId={focusThemeId === trend.themeId ? focusReportId : undefined}
+      <ChannelBriefReader key={JSON.stringify([trend.themeId, reading.initialTab, reading.reportId])} viewer={viewer} initialTab={reading.initialTab} reportId={reading.reportId}
         onAssets={openAssets} api={api} trend={trend} linkOrigin={linkOrigin} onAddToBriefing={onAddToBriefing} onClose={() => setReading(null)}
         make={<MakeSlot trend={trend} run={runOf(trend)} channel={channel} viewer={viewer} imagesReady={imagesReady}
           pending={pending[trend.themeId]} describedBy={describedBy} onGenerate={() => generate(trend)}
@@ -654,7 +666,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
     {layout === 'recommended' && <RecommendedTrends briefing={marketBriefing} canOpen={({ id }) => trends.some(row => row.themeId === id)}
       onOpen={openMarketTrend} onAll={() => { setFilter('all'); setLayout('list'); }} onConversations={openConversations} />}
     {marketBriefing && layout === 'list' && <EditorialTrends cards={channelCards} marketBriefing={marketBriefing} onOpenResults={onOpenResults}
-      onOpen={card => setReading(card.rawTrend)} onConversations={openConversations}
+      onOpen={(card, initialTab) => setReading({ ...card.rawTrend, initialTab })} onConversations={openConversations}
       controls={rows.length > 0 && <select aria-label="Channel status" value={shown} onChange={event => setFilter(event.target.value)}>
         {FILTERS.filter(([value]) => value !== 'for-us' || counts['for-us'] > 0 || shown === 'for-us').map(([value, label]) => <option key={value} value={value}>{value === 'all' ? 'All channel statuses' : value === 'new' ? 'New for your channel' : label}</option>)}
       </select>} />}

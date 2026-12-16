@@ -30,7 +30,14 @@ export const STAGE_LABELS = Object.freeze({
 });
 const TONES = Object.freeze({ 'needs-ok': 'action', approved: 'action', writing: 'working', 'report-ready': 'action', 'making-assets': 'working', 'assets-ready': 'done', attention: 'attention', skipped: 'muted', archived: 'muted' });
 
-// The trends report first, then the toolkit, as every reader opens them.
+export function hasStarterToolkit(card) {
+  return Boolean(card.editorialFlow && card.stage === 'approved'
+    && (card.breakingNews?.officialUpdateId || card.toolkitOmission)
+    && !list(card.reportAssets).some(asset => asset.deliverableId === 'editorial-toolkit'));
+}
+export const prepareLabel = card => hasStarterToolkit(card) ? 'Prepare full toolkit' : 'Prepare toolkit';
+
+// Preserve the existing source for assets created from a trend.
 export const reportOf = (card) => list(card?.reportAssets).find((asset) => asset.deliverableId === 'evidence-report') || list(card?.reportAssets)[0] || null;
 
 // A board card's stage id. The board has one "Being written" column for reports and for assets, and one "Ready" column
@@ -47,12 +54,16 @@ export function stageIdOf(card = {}) {
 
 export function stageOf(card = {}, { can = () => false } = {}) {
   const id = stageIdOf(card);
-  const label = card.editorialFlow ? ({ 'needs-ok': 'Needs editor review', approved: 'Available to the team' }[id] || STAGE_LABELS[id]) : STAGE_LABELS[id];
+  const hasToolkit = list(card.reportAssets).some(asset => asset.deliverableId === 'editorial-toolkit');
+  const label = card.editorialFlow ? ({
+    'needs-ok': 'Needs editor review', approved: hasStarterToolkit(card) ? 'Starter toolkit' : 'Available to the team', writing: 'Preparing toolkit',
+    'report-ready': hasToolkit ? 'Toolkit ready' : 'Research ready',
+  }[id] || STAGE_LABELS[id]) : STAGE_LABELS[id];
   const base = { id, label, tone: TONES[id], detail: '', next: null };
   if (id === 'needs-ok') return { ...base, next: card.canDecide && can('decideResearchTheme') ? { id: 'decide', label: card.editorialFlow ? 'Surface trend' : 'Approve' } : null };
-  if (id === 'approved' && card.editorialFlow) return { ...base, next: can('approveResearchThemes') && can('continueResearchRun') ? { id: 'write-reports', runId: card.runId, label: 'Write report' } : null };
+  if (id === 'approved' && card.editorialFlow) return { ...base, next: can('approveResearchThemes') && can('continueResearchRun') ? { id: 'write-reports', runId: card.runId, label: prepareLabel(card) } : null };
   if (id === 'approved') return { ...base, detail: 'Reports are written for every approved trend in the run at once.', next: card.canDecide && can('approveResearchThemes') && can('continueResearchRun') ? { id: 'write-reports', runId: card.runId, label: 'Write reports' } : null };
-  if (id === 'writing') return { ...base, detail: card.activity || '' };
+  if (id === 'writing') return { ...base, detail: card.editorialFlow ? '' : card.activity || '' };
   if (id === 'attention') return { ...base, detail: 'This stopped before it finished. Finished work is kept.', next: can('retryStudioRun') ? { id: 'retry', runId: card.reportRunId || card.runId, label: 'Try again' } : null };
   if (id === 'making-assets') return { ...base, detail: 'Channel assets are being made from the report.', next: { id: 'open-assets', label: 'See progress' } };
   if (id === 'report-ready') { const report = reportOf(card); return { ...base, next: report && can('planAssetKit') && can('createAssetKit') ? { id: 'make-assets', assetId: report.id, label: 'Make channel assets' } : null }; }

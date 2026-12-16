@@ -6,6 +6,7 @@ import AI_PROVIDERS from '../../shared/ai-providers.json';
 import { number } from './ui.jsx';
 import { ModelPicker, modelName } from './model-picker.jsx';
 import { uncappedLine } from './cost-lines.js';
+import { AUTOMATIC_TOOLKITS } from './studio-actions.js';
 
 // Program form sections for n8n parity: the date window (n8n defaults to the last 7 days),
 // per-stage models and effort (n8n ran Opus for discovery/synthesis/matching and Fable for
@@ -112,10 +113,12 @@ export function ProgramAiFields({ draft, setDraft, api, routing: given = null, i
 
 export function ProgramAutomationFields({ draft, setDraft, capabilities = {} }) {
   return <div className="cs-automation-fields">
-    <label className="cs-check"><input type="checkbox" checked={Boolean(draft.autoApproveThemes)} onChange={(event) => setDraft((current) => ({ ...current, autoApproveThemes: event.target.checked }))} /><span><strong>Approve themes automatically</strong><small>Runs end to end without stopping for review. Leave off to choose themes on the Trend board first.</small></span></label>
+    {capabilities.editorialTrends
+      ? <p className="cs-drive-note"><strong>Automatic editorial toolkits</strong><small>{AUTOMATIC_TOOLKITS}</small></p>
+      : <label className="cs-check"><input type="checkbox" checked={Boolean(draft.autoApproveThemes)} onChange={(event) => setDraft((current) => ({ ...current, autoApproveThemes: event.target.checked }))} /><span><strong>Approve themes automatically</strong><small>Runs end to end without stopping for review. Leave off to choose themes on the Trend board first.</small></span></label>}
     {/* Drive is one studio-wide switch now (Settings → Google Drive); a program's saved delivery.publishToDrive is kept and
         only read until a Drive folder is connected (drive-sync.js legacyPublish). */}
-    <p className="cs-drive-note"><strong>Google Drive</strong><small>{capabilities.driveAutoAdd ? `Every new report is added to “${capabilities.driveFolderName || 'the Drive folder'}” in Google Drive automatically.` : draft.delivery?.publishToDrive ? 'This program still publishes its reports to Google Drive the older way until an admin connects a folder in Settings → Google Drive.' : 'An admin can add every new report to a Google Drive folder in Settings → Google Drive.'}</small></p>
+    <p className="cs-drive-note"><strong>Google Drive</strong><small>{capabilities.editorialTrends && !draft.autoApproveThemes ? 'Automatically prepared drafts stay in Golden Thread. You can send a document to Drive when it’s ready.' : capabilities.driveAutoAdd ? `Every new report is added to “${capabilities.driveFolderName || 'the Drive folder'}” in Google Drive automatically.` : draft.delivery?.publishToDrive ? 'This program still publishes its reports to Google Drive the older way until an admin connects a folder in Settings → Google Drive.' : 'An admin can add every new report to a Google Drive folder in Settings → Google Drive.'}</small></p>
   </div>;
 }
 
@@ -156,6 +159,8 @@ export function ProgramEstimateView({ draft, preview, projection = false }) {
   const { estimate, error, status, hasSources } = preview;
   const loading = status === 'loading';
   const ai = estimate?.ai; const collection = estimate?.collection;
+  const review = !draft.autoApproveThemes && !estimate?.automaticToolkits;
+  const skipTagging = estimate?.automaticToolkits && !draft.autoApproveThemes;
   const aiShort = ai && Number(draft.budgets?.aiUsd) < ai.totalUsd; const collectionShort = collection?.worstCaseUsd && Number(draft.budgets?.collectionUsd) < collection.worstCaseUsd;
   // Mirrors the start check in content-workspace.js: a collecting run is refused below half of what it needs before review (or of the whole run when themes are auto-approved).
   const required = ai ? (draft.autoApproveThemes ? ai.totalUsd : Number(ai.stages?.discovery || 0) + Number(ai.stages?.synthesis || 0) + Number(ai.stages?.matching || 0)) : 0;
@@ -166,20 +171,23 @@ export function ProgramEstimateView({ draft, preview, projection = false }) {
     {!hasSources ? <p className="cs-estimate-note">Add sources to see an estimate.</p> : error && !loading ? <p className="cs-estimate-note">{error}</p> : !estimate ? <p className="cs-estimate-note cs-estimate-loading"><LoaderCircle className="spin" size={14} aria-hidden="true" />Estimating…</p> : <>
       <dl className="cs-estimate-grid">
         <div><dt>Apify collection</dt><dd>up to {money(collection?.worstCaseUsd)}</dd><small>{collection?.jobCount ? `${number(collection.jobCount)} Actor jobs, all platforms at once` : collection?.error || ''}</small></div>
-        <div><dt>AI (all stages)</dt><dd>about {money(ai?.totalUsd)}</dd><small>{number(ai?.posts?.total || 0)} posts · {number(ai?.batches?.discovery || 0)} discovery and {number(ai?.batches?.tagging || 0)} tagging batches</small></div>
+        <div><dt>AI (all stages)</dt><dd>about {money(ai?.totalUsd)}</dd><small>{number(ai?.posts?.total || 0)} posts · {number(ai?.batches?.discovery || 0)} discovery{!skipTagging && ` and ${number(ai?.batches?.tagging || 0)} tagging`} batches</small></div>
       </dl>
+      {estimate.automaticToolkits && <p className="cs-estimate-note">{AUTOMATIC_TOOLKITS}</p>}
       {projection && forecast && !loading && <>
         <dl className="cs-estimate-grid" aria-label="Projected cost for the next 30 days">
           <div><dt>Scheduled runs in the next 30 days</dt><dd>{number(forecast.runs)}</dd><small>{draft.schedule.enabled ? 'On this schedule' : 'If you enable this schedule'}</small></div>
           <div><dt>Projected spend in the next 30 days</dt><dd>{projectedApify == null ? '—' : `Up to ${money(projectedApify * forecast.runs)} collection`}</dd>
-            {ai && <small>About {money(ai.totalUsd * forecast.runs)} AI including reports</small>}
-            {ai && !draft.autoApproveThemes && <small>About {money(required * forecast.runs)} AI before review</small>}</div>
+            {ai && <small>About {money(ai.totalUsd * forecast.runs)} AI including {estimate.automaticToolkits ? 'editorial toolkits' : 'reports'}</small>}
+            {ai && review && <small>About {money(required * forecast.runs)} AI before review</small>}</div>
         </dl>
-        {ai && !draft.autoApproveThemes && <p className="cs-estimate-note">The AI estimate including reports assumes each run continues after review.</p>}
+        {ai && review && <p className="cs-estimate-note">The AI estimate including reports assumes each run continues after review.</p>}
       </>}
-      {ai && <p className="cs-estimate-stages">{Object.entries(ai.stages).map(([stage, value]) => `${stage} ${money(value)}`).join(' · ')}</p>}
+      {ai && <p className="cs-estimate-stages">{Object.entries(ai.stages || {}).filter(([stage]) => !skipTagging || stage !== 'tagging').map(([stage, value]) => `${estimate.automaticToolkits && stage === 'reports' ? 'editorial toolkits' : stage} ${money(value)}`).join(' · ')}</p>}
       {aiBlocked && <p className="cs-estimate-warning cs-estimate-blocked"><CircleAlert size={14} aria-hidden="true" />{`A run that collects new posts will not start with this AI budget (${money(draft.budgets?.aiUsd)}). It needs at least ${money(Math.ceil(required * 50) / 100)}, half of the ${money(required)} ${draft.autoApproveThemes ? 'for a full unattended run' : 'to discover themes'}; about ${money(ai.totalUsd)} covers every stage.`}</p>}
-      {((aiShort && !aiBlocked) || collectionShort) && <p className="cs-estimate-warning"><CircleAlert size={14} aria-hidden="true" />{aiShort && !aiBlocked ? `The AI budget (${money(draft.budgets.aiUsd)}) is below the estimate; a run stops when it runs out and resumes with a higher budget.` : ''}{aiShort && !aiBlocked && collectionShort ? ' ' : ''}{collectionShort ? `The collection budget (${money(draft.budgets.collectionUsd)}) is below the worst case; busy sources may stop early.` : ''}</p>}
+      {((aiShort && !aiBlocked) || collectionShort) && <p className="cs-estimate-warning"><CircleAlert size={14} aria-hidden="true" />
+        {aiShort && !aiBlocked && `The AI budget (${money(draft.budgets.aiUsd)}) is below the estimate. ${skipTagging ? 'Some recommended trends may be missing toolkits when the budget runs out.' : 'A run stops when it runs out and resumes with a higher budget.'}`}
+        {aiShort && !aiBlocked && collectionShort ? ' ' : ''}{collectionShort ? `The collection budget (${money(draft.budgets.collectionUsd)}) is below the worst case. Busy sources may stop early.` : ''}</p>}
       {uncappedLine(estimate) && <p className="cs-estimate-note">{uncappedLine(estimate)}</p>}
       <p className="cs-estimate-note">Estimates use list prices; actual Apify and AI costs are recorded on each run.</p>
     </>}

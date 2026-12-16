@@ -138,7 +138,7 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram =
         detectionCount: theme.scoring?.detectionCount ?? theme.detectionCount ?? tracked.detectionCount,
         platforms: list(theme.platforms),
         ...(theme.breakingNews ? { breakingNews: { officialUpdateId: theme.breakingNews.officialUpdateId || '' } } : {}),
-        readyAt, researchRunId: run.id, reportRunId: report?.id || '',
+        readyAt, researchRunId: run.id, reportRunId: report?.id || '', reportStatus: report?.status || '', toolkitOmission: run.toolkitOmissions?.[theme.id],
         ...(run.editorialFlow ? { surfaced: true, hasUpdate: ['development', 'resurfacing'].includes(theme.editorial?.kind) || Boolean(original.breakingNews?.updatedAt && original.breakingNews.updatedAt !== original.breakingNews.eventAt), change: theme.editorial?.newInformation || theme.editorialJudgement?.change || '',
           source: original.breakingNews?.sources?.find(source => /^https:\/\//i.test(source?.url || ''))?.url || '' } : {}),
         reportAssets: files.map(({ id, title, deliverableId }) => ({ id, title: title || '', deliverableId })),
@@ -189,6 +189,9 @@ function buildChannelView({ contentStudio = {}, adoptions = [], channelId = null
     return {
       themeId: trend.themeId, researchRunId: trend.researchRunId, programName: trend.programName, name: trend.name, description: trend.description, ...(trend.sourceGroups && { sourceGroups:trend.sourceGroups }), ...(trend.editorial && { editorial:JSON.parse(JSON.stringify(trend.editorial)) }), priority: trend.priority, category: trend.category, evidenceCount: trend.evidenceCount, readyAt: trend.readyAt,
       primaryReportId: mayReadBrief ? trend.primaryReportId : null, reportAssets: mayReadBrief ? trend.reportAssets : [],
+      ...(mayReadBrief && trend.breakingNews?.officialUpdateId ? { breakingNews: { officialUpdateId: trend.breakingNews.officialUpdateId, sources: trend.source ? [{ platform: 'google', url: trend.source }] : [] } } : {}),
+      ...(mayReadBrief && trend.reportStatus ? { reportStatus: trend.reportStatus } : {}),
+      ...(mayReadBrief && trend.toolkitOmission ? { toolkitOmission: trend.toolkitOmission } : {}),
       ...(trend.surfaced ? { surfaced: true, hasUpdate: trend.hasUpdate, change: trend.change, source: trend.source } : {}), adoption, isNew: !adoption && !earlier && offered, earlier, briefEditedAt: trend.briefEditedAt,
       latestRun: cardRun(own), runCount: own.length, assetCount: assetCounts.get(trend.themeId) || 0,
       offered, forUs,

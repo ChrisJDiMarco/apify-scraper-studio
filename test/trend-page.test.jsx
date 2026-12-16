@@ -34,8 +34,9 @@ describe('TrendPage', () => {
     expect(screen.getByRole('button', { name: 'Yes, use it' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Skip Zero click search' }));
     expect(onSkip).toHaveBeenCalled();
-    for (const name of ['Trends report', 'Editorial toolkit', 'Channel assets']) expect(screen.getByRole('tab', { name })).toBeEnabled();
-    expect(screen.getByRole('tab', { name: 'Trends report' })).toHaveAttribute('title', 'Reports are written after a trend is approved.');
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    for (const name of ['Overview', 'Editorial toolkit', 'Channel assets']) expect(screen.getByRole('tab', { name })).toBeEnabled();
+    expect(screen.getByRole('tab', { name: 'Editorial toolkit' })).toHaveAttribute('title', 'Reports are written after a trend is approved.');
     expect(screen.getByText('Fewer clicks reach publishers.')).toBeInTheDocument();
     expect(screen.getByText('3 research runs')).toBeInTheDocument();
   });
@@ -47,10 +48,39 @@ describe('TrendPage', () => {
     expect(onNext).toHaveBeenCalledWith({ id: 'make-assets', assetId: 'a-report', label: 'Make channel assets' });
     expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull();
   });
-  it('reads the report, the toolkit and the assets on their tabs', () => {
+  it('loads the saved evidence only on expansion and keeps supporting links without repeating the summary', async () => {
+    const onTab = vi.fn();
+    const readStudioAsset = vi.fn(async () => ({ markdown: '# Report\n## Executive Summary\nDuplicate introduction\n## Evidence & Validation\n### Direct Quotes\nA source said this.\n\nhttps://example.org/quoted\n## Top 3 Pain Points\nHard to measure.' }));
+    page(ready, { onTab, api: { readStudioAsset } });
+    const toggle = screen.getByRole('button', { name: /Evidence & analysis/ });
+    expect(readStudioAsset).not.toHaveBeenCalled();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(await screen.findByText('A source said this.')).toBeVisible();
+    expect(readStudioAsset).toHaveBeenCalledWith({ assetId: 'a-report' });
+    expect(screen.getByText('Hard to measure.')).toBeVisible();
+    expect(screen.queryByText('Duplicate introduction')).toBeNull();
+    expect(screen.getByRole('link', { name: 'View source on example.org' })).toHaveAttribute('href', 'https://example.org/quoted');
+    fireEvent.click(screen.getByRole('button', { name: 'Open original document' }));
+    expect(onTab).toHaveBeenCalledWith('report');
+    fireEvent.click(toggle);
+    expect(screen.queryByText('A source said this.')).toBeNull();
+  });
+  it('recovers after a failed read and displays a custom document', async () => {
+    const readStudioAsset = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ markdown: '# Notes\n## Custom section\nEdited quote.' });
+    page(ready, { api: { readStudioAsset } });
+    fireEvent.click(screen.getByRole('button', { name: /Evidence & analysis/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Edited quote.')).toBeVisible();
+  });
+  it('keeps legacy report links within Overview alongside toolkit and assets tabs', () => {
     const onTab = vi.fn();
     const { rerender } = page(ready, { onTab, tab: 'report' });
     expect(screen.getByText('Document a-report')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Trends report' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to overview' }));
+    expect(onTab).toHaveBeenCalledWith('overview');
     fireEvent.click(screen.getByRole('tab', { name: 'Editorial toolkit' }));
     expect(onTab).toHaveBeenCalledWith('toolkit');
     rerender(<TrendPage card={ready} stage={stageOf(ready, { can: yes })} tab="toolkit" renderDoc={(id) => <p>Document {id}</p>} />);
@@ -58,10 +88,19 @@ describe('TrendPage', () => {
     rerender(<TrendPage card={ready} stage={stageOf(ready, { can: yes })} tab="assets" renderAssets={(id) => <p>Assets of {id}</p>} />);
     expect(screen.getByText('Assets of a-report')).toBeInTheDocument();
   });
+  it('turns confirmed Google updates into a starter toolkit without creating an AI job or a channel asset', () => {
+    const readStudioAsset = vi.fn();
+    const card = { ...base, editorialFlow: true, stage: 'approved', breakingNews: { officialUpdateId: '123', sources: [{ url: 'https://status.search.google.com/' }] } };
+    page(card, { tab: 'toolkit', api: { readStudioAsset } });
+    expect(screen.getByRole('article', { name: 'Starter toolkit' })).toHaveTextContent('Zero click search');
+    expect(screen.getByRole('link', { name: 'View Google’s announcement' })).toHaveAttribute('href', 'https://status.search.google.com/');
+    expect(tabBlocked(card, 'assets')).not.toBe('');
+    expect(readStudioAsset).not.toHaveBeenCalled();
+  });
   it('gives trend sharing a distinct name and puts existing assets on the tab', () => {
     const onCopyLink = vi.fn(); const onTab = vi.fn();
     page({ ...ready, assetCount: 15 }, { tab: 'report', onCopyLink, onTab, onNext: vi.fn() });
-    const reportTab = screen.getByRole('tab', { name: 'Trends report' });
+    const reportTab = screen.getByRole('tab', { name: 'Overview' });
     expect(screen.queryByRole('button', { name: 'Open channel assets' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Channel assets, 15 files' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Copy trend link' }));
@@ -70,9 +109,9 @@ describe('TrendPage', () => {
     expect(onTab).toHaveBeenCalledWith('assets');
     expect(screen.getByRole('tab', { name: 'Channel assets, 15 files' })).toHaveFocus();
   });
-  it('opens a missing report with next steps', () => {
+  it('falls back to Overview for an unavailable legacy report', () => {
     page(waiting, { tab: 'report' });
-    expect(screen.getByRole('tab', { name: 'Trends report' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByText(/^Document a-/)).toBeNull();
   });
   it('lets a recurring trend switch research runs', () => {

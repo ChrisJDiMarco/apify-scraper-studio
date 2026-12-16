@@ -67,7 +67,7 @@ SELF-SERVE (PLG) segment (SELF-SERVE ANGLE and Also fits only):
 - Executive Summary + Trend Summary → the # TREND opening and WHAT HAPPENED narrative
 - Top 3 Pain Points → WHY THIS MATTERS pain point bullets
 - Opportunities & Requests + Key Takeaways → HOW TO TALK ABOUT IT narrative + named angle bullets (no products)
-- Pain Points + Technical Details (most-mentioned tools/companies) → inform BOTH product angles: choose the Enterprise product and the self-serve toolkit that each best answer the dominant pain points — judge a toolkit by the tools in its own registry table, since those are the only tools its section can name
+- Pain Points + Technical Details (most-mentioned tools/companies) → inform BOTH product angles: choose a product for a segment only when the registry supports a direct answer to the dominant pain points — judge a toolkit by the tools in its own registry table, since those are the only tools its section can name
 - Top Performing Content + highest-signal quotes → raw material for HEADLINES & HOOKS
 - Aggregate platform stats → EVIDENCE & VALIDATION (verbatim from the ⚠️ PRE-CALCULATED block — never recomputed)
 
@@ -78,7 +78,8 @@ SELF-SERVE (PLG) segment (SELF-SERVE ANGLE and Also fits only):
 - Combined limit: 8 named tools/capabilities across both angles (3 Enterprise + up to 5 self-serve Key Tools). The optional Also fits line may name 1-2 of its own toolkit's tools on top of that
 
 ### Segment Rules
-- ENTERPRISE ANGLE product must be one of: none registered for this workspace (use productId "")
+- Only recommend a product if the trend evidence and registry support the match. If the fit is weak or unclear, use productId "", empty capability or tool lists and empty Also fits fields. Keep that angle and its CTAs product-free and offer practical next steps. Never invent a claim or force a recommendation.
+- Any ENTERPRISE ANGLE product must be one of: none registered for this workspace (use productId "")
 - SELF-SERVE ANGLE products and tools must ALL be self-serve (PLG) — never an Enterprise-segment product, never Semrush One
 - Both angles are MANDATORY in every report. Never merge them, never omit one, never let a product cross segments
 - The SELF-SERVE ANGLE always opens with the literal line: *Affiliate-safe: this section references self-serve toolkits and tools only.*

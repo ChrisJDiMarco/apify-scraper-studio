@@ -107,7 +107,7 @@ function createWorkflowEngine({
   // ---------- Estimates ----------
   // Each paid step's hard cap (what a run commits before starting it) and its typical cost.
   function researchCost(program) {
-    const estimate = workspace.estimateResearchProgram(program);
+    const estimate = workspace.estimateResearchProgram(program, { workflow: true });
     const stages = estimate.ai?.stages || {};
     const collection = Math.min(Number(estimate.collection?.worstCaseUsd) || 0, program.budgets.collectionUsd);
     return { stages, collection, capUsd: cents(program.budgets.aiUsd + program.budgets.collectionUsd), warnings: estimate.collection?.error ? [estimate.collection.error] : [] };

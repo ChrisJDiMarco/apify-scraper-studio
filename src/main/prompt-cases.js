@@ -65,9 +65,10 @@ function build(promptId, { editionId = 'general', brandName = '', sample, prompt
       return { kind: 'text', prompt: request.prompt, schema: request.schema, validate: (raw) => reports().validateTrendReport(raw, request.context), outputTokens: 8000 };
     }
     case 'reports.editorial-toolkit': {
-      const trendReport = sample.trendReport || reports().validateTrendReport(sample.trendReportOutput, reports().buildTrendReportRequest(trendInput(sample, editionId)).context);
-      const selection = sample.selection || reports().selectThemeEvidence({ theme: sample.themes[0], items: sample.posts, assignments: sample.assignments });
-      const request = reports().buildToolkitRequest({ theme: sample.themes[0], trendReport, trendReportMarkdown: content.renderContentExport(trendReport), metrics: selection.metrics, registryText: sample.registryText || '', products: sample.products || [], referenceDocs: (sample.referenceDocs || []).filter((doc) => doc.kind !== 'registry'), enterpriseProducts: sample.enterpriseProducts || [], editionId, brandName: sample.reportPayload?.brandName || (editionId === 'semrush' ? 'Semrush' : brandName), blocks, trace });
+      const input = trendInput(sample, editionId);
+      const trendReport = sample.trendReport || reports().validateTrendReport(sample.trendReportOutput, reports().buildTrendReportRequest(input).context);
+      const selection = sample.selection || input.selection;
+      const request = reports().buildToolkitRequest({ ...input, brandKnowledge: input.brandKnowledge || brandOf(sample, input.editionId), trendReport, trendReportMarkdown: content.renderContentExport(trendReport), metrics: selection.metrics, registryText: sample.registryText || '', products: sample.products || [], referenceDocs: (sample.referenceDocs || []).filter((doc) => doc.kind !== 'registry'), enterpriseProducts: sample.enterpriseProducts || [], blocks, trace });
       return { kind: 'text', prompt: request.prompt, schema: request.schema, validate: (raw) => reports().validateToolkit(raw, request.context).output, outputTokens: 5000 };
     }
     case 'reports.quick-scan': {
@@ -142,7 +143,7 @@ function build(promptId, { editionId = 'general', brandName = '', sample, prompt
         const input = { editionId, source: sample.source, brandKnowledge: brandOf(sample, editionId), productRegistry: sample.products || [], deliverableIds: [deliverableId], imageVariants: 3, prompts };
         const deliverable = content.buildContentPlan(input, { trace }).deliverables[0];
         const outputTokens = { blogshort: 2500, bloglong: 6000, newsletter: 4000, ads: 3500, landingpage: 3500, pr: 3000, social: 2500, affiliate: 4500, enterprise: 4000, backlinko: 6000, explodingtopics: 2500, sel: 3500 }[deliverableId] || 3500;
-        return { kind: 'text', prompt: deliverable.prompt, schema: deliverable.schema, validate: (raw) => content.validateContentOutput(raw, { deliverable, source: input.source, productRegistry: input.productRegistry, editionId }), outputTokens };
+        return { kind: 'text', prompt: deliverable.prompt, schema: deliverable.schema, validate: (raw) => content.validateContentOutput(raw, { deliverable, source: input.source, productRegistry: input.productRegistry, brandKnowledge: input.brandKnowledge, editionId }), outputTokens };
       }
       throw Object.assign(new Error('That prompt has no preview.'), { status: 404 });
     }
@@ -150,7 +151,7 @@ function build(promptId, { editionId = 'general', brandName = '', sample, prompt
 }
 // The trends-report request inputs from a sample: a recent report run's saved payload, else the sample's own posts.
 function trendInput(sample, editionId) {
-  if (sample.reportPayload) return { theme: sample.reportPayload.theme, selection: sample.reportPayload.selection, editionId, brandName: sample.reportPayload.brandName, analysisFocus: sample.reportPayload.analysisFocus, targetAudience: sample.reportPayload.targetAudience };
+  if (sample.reportPayload) return { theme: sample.reportPayload.theme, selection: sample.reportPayload.selection, editionId: sample.reportPayload.editionId || editionId, brandKnowledge: sample.reportPayload.brandKnowledge, notes: sample.reportPayload.notes || '', brandName: sample.reportPayload.brandName, analysisFocus: sample.reportPayload.analysisFocus, targetAudience: sample.reportPayload.targetAudience };
   const theme = sample.themes[0];
   return { theme, selection: reports().selectThemeEvidence({ theme, items: sample.posts, assignments: sample.assignments }), editionId, brandName: editionId === 'semrush' ? 'Semrush' : sample.brandKnowledge?.name || '', analysisFocus: editionId === 'semrush' ? 'SEO Trends' : sample.query || '', targetAudience: editionId === 'semrush' ? 'SEO Professionals' : sample.brandKnowledge?.audience || '' };
 }

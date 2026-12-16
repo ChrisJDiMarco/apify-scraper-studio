@@ -378,7 +378,7 @@ describe('editorial toolkit', () => {
   it('builds the v6.1 prompt with segment rules, product IDs, context documents and metrics', () => {
     const { prompt, schema, context } = toolkitRequest();
     expect(prompt.startsWith('SYSTEM INSTRUCTIONS\nYou are a Semrush strategic marketing analyst.')).toBe(true);
-    for (const text of ['- **ENTERPRISE segment** — exactly these registry entries: Enterprise AIO. These products may ONLY appear in the ENTERPRISE ANGLE section.', 'If you are unsure which segment a registry entry belongs to, treat it as Enterprise and keep it OUT of the SELF-SERVE ANGLE', '- enterprise-aio: Enterprise AIO — https://www.example.com/enterprise-aio/', '- ai-visibility-toolkit: AI Visibility Toolkit — https://www.example.com/ai/ — tools: Visibility, Citations, Prompt Research, Prompt Tracking, Brand Performance', '### Semrush One Rule\n- NEVER mention "Semrush One" anywhere in the output', 'Topic Research (SEO Toolkit) and Topic Finder (Content Toolkit) are the same tool', '- Combined limit: 8 named tools/capabilities across both angles', '- BANNED PHRASES: Never use "flying blind", "blind spot", or "blind spots"', '- ENTERPRISE ANGLE product must be one of: Enterprise AIO', `The SELF-SERVE ANGLE always opens with the literal line: ${AFFILIATE_SAFE_LINE}`]) expect(prompt).toContain(text);
+    for (const text of ['- **ENTERPRISE segment** — exactly these registry entries: Enterprise AIO. These products may ONLY appear in the ENTERPRISE ANGLE section.', 'If you are unsure which segment a registry entry belongs to, treat it as Enterprise and keep it OUT of the SELF-SERVE ANGLE', '- enterprise-aio: Enterprise AIO — https://www.example.com/enterprise-aio/', '- ai-visibility-toolkit: AI Visibility Toolkit — https://www.example.com/ai/ — tools: Visibility, Citations, Prompt Research, Prompt Tracking, Brand Performance', '### Semrush One Rule\n- NEVER mention "Semrush One" anywhere in the output', 'Topic Research (SEO Toolkit) and Topic Finder (Content Toolkit) are the same tool', '- Combined limit: 8 named tools/capabilities across both angles', '- BANNED PHRASES: Never use "flying blind", "blind spot", or "blind spots"', '- Any ENTERPRISE ANGLE product must be one of: Enterprise AIO', `The SELF-SERVE ANGLE always opens with the literal line: ${AFFILIATE_SAFE_LINE}`]) expect(prompt).toContain(text);
     expect(prompt).toContain('## ⚠️ PRE-CALCULATED AGGREGATE METRICS — USE THESE NUMBERS VERBATIM\n\nThese numbers were computed before this prompt was assembled.');
     expect(prompt).toContain('- **On X (Twitter)** — 3 posts: 4 Retweets, 11 Replies, 44 Likes, 1 Quotes, 2,500 Views, 3 Bookmarks\n- **On LinkedIn** — 3 posts: 174 reactions, 47 comments\n- **On Reddit** — 2 posts: 28 upvotes, 58 comments\n\nTotal posts: 8');
     expect(prompt).toContain('### ICP (Ideal Customer Profile)\nFixture ICP: in-house search leads');
@@ -391,19 +391,80 @@ describe('editorial toolkit', () => {
     expect(prompt).toContain('□ ZERO mentions of "Semrush One" anywhere');
     expect(prompt).not.toContain('# TREND BRIEF TEMPLATE');
     schemaIsStrict(schema);
-    expect(schema.properties.enterpriseAngle.properties.productId.enum).toEqual(['enterprise-aio']);
-    expect(schema.properties.selfServeAngle.properties.productId.enum).toEqual(['seo-toolkit', 'ai-visibility-toolkit']);
+    expect(schema.properties.enterpriseAngle.properties.productId.enum).toEqual(['', 'enterprise-aio']);
+    expect(schema.properties.selfServeAngle.properties.productId.enum).toEqual(['', 'seo-toolkit', 'ai-visibility-toolkit']);
     expect(schema.properties.selfServeAngle.properties.alsoFits.properties.productId.enum).toEqual(['', 'seo-toolkit', 'ai-visibility-toolkit']);
-    expect(schema.properties.selfServeAngle.properties.keyTools).toMatchObject({ minItems: 3, maxItems: 5 });
+    expect(schema.properties.selfServeAngle.properties.keyTools).toMatchObject({ maxItems: 5 });
     expect(schema.properties.ctas.properties.plg).toMatchObject({ minItems: 3, maxItems: 3 });
     expect(context).toMatchObject({ editionId: 'semrush', enterpriseProducts: ENTERPRISE, trendsDocUrl: 'https://docs.example.com/trends/1', metrics: { twitter: { totalLikes: 44 } } });
     const general = buildToolkitRequest({ trendReport: validReport(), products: products(), brandName: 'Fixture Co' });
-    expect(general.prompt).toContain('Tool Name | Core Function | Key Tags\nKeyword Magic Tool | Builds keyword lists from a seed term | —');
+    expect(general.prompt).toContain('Keyword Magic Tool — Builds keyword lists from a seed term');
     expect(general.prompt).not.toMatch(/Semrush/);
     expect(() => buildToolkitRequest({ products: products() })).toThrow('Generate the trends report');
   });
+  it('uses the program and workspace audience and validates the source and product behind a recommendation', () => {
+    const brandKnowledge = { name: 'Northline', audience: 'Newsrooms', positioning: 'Independent publishing analytics', forbiddenClaims: 'Guaranteed traffic' };
+    const product = { id: 'reader', name: 'Reader Pulse', url: 'https://example.org/reader', capabilities: ['Compare referral clicks over time'] };
+    const request = buildToolkitRequest({ brandKnowledge, analysisFocus: 'Search referrals', targetAudience: 'Local editors', products: [product], trendReportMarkdown: 'Publishers note that referral clicks have fallen even while their search rankings have held steady.' });
+    expect(request.prompt).not.toMatch(/enterprise|self-serve|affiliate|PLG|Semrush/i);
+    for (const value of [...Object.values(brandKnowledge), 'Search referrals', 'Local editors', product.capabilities[0]]) expect(request.prompt).toContain(value);
+    schemaIsStrict(request.schema);
+    expect(request.schema.properties.audienceAngles.items.properties.productId.enum).toEqual(['', 'reader']);
+    const angle = { audience: 'Local editors & reporters', paragraph: 'Check which local stories still bring readers to the site.', productId: 'reader', capability: product.capabilities[0], evidence: 'referral clicks have fallen' };
+    const { trendName, whatHappened, whyMatters, howToTalk, headlines, subheads, hooks } = goodToolkit();
+    const raw = { trendName, whatHappened, whyMatters, howToTalk, headlines, subheads, hooks, audienceAngles: [angle], ctas: ['Compare referral traffic for your most-read stories.'], caveats: [] };
+    const check = changes => validateToolkit({ ...raw, audienceAngles: [{ ...angle, ...changes }] }, request.context, { final: true });
+    expect(() => check({ productId: 'phantom' })).toThrow('approved product ID');
+    expect(() => check({ capability: 'Forecast referral clicks' })).toThrow('copied from Reader Pulse');
+    expect(() => check({ evidence: 'Clicks are down 100%.' })).toThrow('exact excerpt');
+    expect(() => check({ paragraph: 'Get guaranteed traffic.' })).toThrow('forbidden claim');
+    expect(() => check({ paragraph: 'Go to https://example.invalid' })).toThrow('leave links');
+    const { output } = check({});
+    expect(output.approvedProducts.map(entry => entry.id)).toEqual(['reader']);
+    const md = renderToolkit(output);
+    expect(md).toContain('## Local editors & reporters');
+    expect(md).toContain('[Reader Pulse](https://example.org/reader)');
+    expect(md).toContain('Compare referral clicks over time');
+    expect(md).not.toMatch(/enterprise|self-serve|affiliate|PLG|Semrush|TO MARKETERS/i);
+    expect(renderToolkit(output, { format: 'html' })).toContain('Local editors &amp; reporters');
+  });
+  it('falls back to talking points without forcing an audience or unrelated product, and still exports legacy toolkits', () => {
+    const { prompt, context } = buildToolkitRequest({ trendReport: validReport(), products: [{ id: 'kitchen', name: 'Oven Pilot', url: 'https://example.org/oven', capabilities: ['Track baking time'] }] });
+    expect(prompt).toContain('make no recommendation and no product claims');
+    const { trendName, whatHappened, whyMatters, howToTalk, headlines, subheads, hooks } = goodToolkit();
+    const raw = { trendName, whatHappened, whyMatters, howToTalk, headlines, subheads, hooks, audienceAngles: [], ctas: ['Check the clicks behind a ranking.'], caveats: [] };
+    const { output } = validateToolkit(raw, context);
+    expect(output.approvedProducts).toEqual([]);
+    expect(output.caveats).toEqual([]);
+    expect(renderToolkit(output)).toContain('## HOW TO TALK ABOUT IT');
+    expect(renderToolkit(output)).not.toMatch(/Oven Pilot|ENTERPRISE ANGLE|PLG|affiliate|registry/i);
+    expect(() => validateToolkit({ ...raw, hooks: ['Use Oven Pilot', ...hooks.slice(1)] }, context)).toThrow('product-agnostic');
+    const old = { ...validateToolkit(goodToolkit(), toolkitRequest().context).output, editionId: 'general' };
+    expect(renderToolkit(old)).toContain('## SELF-SERVE ANGLE (PLG)');
+    expect(renderToolkit(old, { format: 'html' })).toContain('ENTERPRISE ANGLE');
+  });
+  it('retains both Semrush headings and CTA counts without forcing an unrelated product into either angle', () => {
+    const { context, prompt } = toolkitRequest({
+      analysisFocus: 'Organic traffic attribution', targetAudience: 'Retail search teams',
+      brandKnowledge: { voice: 'Use direct language', forbiddenClaims: 'Guaranteed recovery' },
+      notes: 'Focus on seasonal changes.',
+    });
+    for (const text of ['Organic traffic attribution', 'Retail search teams', 'Use direct language', 'Guaranteed recovery', 'Focus on seasonal changes.', 'If the fit is weak or unclear']) expect(prompt).toContain(text);
+    const raw = goodToolkit({
+      enterpriseAngle: { productId: '', paragraph: 'Compare the impact across regions.', capabilities: [] },
+      selfServeAngle: { productId: '', paragraph: 'Check a small sample of pages first.', keyTools: [], alsoFits: { productId: '', toolNames: [], text: '' } },
+    });
+    const { output } = validateToolkit(raw, context);
+    expect(output.approvedProducts).toEqual([]);
+    expect(output.ctas.enterprise).toHaveLength(2);
+    expect(output.ctas.plg).toHaveLength(3);
+    expect(renderToolkit(output)).toContain('## ENTERPRISE ANGLE');
+    expect(renderToolkit(output)).toContain('## SELF-SERVE ANGLE (PLG)');
+    expect(() => validateToolkit({ ...raw, enterpriseAngle: { ...raw.enterpriseAngle, paragraph: 'Use Enterprise AIO.' } }, context)).toThrow('product-free');
+    expect(() => validateToolkit({ ...raw, whatHappened: 'Guaranteed recovery' }, context)).toThrow('forbidden claim');
+  });
   it('still generates without a registry: each empty segment states the gap and the check is skipped', () => {
-    const { prompt, schema, context } = buildToolkitRequest({ trendReport: validReport(), brandName: 'Fixture Co' });
+    const { prompt, schema, context } = buildToolkitRequest({ trendReport: validReport(), editionId: 'semrush' });
     expect(schema.properties.enterpriseAngle.properties.productId.enum).toEqual(['']);
     expect(schema.properties.selfServeAngle.properties.productId.enum).toEqual(['']);
     expect(schema.properties.selfServeAngle.properties.alsoFits.properties.productId.enum).toEqual(['']);
@@ -439,14 +500,14 @@ describe('editorial toolkit', () => {
   it('keeps every hard rule for the registered segment when only one segment exists', () => {
     const { schema, context } = buildToolkitRequest({ trendReport: validReport(), products: products().filter(p => p.segment !== 'enterprise'), editionId: 'semrush' });
     expect(schema.properties.enterpriseAngle.properties.productId.enum).toEqual(['']);
-    expect(schema.properties.selfServeAngle.properties.productId.enum).toEqual(['seo-toolkit', 'ai-visibility-toolkit']);
+    expect(schema.properties.selfServeAngle.properties.productId.enum).toEqual(['', 'seo-toolkit', 'ai-visibility-toolkit']);
     const partial = goodToolkit({ enterpriseAngle: { productId: '', paragraph: 'No approved Enterprise product is registered for this workspace.', capabilities: [] } });
     const { output } = validateToolkit(partial, context);
     expect(output.toolkitCheck.status).toBe('pass');
     expect(output.caveats).toEqual(['No Enterprise product is registered: the Enterprise angle describes the gap instead of naming a product.']);
     expect(validateToolkit({ ...partial, enterpriseAngle: { ...partial.enterpriseAngle, capabilities: [{ name: 'Governance', text: 'Invented.' }] } }, context).output.enterpriseAngle.capabilities).toEqual([]);
     expect(() => validateToolkit({ ...partial, headlines: ['Site Audit finds it', 'b', 'c', 'd', 'e'] }, context)).toThrow('names "Site Audit"');
-    expect(() => validateToolkit({ ...partial, selfServeAngle: { ...partial.selfServeAngle, productId: '' } }, context)).toThrow('is not an affiliate-eligible self-serve toolkit');
+    expect(() => validateToolkit({ ...partial, selfServeAngle: { ...partial.selfServeAngle, productId: '' } }, context)).toThrow('leave Key Tools and Also fits empty');
   });
   it('accepts an aligned toolkit, resolves products and passes Prompt Research tool and Topic Finder aliases', () => {
     const request = toolkitRequest();

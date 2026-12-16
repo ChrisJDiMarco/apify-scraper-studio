@@ -1,10 +1,10 @@
 import { Assign } from './editorial-desk.jsx';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { moveTab } from './tab-keys.js';
-// A trend's one page: what it is, where it stands and its one next step in the header, then tabs for the overview, the
-// trends report, the editorial toolkit and the channel assets made from them. The page is laid out here; the documents
-// and the assets are the same reader (simple-reports.jsx) and folder view (simple-assets.jsx) as before, embedded, so
-// nothing about reading, editing or making assets changes. simple-mode.jsx owns the data and what each step does.
+import { hasStarterToolkit } from './trend-stage.js';
+import { TrendEvidence } from './trend-evidence.jsx';
+// Overview contains the research. The existing /report address opens the original document
+// inside Overview so all old links, edits, exports and note anchors still work.
 //
 // card      the board card shown (src/shared/trend-board.js); `runs` are this theme's cards in every research run
 // stage     stageOf(card, { can }) (trend-stage.js): the chip, the line under it and the next step
@@ -19,6 +19,7 @@ import { writeProps } from './viewer.js';
 import { formatDate, number } from './ui.jsx';
 import { TrendPosts } from './trend-pulse.jsx';
 import { TrendDecisionSheet } from './trend-decision-sheet.jsx';
+import { MarkdownLink } from './markdown-content.jsx';
 import { trendNotes } from './trend-copy.js';
 import { useTrendCitations } from './trend-citations.jsx';
 
@@ -27,16 +28,48 @@ const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's
 const PLATFORM = { x: 'X', linkedin: 'LinkedIn', reddit: 'Reddit', google: 'Google Search Status Dashboard' };
 const readable = (value) => String(value || '').replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
 export const editorialStatus = (card) => ({ watch: 'Watching', resurfacing: 'Renewed discussion', development: 'New development' }[card.editorial?.kind]);
-export const TREND_PAGE_TABS = Object.freeze([['overview', 'Overview'], ['report', 'Trends report', 'Report'], ['toolkit', 'Editorial toolkit', 'Toolkit'], ['assets', 'Channel assets', 'Assets']]);
+export const TREND_PAGE_TABS = Object.freeze([['overview', 'Overview'], ['toolkit', 'Editorial toolkit', 'Toolkit'], ['assets', 'Channel assets', 'Assets']]);
 
 // The document a tab reads: the trends report, or the editorial toolkit.
 export const docOf = (card, tab) => list(card?.reportAssets).find((asset) => asset.deliverableId === (tab === 'toolkit' ? 'editorial-toolkit' : 'evidence-report')) || null;
 // The tab a document opens on.
 export const tabOfDoc = (asset) => (asset?.deliverableId === 'editorial-toolkit' ? 'toolkit' : 'report');
+// Official alerts are free. An alert or a scan without room for a model call can still
+// supply a short, source-based toolkit without inventing a saved asset or a product claim.
+function StarterToolkit({ card, api }) {
+  const official = card.breakingNews?.officialUpdateId;
+  const source = card.breakingNews?.sources?.[0]?.url;
+  const notes = trendNotes(card.description);
+  const takeaway = notes.find(note => note.title === 'What to do with it')?.text;
+  const limit = notes.find(note => note.title === 'Evidence limits')?.text;
+  return <article className="simple-doc" aria-label="Starter toolkit"><div className="markdown-content">
+    <p>{official ? 'Based on Google’s announcement' : 'Based on the scan summary'}{card.programName && ' · ' + card.programName}</p>
+    <h2>Suggested headline</h2>
+    <p>{card.name} — {official ? 'what Google confirmed and what to check next' : 'what the early evidence tells us'}</p>
+    <h2>Opening line</h2>
+    <p>{notes[0]?.text || card.name}</p>
+    <h2>How to cover it</h2>
+    {official ? <>
+      <p>Lead with the rollout status and the date Google reported it. Show readers how to compare affected pages with a similar group that stayed steady.</p>
+      <p>A traffic change can coincide with a rollout for many reasons. Keep site-specific results separate from Google’s announcement.</p>
+      {source && <MarkdownLink href={source} onOpenSourceUrl={api.openSourceUrl}>View Google’s announcement</MarkdownLink>}
+    </> : <>
+      <p>{takeaway || 'Lead with one example from the scan. Explain what changed for the people involved and what a reader could check in their own work.'}</p>
+      <p>{limit || 'Check the original sources before quoting anyone or making a wider claim.'}</p>
+    </>}
+    <h2>Question for readers</h2>
+    <p>{official ? 'Which pages changed during the rollout, and which stayed steady?' : 'Have you seen the same pattern? What evidence helped you confirm it?'}</p>
+  </div></article>;
+}
+
 // Why a tab has nothing yet, '' when it can be opened.
 export function tabBlocked(card, tab) {
-  if (tab === 'overview') return '';
-  const waiting = card.stage === 'potential' || card.stage === 'approved' ? (card.editorialFlow && card.stage === 'approved' ? 'Use Write report to create the trends report and editorial toolkit.' : card.editorialFlow ? 'Reports are available after editorial review.' : 'Reports are written after a trend is approved.') : card.stage === 'passed' || card.homeStage === 'passed' ? 'This trend was skipped, so no reports were written.' : 'The reports are still being written.';
+  if (tab === 'overview' || (tab === 'toolkit' && hasStarterToolkit(card))) return '';
+  const waiting = card.needsAttention ? 'Preparation stopped. An editor can retry the unfinished work.'
+    : card.stage === 'approved' && card.editorialFlow ? 'No toolkit was created for this scan. An editor can prepare one from the saved research.'
+    : card.stage === 'potential' || card.stage === 'approved' ? 'Reports are written after a trend is approved.'
+    : card.stage === 'passed' || card.homeStage === 'passed' ? 'This trend was skipped, so no reports were written.'
+    : 'The research and editorial toolkit are still being written.';
   if (tab === 'assets') return list(card.reportAssets).length ? '' : waiting;
   return docOf(card, tab) ? '' : waiting;
 }
@@ -48,14 +81,29 @@ export function StageChip({ stage }) {
 
 export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onRun, onBack, backLabel = 'Trends', busy = false, viewer = {}, momentum = null, yes = null, onNext, onSkip, why = null, decided = null, uses, onCopyLink, earlierCoverage = [], onOpenPrior, onAddToBriefing, api = {}, postsApi, shareTrend, channels, renderDoc, renderAssets, channelActions, requestReport }) {
   const [sharing, setSharing] = useState(false);
-  const shown = tab;
-  const missing = tabBlocked(card, tab);
+  const selectedTab = tab === 'report' ? 'overview' : tab;
+  const shown = tab === 'report' && !docOf(card, 'report') ? 'overview' : tab;
+  const missing = tabBlocked(card, shown);
+  const previousTab = useRef(shown);
+  useEffect(() => {
+    if (previousTab.current !== shown) {
+      document.querySelector('.trend-page')?.closest('.simple-main, .channel-main')?.scrollTo?.({ top: 0 });
+      previousTab.current = shown;
+    }
+  }, [shown]);
   const { cite, sources } = useTrendCitations(card.sourceGroups);
   const report = docOf(card, 'report'); const toolkit = docOf(card, 'toolkit');
+  const starter = hasStarterToolkit(card);
   function explainMissing(id) {
-    if (id === 'toolkit' && report) return 'This scan didn’t include an editorial toolkit. You can read the trends report or request a toolkit from an editor.';
-    if (id === 'report' && toolkit) return 'This scan didn’t include a trends report. You can read the editorial toolkit or request a report from an editor.';
-    return channelActions ? 'An editor can create the report and toolkit together. Channel drafts follow once the report is ready.' : tabBlocked(card, id);
+    if (starter && id === 'assets') return 'The starter toolkit is ready to read. Creating channel assets requires the full toolkit.';
+    if (card.stage === 'production' && !card.needsAttention) return id === 'assets'
+      ? 'Once the toolkit is ready, you can create channel assets here.'
+      : 'The editorial toolkit is being prepared. It will appear here when it’s ready.';
+    if (card.toolkitOmission === 'budget') return 'The scan reached its AI budget. A starter toolkit is available from the scan summary.';
+    if (card.toolkitOmission === 'evidence') return 'The scan found too little evidence for a full toolkit. Check the sources before using the starter.';
+    if (card.toolkitOmission) return 'The full toolkit is unavailable. A starter is available from the scan summary.';
+    if (id === 'toolkit' && report && !card.needsAttention) return 'This scan didn’t include a toolkit. You can review the evidence in Overview.';
+    return tabBlocked(card, id);
   }
   const nextId = stage?.next?.id;
   const next = nextId === 'open-assets' || (nextId === 'make-assets' && shown !== 'overview') ? null : stage?.next;
@@ -123,7 +171,7 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
         {TREND_PAGE_TABS.map(([id, label, compact]) => {
           const blocked = tabBlocked(card, id);
           const assetCount = id === 'assets' ? Number(card.assetCount) : 0;
-          return <button type="button" role="tab" key={id} id={`trend-tab-${id}`} aria-label={assetCount > 0 ? `${label}, ${plural(assetCount, 'file')}` : label} aria-selected={shown === id} aria-controls="trend-panel" tabIndex={shown === id ? 0 : -1} title={blocked ? explainMissing(id) : undefined} onClick={() => onTab?.(id)}>
+          return <button type="button" role="tab" key={id} id={`trend-tab-${id}`} aria-label={assetCount > 0 ? `${label}, ${plural(assetCount, 'file')}` : label} aria-selected={selectedTab === id} aria-controls="trend-panel" tabIndex={selectedTab === id ? 0 : -1} title={blocked ? explainMissing(id) : undefined} onClick={() => onTab?.(id)}>
             {compact ? <><span className="trend-tab-wide">{label}</span><span className="trend-tab-compact">{compact}</span></> : label}
             {assetCount > 0 && <span className="trend-tab-count" aria-hidden="true">{number(assetCount)}</span>}
           </button>;
@@ -132,12 +180,13 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
     </header>
 
     {channelActions?.notice}
-    <div id="trend-panel" role="tabpanel" aria-labelledby={`trend-tab-${shown}`} className={shown === 'overview' ? 'trend-page-panel trend-overview' : 'trend-page-panel'}>
-      {missing && <section className="wb-card"><h2>{shown === 'assets' ? 'Create channel assets' : shown === 'report' ? 'Trends report' : 'Editorial toolkit'}</h2>
+    <div id="trend-panel" role="tabpanel" aria-labelledby={`trend-tab-${selectedTab}`} className={shown === 'overview' ? 'trend-page-panel trend-overview' : 'trend-page-panel'}>
+      {missing && <section className="wb-card"><h2>{shown === 'assets' ? 'Create channel assets' : 'Editorial toolkit'}</h2>
         <p>{explainMissing(shown)}</p>
-        {requestReport ? <button className="simple-quiet" type="button" {...writeProps(viewer, busy)} onClick={requestReport}>{shown === 'toolkit' ? 'Request toolkit' : 'Request report'}</button>
-          : next && onNext && <p>{next.label} above to continue. You can review the estimate before generation.</p>}
+        {requestReport && (card.stage !== 'production' || card.needsAttention) ? <button className="simple-quiet" type="button" {...writeProps(viewer, busy)} onClick={requestReport}>Request toolkit</button>
+          : next?.id === 'write-reports' && onNext && <p>Choose {next.label} above to review the estimate.</p>}
       </section>}
+      {shown === 'report' && <div><button type="button" className="simple-back" onClick={() => onTab?.('overview')}><ArrowLeft size={15} aria-hidden="true" />Back to overview</button></div>}
       {shown === 'overview' && <div className="trend-overview-main">
           {notes.map(({ title, text, refs }, index) => title
             ? <section className="trend-overview-note" key={index}><h2>{title}</h2><p>{text}{cite(refs)}</p></section>
@@ -170,12 +219,14 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
           </section>}
           {why}
           {decided}
+          {report && <TrendEvidence key={report.id} api={api} report={report} onDocument={() => onTab?.('report')} />}
           <section aria-labelledby="trend-docs-title">
-            <h2 id="trend-docs-title">Documents</h2>
-            {report || toolkit ? <div className="simple-report-list">
-              {[[report, 'report', 'Trends report', 'What people are saying, with the evidence.'], [toolkit, 'toolkit', 'Editorial toolkit', 'Angles, headlines and briefs for writers.']].filter(([asset]) => asset).map(([asset, id, label, hint]) => <button type="button" key={asset.id} onClick={() => onTab?.(id)}><span className="simple-doc-icon"><FileText size={18} aria-hidden="true" /></span><span><strong>{label}</strong><small>{hint}</small></span></button>)}
-              <button type="button" onClick={() => onTab?.('assets')}><span className="simple-doc-icon"><Images size={18} aria-hidden="true" /></span><span><strong>Channel assets</strong><small>{Number(card.assetCount) > 0 ? `${plural(card.assetCount, 'file')} made from the report.` : 'None made yet.'}</small></span></button>
-            </div> : <p className="trend-overview-none">{explainMissing('report')}</p>}
+            <h2 id="trend-docs-title">Create content</h2>
+            {starter && card.toolkitOmission && <p className="trend-overview-none">{explainMissing('toolkit')}</p>}
+            {report || toolkit || starter ? <div className="simple-report-list">
+              {(toolkit || starter) && <button type="button" onClick={() => onTab?.('toolkit')}><span className="simple-doc-icon"><FileText size={18} aria-hidden="true" /></span><span><strong>Editorial toolkit</strong><small>{starter ? 'Starter toolkit with a headline, talking points and a reader question' : 'Talking points, angles, headlines and hooks'}</small></span></button>}
+              {!starter && <button type="button" onClick={() => onTab?.('assets')}><span className="simple-doc-icon"><Images size={18} aria-hidden="true" /></span><span><strong>Channel assets</strong><small>{Number(card.assetCount) > 0 ? `${plural(card.assetCount, 'file')} made from this trend` : 'Create drafts when you’re ready'}</small></span></button>}
+            </div> : <p className="trend-overview-none">{explainMissing('toolkit')}</p>}
           </section>
           {uses && <section aria-labelledby="trend-uses-title">
             <h2 id="trend-uses-title">Channels using it</h2>
@@ -184,7 +235,8 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
               : <p className="trend-overview-none">No channel has said it’s using this trend yet.</p>}
           </section>}
       </div>}
-      {!missing && (shown === 'report' || shown === 'toolkit') && renderDoc?.(docOf(card, shown).id)}
+      {shown === 'toolkit' && starter && <StarterToolkit card={card} api={api} />}
+      {!missing && (shown === 'report' || (shown === 'toolkit' && toolkit)) && renderDoc?.(docOf(card, shown).id)}
       {!missing && shown === 'assets' && renderAssets?.((report || toolkit).id)}
       {(showFacts || channelActions?.answer) && <aside className="trend-facts" aria-label={showFacts ? 'About this trend' : 'Your channel'}>
         {showFacts && <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}

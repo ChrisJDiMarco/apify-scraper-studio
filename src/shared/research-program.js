@@ -497,8 +497,8 @@ function mergeCandidates(candidates = []) {
   }
   return [...merged.values()].sort((a, b) => b.evidenceCount - a.evidenceCount || a.name.localeCompare(b.name));
 }
-function synthesisCandidate(candidate, ref = candidate.id) {
-  return { id: ref, name: candidate.name, summary: candidate.summary, primary_pain_point: candidate.painPoint, semantic_intent_signals: candidate.semanticIntentSignals, evidence_count: candidate.evidenceCount, semrush_actionability: candidate.actionability, platforms: candidate.platforms.map((p) => PLATFORM_LABELS[p] || p) };
+function synthesisCandidate(candidate, ref = candidate.id, semrush = false) {
+  return { id: ref, name: candidate.name, summary: candidate.summary, primary_pain_point: candidate.painPoint, semantic_intent_signals: candidate.semanticIntentSignals, evidence_count: candidate.evidenceCount, [semrush ? 'semrush_actionability' : 'actionability']: candidate.actionability, platforms: candidate.platforms.map((p) => PLATFORM_LABELS[p] || p) };
 }
 const EDITORIAL_THEMES_SCHEMA = (() => {
   const { maxItems: _quota, ...themes } = NEWS_THEMES_SCHEMA.properties.themes;
@@ -763,7 +763,7 @@ function callCost(model, effort, inputTokens, outputTokens, { price: given = nul
 function estimateTokens(characters) { return Math.ceil(characters / 2.4) + 1000; }
 // `stages` (optional): the resolved { model, effort, price } per stage from Settings → Model routing and the program's own
 // choices (src/main/ai-routing.js); without it the program's models and efforts price at the catalog's Claude prices.
-function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resolved = null } = {}) {
+function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resolved = null, toolkit = null, editorial = false } = {}) {
   const program = validateResearchProgram(input);
   const enabled = program.sourceGroups.filter((group) => group.enabled);
   const planned = {};
@@ -791,12 +791,16 @@ function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resol
   const discovery = cost('discovery', discoveryPosts * 460 + discoveryBatches * 1500, discoveryBatches * 3500);
   const synthesis = discoveryBatches ? cost('synthesis', Math.min(discoveryBatches * 10, 600) * 260 + 5000, 6000) : 0;
   const matching = discoveryBatches ? cost('matching', 6000, 2500) : 0;
-  const tagging = cost('tagging', taggingPosts * 330 + taggingBatches * 3000, taggingPosts * 110);
+  const tagging = editorial ? 0 : cost('tagging', taggingPosts * 330 + taggingBatches * 3000, taggingPosts * 110);
   const matchedPerTheme = Math.min(500, Math.ceil(taggingPosts * 0.6 / Math.max(1, themes)));
-  const reports = themes * (cost('reports', Math.min(240000, matchedPerTheme * 520 + 6000), 8000) + cost('reports', 38000, 5000));
+  // The toolkit can be routed separately from the evidence report.
+  const toolkitCost = toolkit?.metered && toolkit.model
+    ? callCost(toolkit.model, toolkit.effort, 38000, 5000, toolkit.price?.known && toolkit.price.basis === 'tokens' ? { price: toolkit.price, reasoning: toolkit.price.reasoning !== false } : {})
+    : cost('reports', 38000, 5000);
+  const reports = themes * (cost('reports', Math.min(240000, matchedPerTheme * 520 + 6000), 8000) + toolkitCost);
   const round = (value) => Math.round(value * 100) / 100;
   const stages = { discovery: round(discovery), synthesis: round(synthesis), matching: round(matching), tagging: round(tagging), reports: round(reports) };
-  return { posts: { ...planned, total }, batches: { discovery: discoveryBatches, tagging: taggingBatches }, stages, totalUsd: round(Object.values(stages).reduce((sum, value) => sum + value, 0)), models, effort, basis: 'List prices per million tokens; actual CLI-reported cost is recorded per call.' };
+  return { posts: { ...planned, total }, batches: { discovery: discoveryBatches, tagging: editorial ? 0 : taggingBatches }, stages, totalUsd: round(Object.values(stages).reduce((sum, value) => sum + value, 0)), models, effort, basis: 'List prices per million tokens; actual CLI-reported cost is recorded per call.' };
 }
 
 module.exports = { TEXT_ROUTES, validateResearchAi, MAX_EVIDENCE_ITEMS, PLATFORMS, PLATFORM_LABELS, PAIN_POINTS, URGENCY_SIGNALS, DEFAULT_THRESHOLDS, DEFAULT_RESEARCH_PROGRAM, DEFAULT_RESEARCH_AI, DEFAULT_TAGGING_BATCH_SIZES, DEFAULT_COLLECTION_SETTINGS, RESEARCH_STAGES, RESEARCH_MODELS, EFFORT_LEVELS, DISCOVERY_SCHEMA, THEMES_SCHEMA, NEWS_THEMES_SCHEMA, EDITORIAL_THEMES_SCHEMA, MATCHING_SCHEMA, RECURRING_MATCHING_SCHEMA, ASSIGNMENTS_SCHEMA, normalizeTarget, validateResearchProgram, resolveResearchWindow, researchMetrics, engagementScore, batchEngagementScore, prepareResearchEvidence, discoveryPost, taggingPost, postRef, themeRef, candidateRef, refLookup, buildDiscoveryBatches, buildAssignmentBatches, validateCandidates, mergeCandidates, synthesisCandidate, validateThemes, validateThemeMatches, validateAssignments, unclassifiedAssignments, applyAssignments, calculateThemeHistory, calculateThemePriority, aggregateEvidenceMetrics, buildThemeEvidenceSnapshot, validateExactQuotes, estimateResearchCost, callCost, estimateTokens, modelPrice };

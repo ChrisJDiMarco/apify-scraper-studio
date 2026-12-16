@@ -323,7 +323,7 @@ function StudioApp({ api }) {
   const [runRequest, setRunRequest] = useState(null); // { key, runId }: Research programs or Create content selects that run once
   const [createRequest, setCreateRequest] = useState(null); // { key, mode: 'report' }: Create content opens on "Use a report"
   const [promptRequest, setPromptRequest] = useState(null); // { key, promptId, tab? }: Prompts opens that prompt once
-  const [focusReportId, setFocusReportId] = useState('');
+  const [channelDocument, setChannelDocument] = useState(null);
   const [channelTrendFocus, setChannelTrendFocus] = useState(''); // a trend's brief to open on a channel owner's Trends (a share link, an Inbox row)
   const [channelSeed, setChannelSeed] = useState(null); // a question for a channel owner's Ask AI page ({ key, text } or { key, draft })
   const [channelLastTab, setChannelLastTab] = useState('trends'); // the channel page Ask AI was opened from, for its context
@@ -668,7 +668,7 @@ function StudioApp({ api }) {
   function goChannel(next, focus = '') {
     if (!channelAllowed(next) || (next !== channelTab && !guard.confirmLeave())) return;
     if (next === 'ask' && channelTab !== 'ask') setChannelLastTab(channelTab);
-    setChannelFocus(typeof focus === 'string' ? focus : ''); setChannelTrendFocus(''); setFocusReportId('');
+    setChannelFocus(typeof focus === 'string' ? focus : ''); setChannelTrendFocus(''); setChannelDocument(null);
     if (next === 'programs') showChannelProgram('');
     withViewTransition(() => setChannelTab(next));
   }
@@ -864,7 +864,7 @@ function StudioApp({ api }) {
       const trends = list(channelView?.trends);
       if (kind === 'trend' || kind === 'report') {
         const match = kind === 'trend' ? trends.find((row) => row.themeId === id) : trends.find((row) => row.primaryReportId === id || list(row.reportAssets).some((asset) => asset?.id === id));
-        goChannel('trends'); setChannelTrendFocus(match ? match.themeId : ''); setFocusReportId(kind === 'report' ? id : ''); // after goChannel, which clears it
+        goChannel('trends'); setChannelTrendFocus(match ? match.themeId : ''); setChannelDocument({ reportId: kind === 'report' ? id : '', tab: target.tab }); // after goChannel, which clears it
         if (id && !match) setNotice(kind === 'report' ? 'That report isn’t on your channel’s list. It may not have been sent to your channel, or a newer brief replaced it.' : 'That trend isn’t on your channel’s list. It may not have been sent to your channel.');
         return;
       }
@@ -897,7 +897,7 @@ function StudioApp({ api }) {
       return;
     }
     if (kind === 'trend') {
-      // A trend with its reports opens the trends report, where it can be read; one still waiting or skipped opens on
+      // Editorial trends open in Overview. A legacy trend still waiting or skipped opens on
       // Trends (or the board), and a skipped one says where it is. A recurring trend keeps its id across runs, so one
       // id can have a card waiting for an OK and older cards with reports: the run asked for wins (`runId`), then the
       // card waiting for this person's OK, then the newest card with reports.
@@ -906,9 +906,9 @@ function StudioApp({ api }) {
       const waitingCard = can('decideResearchTheme') ? cards.find((row) => row.canDecide && row.stage === 'potential') : null;
       const card = exact || waitingCard || cards.find((row) => list(row.reportAssets).length) || cards[0] || null;
       // An address that names a tab (#/trend/<id>/overview) is the trend's page (trend-page.jsx) at that tab.
-      if (card && target.tab && simpleAllowed('trends')) {
+      if (card && (target.tab || card.editorialFlow) && simpleAllowed('trends')) {
         if (!guard.confirmLeave()) return;
-        setShellRequest({ key: requestKey(), kind: 'trend', themeId: id, runId: card.runId, tab: target.tab });
+        setShellRequest({ key: requestKey(), kind: 'trend', themeId: id, runId: card.runId, tab: target.tab || 'overview' });
         withViewTransition(() => { setPeek(false); setSimpleTab('trends'); });
         return;
       }
@@ -1784,7 +1784,7 @@ function StudioApp({ api }) {
         : channelTab === 'assets'
         ? <ChannelAssets onTrend={id => openTarget({ kind: 'trend', id })} api={api} web={web} view={channelView} viewer={viewer} busy={busy} action={runAction} cache={channelCache} onCache={(key, url) => setChannelCache((current) => ({ ...current, [key]: url }))} focusThemeId={channelFocus} imagesReady={studioState.capabilities?.imagesConfigured ?? true} editorial={studioState.capabilities?.editorialTrends} />
         : SHARED_PAGES[channelTab] ? renderSharedPage(channelTab)
-          : <ChannelTrends focusReportId={focusReportId} onOpenResults={canResults ? id => openTarget({ kind: 'publication', id }) : undefined} marketBriefing={marketBriefing} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
+          : <ChannelTrends focusReportId={channelDocument?.reportId} focusTab={channelDocument?.tab} onOpenResults={canResults ? id => openTarget({ kind: 'publication', id }) : undefined} marketBriefing={marketBriefing} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
     </main>
     : mode === 'simple'
       ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={inboxState} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} marketBriefing={marketBriefing} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>

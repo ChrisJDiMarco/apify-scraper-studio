@@ -63,6 +63,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
   const mayEdit = can('saveResearchProgram') && typeof api.saveResearchProgram === 'function';
   const seeCosts = hasCapability(viewer, 'seeCosts');
   const codex = state.contentStudio?.capabilities?.aiProvider === 'codex';
+  const editorial = state.contentStudio?.capabilities?.editorialTrends;
   // Spending caps are for roles that see costs, here as in the header and on Research programs.
   const hasVoice = typeof api.readShareOfVoice === 'function' && (mayEdit || program?.shareOfVoiceEnabled);
   const hasInfluencers = Boolean(program?.id) && can('readProgramInfluencers') && typeof api.readProgramInfluencers === 'function';
@@ -105,7 +106,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
     setError(null);
     const turningOn = draft.schedule.enabled && draft.schedule.frequency !== 'manual' && !(program?.schedule?.enabled && program?.schedule?.frequency !== 'manual');
     if (turningOn) {
-      const ok = await confirm({ title: `Turn on scheduled runs for “${draft.name}”?`, lines: [`${scheduleSummary(draft.schedule)}.`, ...researchCostLinesFrom(estimate.current, draft, { codex }), 'Keep the app or server running. Missed times don’t pile up.'], confirmLabel: 'Turn on schedule' });
+      const ok = await confirm({ title: `Turn on scheduled runs for “${draft.name}”?`, lines: [`${scheduleSummary(draft.schedule)}.`, ...researchCostLinesFrom(estimate.current, draft, { codex, editorial }), 'Keep the app or server running. Missed times don’t pile up.'], confirmLabel: 'Turn on schedule' });
       if (!ok) return;
     }
     setSaving(true);
@@ -136,7 +137,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
   const rows = runRows(runs, timeZone);
   // A run that is going (not one waiting for someone's OK): the header says so and offers Cancel in place of Run now.
   const live = (Array.isArray(runs) ? runs : []).find((run) => ['queued', 'running'].includes(run.status)) || null;
-  const reviewing = rows.find((row) => row.status === 'awaiting-review');
+  const reviewing = list(runs).find((row) => row.status === 'awaiting-review' && !row.editorialFlow);
   const canCancel = can('cancelStudioRun') && typeof api.cancelStudioRun === 'function';
   async function cancelRun() {
     if (!(await confirm({ title: `Cancel the run of “${program?.name || 'this program'}”?`, lines: ['What it has collected so far is kept. Nothing more is spent after it stops.'], confirmLabel: 'Cancel run', cancelLabel: 'Keep it running', tone: 'danger' }))) return;
@@ -165,7 +166,7 @@ export function ProgramPage({ program, missing = false, workspace, state = {}, a
 
     <div id="program-panel" role="tabpanel" aria-labelledby={`program-tab-${shown}`} className="trend-page-panel">
       {shown === 'runs' && (rows.length ? <div className="simple-file-table-wrap"><table className="simple-file-table program-runs">
-        <thead><tr><th scope="col">Started</th><th scope="col">Status</th><th scope="col">Searched window</th><th scope="col">Trends found</th><th scope="col">Approved</th><th scope="col">Reports ready</th>{seeCosts && <th scope="col">Cost</th>}<th scope="col"><span className="sr-only">Open</span></th></tr></thead>
+        <thead><tr><th scope="col">Started</th><th scope="col">Status</th><th scope="col">Searched window</th><th scope="col">Trends found</th><th scope="col">{editorial ? 'Recommended' : 'Approved'}</th><th scope="col">{editorial ? 'Toolkits ready' : 'Reports ready'}</th>{seeCosts && <th scope="col">Cost</th>}<th scope="col"><span className="sr-only">Open</span></th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}>
           <th scope="row">{scheduledDate(row.at, timeZone) || 'Undated'}{row.by && <small className="program-run-by"> · {row.by}</small>}</th>
           <td><span className="stage-chip" data-tone={row.tone}>{row.label}</span>{row.message && <small className="program-run-note">{row.message}</small>}</td>
