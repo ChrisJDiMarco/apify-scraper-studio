@@ -32,6 +32,7 @@ const imageFormatSizes = require('../shared/image-format-sizes.json');
 const brandImages = () => require('../shared/brand-images');
 // Reports edited in the studio: Markdown → safe HTML for the edited copy's page.
 const { markdownToHtml, splitTitle } = require('./markdown-html');
+const { assetExcerpt } = require('../shared/asset-draft');
 // Prompt Library (SPEC-2 §A): saved prompt versions per workspace; each run keeps its own copy (input.prompts).
 const { createPromptStore } = require('./prompt-store');
 const { snapshotBlocks, REGISTRY: PROMPT_REGISTRY } = require('../shared/prompt-template');
@@ -582,34 +583,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     return /^workflow-[a-zA-Z0-9_-]{1,170}$/.test(link.id) && /^wfrun-[a-zA-Z0-9_-]{1,170}$/.test(link.runId) ? link : null;
   }
   // A research run's cost includes its report runs and a quick scan's trends report (ownCostUsd is its own).
-  const sourceMemo = new Map();
-  function legacyGroups(run) {
-    if (sourceMemo.has(run.id)) return sourceMemo.get(run.id);
-    const groups = new Map();
-    try {
-      const items = read(file(run.id,'evidence.json')).items;
-      const program = read(file(run.id,'input.json')).program;
-      const discovery = run.editorialFlow ? items.map(item => item.publishedAt && item.url && item.author && !item.isRepost
-        ? { ...item, eligible:{ ...item.eligible, discovery:true } } : item) : items;
-      const { batches } = research.buildDiscoveryBatches({ runId:run.id, items:discovery, batchSize:program.discoveryBatchSize });
-      const candidates = batches.flatMap(batch => read(file(run.id,batch.id+'.validated.json')).candidates);
-      const merged = research.mergeCandidates(candidates);
-      if (merged.length === run.candidateCount.merged && candidates.length === run.candidateCount.raw) {
-        const posts = new Map(items.map(item => [item.id,item]));
-        for (const theme of run.themes) groups.set(theme.id,require('./trend-sources').sourceGroups(theme,merged,posts));
-      }
-    } catch { /* Leave unverified legacy references unlinked. */ }
-    sourceMemo.set(run.id,groups);
-    return groups;
-  }
+  const displayRun = require('./trend-sources').createTrendProjection((id, name) => read(runPath(safeId(id), name)));
   function publicRun(run) {
-    const value = withoutAsk(copy(run));
-    if (run.type === 'research' && run.candidateCount?.merged && value.themes?.some(theme => !theme.sourceGroups && /\bc\d+\b/.test(theme.description))) {
-      const legacy = legacyGroups(run);
-      for (const theme of [...value.themes,...(value.discoveredThemes || [])]) {
-        if (legacy.has(theme.id)) theme.sourceGroups = legacy.get(theme.id);
-      }
-    }
+    const value = withoutAsk(copy(displayRun(run)));
     if (run.type === 'research') {
       value.ownCostUsd = run.costUsd;
       for (const link of value.reportRunIds || []) delete link.budgetAttempt;
@@ -3777,7 +3753,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const selected = programId ? scopedProgram(programId).id : '';
       const programs = new Map(state.programs.filter(row => row.workspaceId === studio.id && (!scope || scope.has(row.id))
         && (!selected || row.id === selected)).map(program => [program.id, program]));
-      const researchRuns = state.researchRuns.filter(run => run.workspaceId === studio.id && programs.has(run.programId) && run.origin !== 'quick-scan');
+      const researchRuns = state.researchRuns.filter(run => run.workspaceId === studio.id && programs.has(run.programId) && run.origin !== 'quick-scan').map(displayRun);
       const runById = new Map(researchRuns.map(run => [run.id, run]));
       const socialRuns = researchRuns.filter(run => run.origin !== 'official-search' &&
         ['succeeded', 'awaiting-review', 'partial'].includes(run.status) && Date.parse(run.createdAt) > now - CONVERSATION_WINDOW)
@@ -3841,9 +3817,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         if (!theme) continue;
         eligible.add(theme.id);
         const target = { kind: 'trend', id: theme.id, runId: run.id, page: 'trends', tab: 'overview' };
+        const citationsForDisplay = theme.sourceGroups ? { sourceGroups: theme.sourceGroups } : {};
         visibleStory.set(JSON.stringify([run.programId, theme.id]), { target, trend: trend.name, detail: trend.change || trend.description });
         if (!result.lead && now - Date.parse(trend.readyAt) >= 0 && now - Date.parse(trend.readyAt) < 7 * 86400000) {
-          result.lead = { title: trend.name, detail: trend.change || trend.description, kind: 'recent', at: trend.readyAt, target, programId: run.programId, sourceCount: trend.evidenceCount };
+          result.lead = { ...citationsForDisplay, title: trend.name, detail: trend.change || trend.description, kind: 'recent', at: trend.readyAt, target, programId: run.programId, sourceCount: trend.evidenceCount };
         }
         const news = theme.breakingNews;
         const at = news?.officialUpdateId ? news.updatedAt || news.eventAt : news?.eventAt;
@@ -3851,7 +3828,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const urgent = Boolean(news?.key && age >= 0 && age < 48 * 3600000 && !seenNews.some(earlier => sameBreakingStory(earlier, news)));
         if (urgent) {
           seenNews.push(news);
-          result.news.push({ key: news.key, title: news.headline || trend.name, detail: news.development || trend.description,
+          result.news.push({ ...citationsForDisplay, key: news.key, title: news.headline || trend.name, detail: news.development || trend.description,
             kind: news.officialUpdateId ? 'official' : 'breaking', at, target, programId: run.programId });
         }
         const latestScan = latestScans.get(run.programId)?.id === run.id;
@@ -3878,6 +3855,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           result.recommendations.push({
             target, kind, at: urgent ? at : run.createdAt, programId: run.programId, program: program.name,
             title: urgent ? news.headline || trend.name : trend.name,
+            ...citationsForDisplay,
             change: (urgent && news.development) || theme.editorial?.newInformation || theme.editorialJudgement?.change || trend.description,
             reason: theme.editorialJudgement?.reason || theme.editorial?.reason || (kind === 'recent'
               ? 'Recent research found supporting evidence for this trend, and the full report is ready to read.' : ''),
@@ -4029,27 +4007,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (preview !== true) return assetResult(asset);
       const result = { asset: copy(asset) };
       if (asset.kind === 'text') {
-        const buffer = Buffer.alloc(8192);
+        const limit = 8192;
+        const buffer = Buffer.alloc(limit + 1);
         const descriptor = fs.openSync(assetFile(asset, 'md'), 'r');
         try {
           const read = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
-          const markdown = buffer.toString('utf8', 0, read);
-          const sections = markdown.split(/^##\s+/m);
-          const body = [];
-          for (const section of sections.slice(1)) {
-            const end = section.indexOf('\n');
-            if (end < 0 || /^(?:Evidence register|Approved product links|Limitations)\s*$/i.test(section.slice(0, end))) break;
-            body.push(section.slice(end + 1));
-          }
-          const title = String(asset.title || '').trim().toLowerCase();
-          const linesOf = value => value.split(/\r?\n/)
-            .map(line => line.trim().replace(/^(?:[-*+]\s+|\d+\.\s+)/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, ''))
-            .filter(line => /^[\p{L}\p{N}][^|]*$/u.test(line) && !/^Sources?:\s/i.test(line)
-              && line.toLowerCase().replace(/(?: summary)?[.!?]*$/, '') !== title);
-          const content = linesOf(body.join('\n'));
-          const excerpt = [...new Set(content.length ? content : linesOf(sections[0]))]
-            .slice(0, 2).join(' ').slice(0, 320);
-          return { ...result, excerpt };
+          const partial = read > limit;
+          const markdown = new TextDecoder().decode(buffer.subarray(0, Math.min(read, limit)), { stream: partial });
+          return { ...result, excerpt: assetExcerpt(markdown, asset, partial) };
         } finally { fs.closeSync(descriptor); }
       }
       const filename = file(asset.runId, asset.kind === 'video' ? `${asset.id}.poster.png` : `${asset.id}.png`);
@@ -4876,7 +4841,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const view = [method, id, callerRole(), [...callerCaps()].sort(), getCallerChannel(), scope && [...scope].sort(),
         programId, Boolean(options.aggregateOnly), Boolean(options.overview), editorialTrends];
       const studio = state.workspaces.find(row => row.id === id);
-      const version = [input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
+      const version = [market ? 3 : 2, input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
         state.programs.filter(p => visible({ workspaceId: p.workspaceId, programId: p.id })),
         state.researchRuns.filter(visible).map(run => {
           let evidence;

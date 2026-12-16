@@ -29,7 +29,6 @@
 .trends-story-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-block: 7px; color: var(--s-muted); font-size: 12px; }
 .trends-story-stats .market-trend-signal { margin: 0; }
 .studio-frame .recommended-signals button, .studio-frame .recommended-signals button:hover:not(:disabled) { background: transparent; color: var(--s-muted); border-radius: 0; padding-block: 3px; }
-.channel-brief-actions { display: grid; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--s-line); }
 @media (max-width: 680px) {
   .editorial-search-tools { width: 100%; justify-content: flex-start; }
   .editorial-search { flex: 1; width: auto; min-width: 140px; }

@@ -529,7 +529,8 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
       const candidateIds = [...new Set(cited.map(resolve).filter(Boolean))];
       droppedRefs += cited.filter((value) => !resolve(value)).length;
       if (!candidateIds.length) fail(`${at}.candidateIds`, `${at} ("${name.slice(0, 60)}") cited only candidate ids that were not supplied.`);
-      const description = lenientText(theme.description, 5000); const criteria = lenientText(theme.matchingCriteria, 3000);
+      // Legacy review uses a 5,000-character editable field. Editorial scans publish full prose.
+      const description = adaptive ? text(theme.description) : lenientText(theme.description, 5000); const criteria = lenientText(theme.matchingCriteria, 3000);
       if (!description && !criteria) fail(`${at}.description`, `${at}.description and matchingCriteria are both empty.`);
       // A link to a tracked theme the model invented is ignored: the theme is treated as new.
       let existingId = typeof theme.existingThemeId === 'string' ? text(theme.existingThemeId) : '';
@@ -543,7 +544,7 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
       const previous = previousMap.get(existingId);
       const judgement = adaptive && isObject(theme.editorialJudgement) ? {
         disposition: oneOf(theme.editorialJudgement.disposition, ['surface', 'review', 'watch', 'discard'], 'review'),
-        reason: lenientText(theme.editorialJudgement.reason, 400), change: lenientText(theme.editorialJudgement.change, 500),
+        reason: text(theme.editorialJudgement.reason), change: text(theme.editorialJudgement.change),
         risk: oneOf(theme.editorialJudgement.risk, ['none', 'unconfirmed', 'sensitive', 'duplicate'], 'unconfirmed'),
       } : null;
       byId.set(id, {
@@ -552,7 +553,7 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
         contentGap: oneOf(theme.contentGap, intel.TAXONOMY_ZONES, ''), gapRationale: lenientText(theme.gapRationale, 3000), recentTrend: oneOf(theme.recentTrend, intel.RECENT_TRENDS, ''),
         crossPlatform: theme.crossPlatform, totalEvidence: theme.totalEvidence,
         ...(isObject(theme.breakingNews) ? { breakingNews: {
-          headline: lenientText(theme.breakingNews.headline, 120), development: lenientText(theme.breakingNews.development, 320),
+          headline: lenientText(theme.breakingNews.headline, 120), development: text(theme.breakingNews.development),
           eventAt: lenientText(theme.breakingNews.eventAt, 40), evidenceIds: lenientList(theme.breakingNews.evidenceIds, 5, 160),
         } } : {}),
         aliases: [...new Set([...(previous?.aliases || []), ...(previous && previous.name !== name ? [previous.name] : [])])].slice(-50),
@@ -601,7 +602,7 @@ function validateThemeMatches(output, { themes = [], existing = [], requireCompl
       const finalName = previous ? intel.preferredThemeName({ proposed: nameSource === 'existing' ? previous.name : proposed, existing: previous.name, original: theme.name }) : intel.preferredThemeName({ proposed, original: theme.name });
       matches.set(themeId, { themeId, matchedExistingId: usable, existingName: previous?.name || '', finalName, nameSource: !previous ? (finalName === theme.name ? 'new' : 'rewritten') : finalName === previous.name ? 'existing' : finalName === theme.name ? 'new' : 'rewritten', reason: lenientText(entry.reason, 2000), ...(isObject(entry.editorial) ? { editorial: {
         kind: oneOf(entry.editorial.kind, ['new', 'watch', 'resurfacing', 'development', 'review'], 'review'),
-        reason: lenientText(entry.editorial.reason, 400), newInformation: lenientText(entry.editorial.newInformation, 5000),
+        reason: text(entry.editorial.reason), newInformation: text(entry.editorial.newInformation),
         relatedThemeIds: lenientList(entry.editorial.relatedThemeIds, 3, 160).filter((id) => existingMap.has(id)),
         evidenceIds: lenientList(entry.editorial.evidenceIds, 12, 160).filter((id) => theme.evidenceIds?.includes(id)),
       } } : {}) });

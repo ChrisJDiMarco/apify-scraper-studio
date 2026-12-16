@@ -34,7 +34,47 @@ describe('the channel board and Assets generation', () => {
     render(<ChannelTrends api={api()} view={view([trend()])} viewer={viewer({ preview: true })} marketBriefing={{ data, now: Date.now() }} />);
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Recommended', 'All Trends', 'All Opportunities']);
     fireEvent.click(screen.getByRole('button', { name: 'View trend' }));
-    expect(await screen.findByRole('heading', { level:1,name:'AI Overviews' })).toBeVisible();
+    const title = await screen.findByRole('heading', { level: 1, name: 'AI Overviews' });
+    const reader = title.closest('.simple-shell .trend-page');
+    expect(reader).toBeVisible();
+    expect(within(reader).getByText('Report ready')).toBeVisible();
+    expect(within(reader).getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+    const generate = within(title.closest('.trend-page-title')).getByRole('button', { name: 'Generate for my channel' });
+    expect(generate).toBeDisabled();
+    expect(generate).toHaveAccessibleDescription('AI Overviews');
+    const facts = within(reader).getByRole('complementary', { name: 'About this trend' });
+    expect(within(facts).getByRole('button', { name: /Yes, I’m using/ })).toBeDisabled();
+    expect(screen.queryByText('Channels using it')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share with a channel' })).not.toBeInTheDocument();
+    fireEvent.click(within(reader).getByRole('button', { name: /^Editorial toolkit/ }));
+    expect(await screen.findByText('Body of asset-toolkit-1.')).toBeVisible();
+    expect(screen.getByRole('article')).toHaveClass('simple-doc');
+    expect(screen.getByRole('tab', { name: 'Editorial toolkit', selected: true })).toBeVisible();
+  });
+
+  it('keeps the owner on the same trend when reviewing generation and editing their answer', async () => {
+    const services = api();
+    render(<ChannelTrends api={services} view={view([trend()])} viewer={viewer()} focusThemeId="theme-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate for my channel' }));
+    const sheet = await screen.findByRole('dialog');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(services.createAssetKit).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Yes, I’m using/ }));
+    await waitFor(() => expect(services.setTrendAdoption).toHaveBeenCalledWith(expect.objectContaining({ themeId: 'theme-1', status: 'using' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Add published link' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Published link' }), { target: { value: 'https://example.com/draft' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Channel assets' }));
+    expect(screen.getByRole('textbox', { name: 'Published link' })).toHaveValue('https://example.com/draft');
+  });
+
+  it('keeps an owner with read-only access on the shared reader without write or cross-channel controls', async () => {
+    render(<ChannelTrends api={api()} view={view([trend()])} viewer={viewer({ allowed: ['readStudioAsset'] })} focusThemeId="theme-1" />);
+    expect(await screen.findByRole('tab', { name: 'Overview' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Generate for my channel|Yes, I’m using|Make channel assets|Share with a channel/ })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Trends report' }));
+    expect(screen.queryByRole('button', { name: 'Request report' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Your channel' })).toBeNull();
   });
 
   it('starts with a board of shared channel decisions and moves a card without workspace approval', async () => {
@@ -370,6 +410,16 @@ describe('ChannelAssets', () => {
   const assets = [{ id: 'asset-short', runId: 'kit-1', themeId: 'theme-1', deliverableId: 'blogshort', title: 'AI Overviews change the click', kind: 'text', format: 'md', createdAt: now, variantIndex: null, edited: null }];
   const done = run({ status: 'succeeded', progress: { done: 1, total: 2 }, jobs: [{ id: 'blogshort', label: 'Blog — Short News Update', kind: 'text', status: 'succeeded', assetId: 'asset-short', assetIds: [] }, { id: 'bloglong', label: 'Blog — Long-form Article', kind: 'text', status: 'failed', assetId: '', assetIds: [] }] });
 
+  it('routes both source links through the same Trends page as the rest of the channel', () => {
+    const onTrend = vi.fn();
+    render(<ChannelAssets editorial api={api()} view={view([trend()], { runs: [done], assets })} viewer={viewer()} onTrend={onTrend} />);
+    for (const parent of [screen.getByRole('table'), screen.getByRole('complementary', { name: 'Selected asset preview' })]) {
+      fireEvent.click(within(parent).getByRole('button', { name: 'AI Overviews' }));
+    }
+    expect(onTrend.mock.calls).toEqual([['theme-1'], ['theme-1']]);
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
+  });
+
   it('sorts channel files and opens the asset and source trend independently', async () => {
     const services = api();
     render(<ChannelAssets editorial api={services} view={view([trend()], { runs: [done], assets: [
@@ -409,6 +459,26 @@ describe('ChannelAssets', () => {
     fireEvent.click(within(reader).getByRole('button', { name: /Open/ }));
     await waitFor(() => expect(services.openStudioAsset).toHaveBeenCalledWith({ assetId: 'asset-short' }));
     expect(within(set).getByRole('button', { name: /Long-form Article/ })).toBeDisabled();
+  });
+
+  it('keeps editorial notes out of the channel draft clipboard', async () => {
+    const services = api({ readStudioAsset: vi.fn(async () => ({ markdown: 'Ready to share.\n\n## Editorial notes\n\nVerify the CTA.' })) });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      render(<ChannelAssets api={services} view={view([trend()], { runs: [done], assets })} viewer={viewer()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open Short News Update' }));
+      const reader = await screen.findByRole('dialog');
+      expect(await within(reader).findByText('Ready to share.')).toBeVisible();
+      expect(within(reader).getByText('Verify the CTA.').closest('details')).not.toHaveAttribute('open');
+      fireEvent.click(within(reader).getByRole('button', { name: 'Copy text' }));
+      await within(reader).findByText('Copied');
+      expect(writeText).toHaveBeenCalledWith('Ready to share.');
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete navigator.clipboard;
+    }
   });
 
   it('says a shared set was made with other channels and offers Download folder on the web', () => {

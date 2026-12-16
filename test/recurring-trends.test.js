@@ -36,3 +36,11 @@ it('raises breaking news only for a recent development corroborated by independe
   expect(recurring.breakingAlert({ candidate: { ...candidate, headline: 'Rumored reporting rollout' }, theme, posts: newsPosts, now })).toBeNull();
   expect(recurring.breakingAlert({ candidate, theme, posts: newsPosts.map((post, index) => ({ ...post, text: `${post.text} https://search.example/update?utm_source=${index}` })), now })).toBeNull();
 });
+
+it('counts the authors of the same deduplicated fresh posts, retaining all cited IDs', () => {
+  const duplicate = { ...posts[0], id: 'p6', author: 'another', externalId: '6', text: posts[0].text + ' https://example.com' };
+  const evidenceIds = [...theme.evidenceIds, duplicate.id];
+  const result = recurring.resolveEditorial({ theme: { ...theme, evidenceIds }, exactId: prior.themeId, history: [prior],
+    proposal: { kind: 'resurfacing', evidenceIds }, posts: [...posts, duplicate] });
+  expect(result).toMatchObject({ freshPosts: 5, freshAuthors: 5, evidenceIds, kind: 'resurfacing' });
+});

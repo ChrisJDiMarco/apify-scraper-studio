@@ -3,6 +3,7 @@ import { AssetCatalogTable, catalogOrder, compareAssets, defaultAssetSort as def
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleStop, Clapperboard, ClipboardCopy, CloudUpload, Download, ExternalLink, FileText, Folder, FolderOpen, Image as ImageIcon, LayoutTemplate, LoaderCircle, Megaphone, PenLine, Plus, Radar, RefreshCw, Search, Sparkles, TriangleAlert, Wand2, X, Zap } from 'lucide-react';
 import { MarkdownContent } from './markdown-content.jsx';
+import { draftParts, EditorialNotes } from './asset-draft.jsx';
 import { studioRefDragProps } from './ask-slash.js';
 import { ASSET_STATUSES, AssetEditor, AssetStatusMenu, canEditAsset, statusLabel, statusOf, useUnsavedGuard } from './asset-editor.jsx';
 import { brandFrom } from './brand-check.js';
@@ -12,7 +13,7 @@ import { newestPromptsQuestion, retryCap } from './cost-lines.js';
 import { useConfirm } from './confirm-dialog.jsx';
 import { useHelpImages } from './help-images.js';
 import { KitCreator, kitSourcesFrom } from './kit-creator.jsx';
-import { canRun, formatDay, useCan, useViewer, writeProps } from './viewer.js';
+import { canRun, formatDay, hasCapability, useCan, useViewer, writeProps } from './viewer.js';
 import { readJsonChoice, saveJsonChoice } from './choices.js';
 import { formatDate, friendlyMessage, number, withViewTransition } from './ui.jsx';
 import { VideoPlayer } from './video-preview.jsx';
@@ -636,6 +637,8 @@ function KitRun({ run, assets, cache, web, busy, action, api, googleReady, editi
   const used = new Set(assets.map(statusOf));
   const channels = allChannels.filter((channel) => !hasMine || scope === 'all' || channel.mine).map((channel) => ({ ...channel, rows: status === 'any' ? channel.rows : channel.rows.filter((job) => statusOfJob(job).includes(status)) })).filter((channel) => channel.rows.length);
   const delivered = run.googleDelivery?.folderUrl || '';
+  const model = run.ai?.route === 'codex' ? 'Codex' : modelName(run.ai?.model);
+  const cost = run.costUsd > 0 ? `${money(run.costUsd)}${live ? ' so far' : ''}` : '';
   async function stop() { if (await confirm({ title: 'Stop making these assets?', lines: ['Finished ones are kept, and you can finish the rest later.'], confirmLabel: 'Stop', tone: 'danger' })) await action(() => api.cancelStudioRun({ runId: run.id }), 'Stopped. Finished assets are kept.'); }
   async function finish() {
     // A retry needs room for what's left; finished assets are never paid for twice. The prompt question (only when a
@@ -650,7 +653,12 @@ function KitRun({ run, assets, cache, web, busy, action, api, googleReady, editi
   return <section className="simple-kit-run" aria-label={run.kit.folderName}>
     <header className="simple-kit-run-head" data-spot="kit.run">
       <span className="simple-kit-run-icon"><FolderOpen size={22} aria-hidden="true" /></span>
-      <div><h2>{run.kit.folderName}</h2><p>{[runSummary(run), run.costUsd > 0 ? `${money(run.costUsd)}${live ? ' so far' : ''}` : '', run.ai?.route === 'codex' ? 'Codex' : run.ai?.model ? modelName(run.ai.model) : ''].filter(Boolean).join(' · ')}</p></div>
+      <div><h2>{run.kit.folderName}</h2><p>{runSummary(run)}</p>
+        {hasCapability(viewer, 'seeCosts') && (model || cost) && <details className="asset-generation-details">
+          <summary>Generation details</summary>
+          <p>{[model, cost].filter(Boolean).join(' · ')}</p>
+        </details>}
+      </div>
     </header>
     {live && <div className="simple-kit-progress" role="progressbar" aria-label="Assets ready" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><span style={{ width: `${Math.max(4, Math.round((done / Math.max(1, total)) * 100))}%` }} /></div>}
     <div className="simple-kit-run-actions">
@@ -736,6 +744,7 @@ function KitFileViewer({ api, web, busy, action, file, folder, label, brand = nu
     return () => window.removeEventListener('keydown', onKey);
   }, [asset.id, editing]);
   const markdown = typeof payload?.markdown === 'string' ? payload.markdown : '';
+  const draft = draftParts(markdown);
   const editedRow = payload?.edited || asset.edited;
   const edited = editedRow?.at ? { at: editedRow.at, byName: editedRow.byName || editedRow.by?.name || '' } : null;
   // The editor starts from the version whose text it shows (what was loaded), so a save made by someone else since is
@@ -743,7 +752,7 @@ function KitFileViewer({ api, web, busy, action, file, folder, label, brand = nu
   const loadedEdit = payload?.edited?.at ? { at: payload.edited.at, byName: payload.edited.byName || payload.edited.by?.name || '' } : null;
   const canEdit = Boolean(api.editStudioAsset && can('editStudioAsset') && canEditAsset(asset));
   // copyText falls back to a hidden selection where the clipboard API is refused (plain HTTP, a denied permission).
-  async function copy() { if (await copyText(markdown)) { setCopied(true); setTimeout(() => setCopied(false), 1800); } else onNotice?.('The text couldn’t be copied. Select it and copy it instead.', { tone: 'error' }); }
+  async function copy() { if (await copyText(draft.body)) { setCopied(true); setTimeout(() => setCopied(false), 1800); } else onNotice?.('The text couldn’t be copied. Select it and copy it instead.', { tone: 'error' }); }
   function saved(result) {
     setEditing(false);
     if (result?.restored) { setReloadKey((value) => value + 1); return; }
@@ -757,14 +766,14 @@ function KitFileViewer({ api, web, busy, action, file, folder, label, brand = nu
         <AssetStatusMenu api={api} asset={asset} onNotice={onNotice} />
         {!editing && <div className="simple-reader-tools">
           {canEdit && <button type="button" {...writeProps(viewer, !markdown)} onClick={() => setEditing(true)}><PenLine size={15} aria-hidden="true" />Edit</button>}
-          <button type="button" disabled={!markdown} onClick={copy}>{copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}</button>
+          <button type="button" disabled={!draft.body} onClick={copy}>{copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}</button>
           <button type="button" disabled={busy} onClick={() => action(() => api.openStudioAsset({ assetId: asset.id }), web ? 'Download started.' : '')}>{web ? <Download size={15} aria-hidden="true" /> : <ExternalLink size={15} aria-hidden="true" />}{web ? 'Download' : asset.deliverableId === 'landingpage' ? 'Open the page' : 'Open file'}</button>
         </div>}
         <button type="button" className="simple-lightbox-close" aria-label="Close" onClick={close}><X size={18} /></button>
       </header>
       <div className="simple-kit-viewer-body" ref={body}>
         {editing ? <AssetEditor api={api} asset={asset} markdown={markdown} edited={loadedEdit} action={action} web={web} onSaved={saved} onCancel={() => setEditing(false)} brand={brand} onAsk={onAsk ? (text, context) => { onClose(); onAsk(text, context); } : undefined} />
-          : <article className="simple-doc">{error ? <p className="simple-error" role="alert">{error}</p> : !payload ? <div className="simple-doc-skeleton" role="status" aria-label="Opening the file"><span /><span /><span /><span /><span /></div> : markdown ? <MarkdownContent>{markdown}</MarkdownContent> : <p className="simple-error">This file has no readable text. Try Open file.</p>}</article>}
+          : <article className="simple-doc">{error ? <p className="simple-error" role="alert">{error}</p> : !payload ? <div className="simple-doc-skeleton" role="status" aria-label="Opening the file"><span /><span /><span /><span /><span /></div> : markdown ? <><MarkdownContent>{draft.body}</MarkdownContent><EditorialNotes key={asset.id} notes={draft.notes} /></> : <p className="simple-error">This file has no readable text. Try Open file.</p>}</article>}
       </div>
     </div>
   </div>;

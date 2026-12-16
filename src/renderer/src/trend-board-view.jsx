@@ -1,3 +1,4 @@
+import { stripEvidenceReferences } from './trend-copy.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, CircleAlert, FileText, Images, LoaderCircle, PenLine, Radar, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
 import { Button, formatDate, number, withViewTransition } from './ui.jsx';
@@ -36,7 +37,7 @@ function TrendCard({ card, trend = null, by = null, monday = null, channels = []
   return <article className={`tb-card ${card.needsAttention ? 'attention' : ''} ${dragging ? 'dragging' : ''}`} data-card-key={card.key} style={{ viewTransitionName: transitionName(card.key) }} draggable={mayDecide && card.canDecide && !disabled && !preview} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'copyMove'; event.dataTransfer.setData('text/plain', card.key); markStudioDrag(event, { kind: 'trend', ref: card.name, id: card.key }); onDragStart(card.key); }} onDragEnd={() => { clearStudioDrag(); onDragEnd(); }} aria-label={card.name}>
     {card.priorityTier && <div className="tb-card-meta"><span className={`tb-tier tier-${card.priorityTier.toLowerCase().replace(/[^a-z]+/g, '-')}`} title={card.priorityScore != null ? `Priority score ${card.priorityScore}` : undefined}>{card.priorityTier}</span></div>}
     <h4>{card.name}</h4>
-    {card.description && <p className="tb-card-description">{card.description}</p>}
+    {card.description && <p className="tb-card-description">{stripEvidenceReferences(card.description)}</p>}
     {card.stage !== 'passed' && <WhyItMatters card={card} trend={trend} fits={fits} api={card.stage === 'potential' ? api : undefined} onAsk={card.stage === 'potential' ? onAsk : undefined} />}
     <div className="tb-card-facts">{card.breakingNews?.officialUpdateId && <span>Confirmed Google update</span>}<span>{plural(card.evidenceCount, 'source')}</span>{list(trend?.spark).length > 1 && <span className="tb-card-spark"><Sparkline points={trend.spark} label={`Posts per research run for ${card.name}, oldest to newest: ${trend.spark.map((value) => number(value)).join(', ')}`} /></span>}{card.category && <span>{card.category}</span>}{card.platforms.map((platform) => <span key={platform}>{PLATFORMS[platform] || platform}</span>)}{card.discoveredAt && <span>{formatDate(card.discoveredAt)}</span>}{card.programName && <span className="tb-card-program" title={card.programName}>{card.programName}</span>}</div>
     {card.stage !== 'potential' && <DecidedBy by={by} decision={card.decision} channelName={(id) => channelLabel(channels, id)} />}
@@ -178,7 +179,7 @@ export function TrendBoardView({ studio = {}, monday, api, action, disabled, pag
       : stage.id === 'approved' ? { ...stage, label: 'New & updated', hint: 'Available to the team.' } : stage);
 
   // Monday.com (monday-ui.jsx): the board's sync status, Sync now (a background job; the server builds the cards) and the
-  // log. Connecting happens in Settings, so only a role with Settings (onSettings) sees Connect or Choose a board.
+  // log. Set up the connection and choose a board in Settings.
   const mondayControl = <MondayStatusLine monday={monday} api={api} canSetup={Boolean(onSettings)} disabled={disabled} />;
 
   return <div className="tb-board" ref={boardRef}>

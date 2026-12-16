@@ -6,7 +6,7 @@ import { forgetShareOfVoice, rememberShareOfVoice, restoreShareOfVoice } from '.
 const count = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const displayDate = (value) => date.format(new Date(`${value}T00:00:00Z`));
-const percent = (value, total) => total ? `${(100 * value / total).toFixed(1)}%` : '—';
+const percent = (value, total, digits = 1) => total ? `${(100 * value / total).toFixed(digits)}%` : '—';
 const statusLabel = {
   setup: 'Setup needed', paused: 'Paused', empty: 'No matching posts', insufficient: 'Too few mentions',
   unavailable: 'Unavailable', conversation: 'Competitors needed',
@@ -104,7 +104,7 @@ export function ShareOfVoiceHome({ overview, onOpen, onSetup, api, results }) {
   const data = result.data;
   const single = data?.rows.find(row => row.id === programId) || data?.rows.find(row => row.posts) || data?.rows[0];
   const delta = single?.posts && single.previous?.posts && !single.partial ? 100 * (single.own / single.posts - single.previous.own / single.previous.posts) : null;
-  return <section className="voice-roll-card wb-card" aria-label="Share of Conversation summary">
+  return <section className="voice-roll-card wb-card" aria-label="Share of Conversation summary" aria-busy={!data && !result.error}>
     <header className="voice-roll-header">
       <div><h2><ChartNoAxesCombined size={20} aria-hidden="true" />Share of Conversation</h2><p>{single?.name || 'All programs'} · Last {days} days</p></div>
       <div className="voice-roll-actions">
@@ -115,16 +115,16 @@ export function ShareOfVoiceHome({ overview, onOpen, onSetup, api, results }) {
       </div>
     </header>
     {single?.posts > 0 ? <dl className="voice-roll-metrics">
-      <div className="voice-roll-metric voice-roll-feature"><dt>Share of Conversation</dt><dd><strong>{percent(single.own, single.posts)}</strong></dd>
-        <dd className="voice-roll-context">{single.own} of {count.format(single.posts)} on-topic posts mention {single.ownName}</dd>
+      <div className="voice-roll-metric voice-roll-feature"><dt>Share of Conversation</dt><dd><strong>{percent(single.own, single.posts, 2)}</strong></dd>
+        <dd className="voice-roll-context">{count.format(single.own)} of {count.format(single.posts)} on-topic posts mention {single.ownName}</dd>
         <dd className="voice-roll-context">{delta == null ? 'No comparable prior period' : Math.abs(delta) < 0.05 ? 'Stable vs previous '+days+' days' : (delta > 0 ? '+' : '') + delta.toFixed(1) + ' pp vs previous ' + days + ' days'}</dd></div>
       <div className="voice-roll-metric"><dt>Competitive share <VoiceMetricInfo label="competitive share">{competitiveHelp}</VoiceMetricInfo></dt>
         <dd><strong>{single.brandCount > 1 ? percent(single.own, single.mentions) : '—'}</strong></dd>
-        {single.rank && <dd className="voice-roll-context">Rank {single.rank} of {single.brandCount} tracked brands</dd>}</div>
+        {single.brandCount > 1 && single.rank && <dd className="voice-roll-context">Rank {single.rank} of {single.brandCount} tracked brands</dd>}</div>
       <div className="voice-roll-metric"><dt>Daily share</dt><dd><svg width="132" height="36" preserveAspectRatio="none" role="img" aria-label="Daily share of conversation" viewBox="0 0 132 36">
         {single.series?.map((value,i) => value != null && <rect key={i} fill="currentColor" x={i*132/days} y={35-34*value} width={132/days-1} height={1+34*value}><title>{percent(value,1)}</title></rect>)}</svg></dd>
         <dd className="voice-roll-context">{single.partial && 'Partial coverage · '}{single.refreshedAt ? 'Updated ' + new Date(single.refreshedAt).toLocaleString() : 'Through ' + data.end}</dd></div>
-    </dl> : data?.score != null && <SummaryNumbers data={data} single={single} />}
+    </dl> : data?.score != null && (!single || single.status === 'measured') && <SummaryNumbers data={data} single={single} />}
     <OverviewStatus {...result} retry={days === 30 ? overview.retry : () => setDays(30)} onSetup={onSetup} showCoverage={data?.total > 1 && data.measured !== data.total} />
   </section>;
 }

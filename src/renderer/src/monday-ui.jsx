@@ -68,20 +68,15 @@ function MondayNotes({ api, cardKey, onClose }) {
   </div>;
 }
 
-// The page-header line beside Find new trends. Admins without a board get Connect or Choose a board; editors without one
-// see nothing; channel owners never get here (state.monday isn't in their state).
+// Only a connected board belongs in the Trends toolbar. Setup lives in Settings.
 export function MondayStatusLine({ monday, api, compact = false, canSetup = false, disabled = false }) {
   const viewer = useViewer();
   const [showLog, setShowLog] = useState(false);
   const [note, setNote] = useState('');
-  if (!monday) return null;
+  if (!monday?.connected || !monday.link?.boardId) return null;
   const link = monday.link;
   const canSync = canCall(viewer, 'syncTrendBoardToMonday') && typeof api?.syncTrendBoardToMonday === 'function';
   const canLog = canCall(viewer, 'readMondaySyncLog') && typeof api?.readMondaySyncLog === 'function';
-  if (!link?.boardId) {
-    if (!canSetup || !monday.connected) return null;
-    return <div className={`md-status${compact ? ' is-compact' : ''}`} data-spot="trends.monday"><button type="button" className="md-quiet" onClick={openMondaySettings}><SquareKanban size={14} aria-hidden="true" />{monday.connected ? 'Choose a Monday board' : 'Connect Monday.com'}</button></div>;
-  }
   if (!canSync && !canLog) return null;
   const counts = link.counts || {};
   const sync = async () => {

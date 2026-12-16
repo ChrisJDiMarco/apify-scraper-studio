@@ -5,6 +5,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/renderer/src/App.jsx';
 import { HelpAssistant } from '../src/renderer/src/help-assistant.jsx';
+import { draftParts } from '../src/renderer/src/asset-draft.jsx';
+import { SimpleAssets } from '../src/renderer/src/simple-assets.jsx';
+import { ViewerContext } from '../src/renderer/src/viewer.js';
 
 afterEach(() => { cleanup(); delete window.apifyStudio; vi.restoreAllMocks(); });
 const TREND = 'AI Citation Tracking ROI Breakdown';
@@ -80,7 +83,12 @@ describe('Assets: report folders of channel assets', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Group assets' }), { target: { value: 'trend' } });
     fireEvent.click(await within(screen.getByRole('table', { name: 'Produced assets' })).findByRole('button', { name: `Open the ${TREND} folder` }));
     const run = await screen.findByRole('region', { name: `Golden Thread — ${TREND} (2026-10-16)` });
-    expect(within(run).getByText(/2 of 3 ready · 1 needs another try · \$9\.12 · Claude Fable 5\.1/)).toBeInTheDocument();
+    expect(within(run).getByText('2 of 3 ready · 1 needs another try')).toBeVisible();
+    const details = within(run).getByText('Generation details');
+    const generation = within(run).getByText('Claude Fable 5.1 · $9.12');
+    expect(generation).not.toBeVisible();
+    fireEvent.click(details);
+    expect(generation).toBeVisible();
     expect(within(run).getByRole('region', { name: 'Semrush Blog' })).toHaveTextContent('Blog — Short News Update');
     expect(within(run).getByRole('region', { name: 'Semrush Paid Media' })).toHaveTextContent('Didn’t pass its checks after a second try');
     fireEvent.click(within(run).getByRole('button', { name: 'Open Blog — Short News Update' }));
@@ -91,6 +99,39 @@ describe('Assets: report folders of channel assets', () => {
     await waitFor(() => expect(api.retryStudioRun).toHaveBeenCalledWith({ runId: 'content-kit', maxBudgetUsd: 25 }));
     fireEvent.click(within(run).getByRole('button', { name: /Save folder/ }));
     await waitFor(() => expect(api.saveAssetKitFolder).toHaveBeenCalledWith({ runId: 'content-kit' }));
+  });
+
+  it('omits generation details for viewers without cost access', () => {
+    const viewer = { role: 'editor', allowed: ['readStudioAsset'], capabilities: ['readAssets'] };
+    const reports = { id: 'content-trend', title: TREND, themeId: 'theme-1', createdAt: at, jobs: [] };
+    render(<ViewerContext.Provider value={viewer}>
+      <SimpleAssets api={{}} assets={assets} contentRuns={[reports, kitRun]} kitRuns={[kitRun]} studioImages={[]} cache={{}} embedded={{ reportAssetId: 'asset-report' }} />
+    </ViewerContext.Provider>);
+    const run = screen.getByRole('region', { name: kitRun.kit.folderName });
+    expect(run).toHaveTextContent('2 of 3 ready');
+    expect(run).not.toHaveTextContent(/Generation details|Claude Fable|\$9\.12/);
+  });
+
+  it('keeps editorial notes available without putting them in a copied draft', async () => {
+    const api = await openSimple();
+    const body = '# Draft\n\n[HOST] Check where your traffic came from.';
+    const note = 'No Google Doc was created.';
+    api.readStudioAsset.mockResolvedValue({ markdown: `${body}\n\n## Editorial notes\n\n- ${note}\n` });
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    try {
+      tab('Assets');
+      fireEvent.click(await screen.findByRole('button', { name: 'Preview AI citations are the new rankings' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Open asset' }));
+      const details = await screen.findByText('Editorial notes');
+      expect(screen.getByText(note)).not.toBeVisible();
+      fireEvent.click(details);
+      expect(screen.getByText(note)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy text' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(body));
+    } finally { vi.unstubAllGlobals(); }
+    const edited = `${body}\n\n## Editorial notes\n\nAn example.\n\n## Closing\n\nSee you tomorrow.`;
+    expect(draftParts(edited)).toEqual({ body: edited, notes: '' });
   });
 
   it('shows the format once and leaves the preview for the draft text', async () => {

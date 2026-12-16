@@ -78,12 +78,18 @@ function DailyChart({ data, brands, rank, markers = [], voice, competitive = tru
 const coverageLabels = { collected: 'Collected', partial: 'Partial', missing: 'Missing', unknown: 'Unknown' };
 function CoverageStrip({ days = [], networks }) {
   if (!days.length) return null;
+  const full = days.filter(day => Object.values(day.platforms).length && Object.values(day.platforms).every(status => status === 'collected')).length;
+  const unknown = days.some(day => Object.values(day.platforms).includes('unknown'));
   return <details className="voice-coverage">
-    <summary>Collection coverage · {days.filter(day => Object.values(day.platforms).length && Object.values(day.platforms).every(status => status === 'collected')).length} of {days.length} complete days</summary>
+    <summary>Collection records · Full coverage verified for {full} of {days.length} {days.length === 1 ? 'day' : 'days'}
+      {unknown && <span>Saved posts still count on days marked Unknown. Older scans may lack detailed collection records.</span>}
+    </summary>
+    <p>Full coverage requires a successful collection record for every selected source across the entire UTC day.</p>
     {networks.filter(([id]) => days.some(day => day.platforms[id])).map(([id, label]) => <div key={id} className="voice-coverage-row"><strong>{label}</strong><ul aria-label={`${label} coverage by day`}>
       {days.map(({ day, platforms }) => <li key={day} data-coverage={platforms[id] || 'unknown'} title={`${dateLabel(day)} · ${coverageLabels[platforms[id] || 'unknown']}`}><span className="sr-only">{dateLabel(day)} · {coverageLabels[platforms[id] || 'unknown']}</span></li>)}
     </ul></div>)}
-    <p>Collected · Partial · Missing · Unknown</p>
+    <div className="voice-coverage-legend">{Object.entries(coverageLabels).map(([id, label]) => <span key={id}><i data-coverage={id} />{label}</span>)}</div>
+    <p>Partial means the scan covered only part of the day or source list. Missing means a collection failed. Unknown means there’s no record to verify the scan.</p>
   </details>;
 }
 

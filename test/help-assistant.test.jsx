@@ -162,6 +162,19 @@ describe('Ask AI panel', () => {
     expect(askHelp.mock.calls[1][0].question).toBe('Make Social assets for the new report');
     expect(onAction).toHaveBeenCalledTimes(1);
   });
+  it('retires stale research retry prompts only after another search of the same program', () => {
+    const old = { id: 'old', status: 'failed', programId: 'market', workspaceId: 'w', title: 'Market', createdAt: new Date(Date.now() - 3600000).toISOString() };
+    const later = { ...old, id: 'later', status: 'succeeded', createdAt: new Date().toISOString() };
+    const retries = (researchRuns, contentRuns = [], can) => attentionStarters({ contentStudio: { researchRuns, contentRuns } }, can).map(item => item.request.runId);
+    expect(retries([later, old])).toEqual([]);
+    expect(retries([{ ...old, status: 'partial' }, later])).toEqual([]);
+    expect(retries([old, later], [{ ...old, id: 'draft' }])).toEqual(['draft']);
+    expect(retries([old], [], () => false)).toEqual([]);
+    for (const different of [{ workspaceId: 'other' }, { programId: 'other' }, { origin: 'quick-scan' }, { origin: 'official-search' }, { status: 'running' }, { createdAt: old.createdAt }]) {
+      expect(retries([old, { ...later, ...different }])).toEqual(['old']);
+    }
+    expect(retries([{ ...old, origin: 'quick-scan' }, later])).toEqual(['old']);
+  });
   it('leads an empty thread with what needs the person now, as free one-click buttons', async () => {
     const state = { contentStudio: { activeWorkspaceId: 'w', researchRuns: [{ id: 'r', workspaceId: 'w', status: 'awaiting-review', discoveredThemes: [{ id: 'a' }, { id: 'b' }], decisions: { b: 'approved' } }], contentRuns: [{ id: 'k', workspaceId: 'w', kit: { sourceKey: 'theme:x', sourceTitle: 'AI Citation' }, status: 'partial', jobs: [{ status: 'succeeded' }, { status: 'failed' }, { status: 'failed' }], createdAt: '2026-10-16' }] } };
     expect(attentionStarters(state).map((row) => row.label)).toEqual(['Review 1 trend waiting for your OK', '2 assets in “AI Citation” need another try']);

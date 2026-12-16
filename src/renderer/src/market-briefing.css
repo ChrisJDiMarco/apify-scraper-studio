@@ -23,6 +23,14 @@
 .studio-frame .market-section-head h2 { margin: 0; color: var(--s-ink); font-size: 20px; letter-spacing: -.025em; }
 .market-metrics, .market-conversations { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; }
 .market-metrics > div, .market-conversation, .market-empty { background: var(--s-card); border: 1px solid var(--s-line); border-radius: 12px; padding: 13px 15px; }
+.market-placeholder > span { min-height: 105px; border-radius: 12px; background: var(--s-card); border: 1px solid var(--s-line); }
+.market-placeholder > span::before, .market-placeholder > span::after { content: ""; display: block; margin: 14px; width: 56%; height: 12px; border-radius: 4px; background: var(--s-bg); }
+.market-placeholder > span::after { width: 34%; height: 25px; }
+.market-lead-placeholder > span { display: block; min-height: 158px; margin-bottom: 22px; padding: 12px; }
+.market-lead-placeholder > span::before { width: 20%; }
+.market-lead-placeholder > span::after { width: 64%; }
+.market-attention-copy details { margin-top: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.market-attention-copy summary { width: fit-content; cursor: pointer; font-weight: 650; color: var(--s-soft-ink); }
 .market-metrics dt { font-weight: 650; color: var(--s-ink); font-size: 12px; }
 .market-metrics dd { font-size: 29px; line-height: 1.15; font-weight: 750; margin: 5px 0 3px; color: var(--s-ink); font-variant-numeric: tabular-nums; }
 .market-metrics small, .market-empty p { display: block; margin: 0; color: var(--s-muted); font-size: 12px; font-weight: 400; }

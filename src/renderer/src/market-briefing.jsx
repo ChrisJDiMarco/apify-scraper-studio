@@ -2,7 +2,8 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BellRing, MessagesSquare } from 'lucide-react';
 import { number } from './ui.jsx';
 import { ResultsSheet } from './publication-record-form.jsx';
-import { trendSummary } from './trend-copy.js';
+import { TrendPreview } from './trend-citations.jsx';
+import { MARKET_STORAGE_KEY } from './share-of-voice-cache.js';
 import linkedinMark from './assets/market-linkedin.png';
 import redditMark from './assets/market-reddit.png';
 import xMark from './assets/market-x.png';
@@ -18,12 +19,12 @@ const NETWORKS = {
 };
 
 // Never carry one viewer's results into the next workspace or role preview.
-const storageKey = 'gt.market.v1';
 export function useMarketBriefing({ api, enabled, scope, revision, persist }) {
   const saved = useMemo(() => {
     if (persist && enabled) try {
-      const cached = JSON.parse(sessionStorage.getItem(storageKey));
-      if (cached?.scope === scope && cached.revision === revision && Date.now() - cached.at < DAY) return cached;
+      const cached = JSON.parse(sessionStorage.getItem(MARKET_STORAGE_KEY));
+      if (cached?.scope === scope && cached.revision === revision && cached.at <= Date.now() &&
+        Math.floor(cached.at / DAY) === Math.floor(Date.now() / DAY) && Array.isArray(cached.data?.news) && Array.isArray(cached.data.conversations)) return cached;
     } catch { /* Private browsing or corrupt cache. */ }
     return null;
   },[scope,revision,persist,enabled]);
@@ -32,20 +33,23 @@ export function useMarketBriefing({ api, enabled, scope, revision, persist }) {
   useEffect(() => {
     if (!enabled || typeof api.readMarketBriefing !== 'function') return undefined;
     let alive = true;
+    let pending = false;
     const refresh = async () => {
+      if (pending) return;
+      pending = true;
       try {
         const data = await api.readMarketBriefing({});
         if (alive) {
           const entry = { scope, revision, data, at:Date.now() };
           setRead(entry); setNow(entry.at);
-          if (persist) try { sessionStorage.setItem(storageKey,JSON.stringify(entry)); } catch { /* storage full */ }
+          if (persist) try { sessionStorage.setItem(MARKET_STORAGE_KEY, JSON.stringify(entry)); } catch { /* storage full */ }
         }
       } catch (error) {
         if (!alive) return;
         const denied = [401,403].includes(error?.status);
-        if (denied) try { sessionStorage.removeItem(storageKey); } catch { /* unavailable */ }
-        setRead(old => ({ scope, error:true, data:denied ? undefined : old?.scope === scope ? old.data : saved?.data }));
-      }
+        if (denied) try { sessionStorage.removeItem(MARKET_STORAGE_KEY); } catch { /* unavailable */ }
+        setRead(old => ({ scope, revision, error: true, data: denied ? undefined : old?.scope === scope && old.revision === revision ? old.data : saved?.data }));
+      } finally { pending = false; }
     };
     refresh();
     const clock = setInterval(() => setNow(Date.now()), 30000);
@@ -53,7 +57,7 @@ export function useMarketBriefing({ api, enabled, scope, revision, persist }) {
     return () => { alive = false; clearInterval(clock); clearInterval(recheck); };
   }, [api, enabled, scope, revision, persist, saved]);
   if (!enabled || typeof api.readMarketBriefing !== 'function') return null;
-  const state = read?.scope === scope ? read : saved;
+  const state = read?.scope === scope && read.revision === revision ? read : saved;
   return { ...state, now };
 }
 
@@ -65,14 +69,14 @@ function ageText(at, now) {
 export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
   const titleId = useId();
   const [expanded, setExpanded] = useState(false);
-  if (!briefing?.data || !onOpen) return null;
-  const news = briefing.data.news.filter(row => (!programId || row.programId === programId) && briefing.now - Date.parse(row.at) < 2 * DAY);
+  if (!briefing || !onOpen) return null;
+  if (!briefing.data) return lead && !briefing.error ? <div role="status" aria-label="Loading latest trend" className="market-placeholder market-lead-placeholder"><span /></div> : null;
+  const news = (briefing.data.news || []).filter(row => (!programId || row.programId === programId) && briefing.now - Date.parse(row.at) < 2 * DAY);
   const [first, ...rest] = news;
   const recent = briefing.data.lead;
   const top = first || (lead && recent && briefing.now - Date.parse(recent.at) < 7 * DAY ? recent : null);
   if (!top) return null;
   const label = row => ({ official: 'Confirmed by Google', breaking: 'Breaking news', recent: 'Latest trend' }[row.kind]);
-  const summary = trendSummary(top.detail, { limit: lead ? 330 : 210, sentences: 2 });
   const livePosts = lead ? (briefing.data.conversations || []).filter(post => post.target.id === top.target.id
     && post.programId === top.programId && Date.parse(post.expiresAt) > briefing.now).length : 0;
   return <section className={`market-attention${lead ? ' market-lead' : ''}${first ? '' : ' market-recent'}`} aria-labelledby={titleId}>
@@ -82,7 +86,7 @@ export function MarketAttention({ briefing, onOpen, lead = false, programId }) {
         <div className="market-meta"><strong>{label(top)}</strong><time dateTime={top.at}>{ageText(top.at, briefing.now)}</time>{briefing.data.sample && <span>Sample data</span>}</div>
         <h2 id={titleId}>{top.title}</h2>
         {briefing.error && <small role="status">Refresh unavailable. Showing the last saved results.</small>}
-        {summary && <p>{summary}</p>}
+        <TrendPreview detail={top.detail} limit={lead ? 330 : 210} sentences={2} sourceGroups={top.sourceGroups} />
         {lead && (livePosts > 0 || top.sourceCount > 0) && <p className="market-meta market-lead-evidence">
           {livePosts > 0 && <span>{number(livePosts)} matching {livePosts === 1 ? 'post' : 'posts'} in the past 72 hours</span>}
           {!livePosts && top.sourceCount > 0 && <span>{number(top.sourceCount)} {top.sourceCount === 1 ? 'source' : 'sources'} cited by research</span>}
@@ -184,7 +188,6 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
   const { data, now, error } = briefing;
   const lastScan = data?.latestSocialScan;
   const live = (data?.conversations || []).filter(post => (!programId || post.programId === programId) && Date.parse(post.expiresAt) > now);
-  const trendCount = new Set(live.map(post => post.target.id)).size;
   const platforms = [...new Set(live.map(post => post.platform))];
   const selectedPlatform = platforms.includes(platform) ? platform : '';
   const trendChoices = new Map(live.map(post => [post.target.id, post.trend]));
@@ -198,7 +201,10 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
   }
   const featured = compact ? Array.from(byTrend.values(), ([post]) => post) : matches;
   const visible = expanded ? matches : featured.slice(0, limit);
-  const ranked = (data?.ranked || []).filter(row => !programId || row.programId === programId);
+  const filtered = Boolean(selectedTrend || selectedPlatform);
+  const ranked = (data?.ranked || []).filter(row => Number.isFinite(row.score) && (!programId || row.programId === programId)
+    && (!filtered || byTrend.has(row.target.id)));
+  const navigateAll = compact && briefing.all;
   return <section className="market-opportunities" aria-labelledby={titleId}>
     <header className="market-section-head">
       <div><h2 id={titleId}>Share of Conversation opportunities</h2>
@@ -209,9 +215,9 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
     </header>
     {data && <dl className="market-metrics">
       {[
-        ['Active opportunities', live.length, 'Direct posts from the last 72 hours'],
-        ['Posted in the last 24h', live.filter(post => now - Date.parse(post.at) < DAY).length, 'Matching posts by original publish time'],
-        ['Trends with opportunities', trendCount],
+        ['Active opportunities', matches.length, 'Direct posts from the last 72 hours'],
+        ['Posted in the last 24h', matches.filter(post => now - Date.parse(post.at) < DAY).length, 'Matching posts by original publish time'],
+        ['Trends with opportunities', byTrend.size],
       ].map(([label, value, detail]) => <div key={label}><dt>{label}</dt><dd>{number(value)}{detail && <small>{detail}</small>}</dd></div>)}
     </dl>}
     {!compact && trendChoices.size > 0 && <label className="market-trend-filter">Trend
@@ -224,18 +230,20 @@ export function ConversationOpportunities({ briefing, onOpen, onOpenVoice, onOpe
       {[['', 'All platforms'], ...platforms.map(id => [id, NETWORKS[id]?.name || id])].map(([id, label]) => <button type="button" key={id} aria-pressed={selectedPlatform === id}
         onClick={() => { setPlatform(id); setExpanded(false); }}>{label}</button>)}
     </div>}
-    {visible.length > 0 ? <ul className="market-conversations">{visible.map(post =>
+    {!data && !error ? <div role="status" aria-label="Loading opportunities" className="market-metrics market-placeholder"><span /><span /><span /></div>
+      : visible.length > 0 ? <ul className="market-conversations">{visible.map(post =>
       <ConversationCard key={post.key} post={post} now={now} sample={data?.sample} onOpen={onOpen}
         onRelated={compact && briefing.all ? () => briefing.all(selectedPlatform, post.target.id) : undefined}
         related={compact && !expanded ? byTrend.get(post.target.id).slice(1).filter(item => !post.publicExample || item.publicExample) : []} />
     )}</ul> : <div className="market-empty" role="status"><MessagesSquare size={18} aria-hidden="true" />
-      <div><strong>{error ? 'Opportunities are temporarily unavailable' : selectedPlatform || selectedTrend ? 'No conversations match these filters' : !data ? 'Checking recent conversations…' : 'No active opportunities right now'}</strong>
-        {data && <p>{data.hasRecentSocialEvidence ? 'No recent posts in the collected sample matched a surfaced trend.' : 'Opportunities will appear when recent social evidence is available.'}</p>}</div>
+      <div><strong>{error ? 'Opportunities are temporarily unavailable' : filtered ? 'No conversations match these filters' : 'No active opportunities right now'}</strong>
+        {data && <p>{filtered ? 'Try a different trend or platform.' : data.hasRecentSocialEvidence ? 'No recent posts in the collected sample matched a surfaced trend.' : 'Opportunities will appear when recent social evidence is available.'}</p>}</div>
     </div>}
-    {matches.length > Math.min(limit, featured.length) && <button className="market-text-button market-show-all" type="button" aria-expanded={expanded}
-      onClick={() => compact && briefing.all ? briefing.all(selectedPlatform) : setExpanded(value => !value)}>{expanded ? 'Show fewer opportunities' : `Show all ${number(matches.length)} opportunities`} <ArrowRight size={15} aria-hidden="true" /></button>}
+    {matches.length > Math.min(limit, featured.length) && <button className="market-text-button market-show-all" type="button" aria-expanded={navigateAll ? undefined : expanded}
+      onClick={() => navigateAll ? navigateAll(selectedPlatform) : setExpanded(value => !value)}>{expanded ? 'Show fewer opportunities' : `Show all ${number(matches.length)} opportunities`} <ArrowRight size={15} aria-hidden="true" /></button>}
     {showRanks && ranked.length > 0 && <div className="market-ranks">
       <h3>Top Share of Conversation opportunities by trend</h3>
+      {selectedPlatform && <p>Scores use all platforms for each matching trend.</p>}
       <ol>{ranked.slice(0, 8).map(row => <li key={row.target.id}>
         <span><strong>{row.score}/100</strong></span>
         <div>{onOpen ? <button type="button" className="market-post-trend" onClick={() => onOpen(row.target)}>{row.trend}</button> : <strong>{row.trend}</strong>}

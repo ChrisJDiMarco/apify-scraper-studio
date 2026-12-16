@@ -136,7 +136,7 @@ describe('Monday.com on trend cards and pages', () => {
     expect(screen.getByText('Changed on Monday')).toBeInTheDocument();
   });
 
-  it('shows Sync now to editors, Connect only to admins, and switches writes off in a preview', () => {
+  it('shows sync controls only for a connected board and switches writes off in a preview', () => {
     const calls = api();
     const { rerender, container } = render(<ViewerContext.Provider value={editor}><MondayStatusLine monday={monday({})} api={calls} /></ViewerContext.Provider>);
     expect(screen.getByRole('status')).toHaveTextContent('1 trend couldn’t send');
@@ -146,6 +146,10 @@ describe('Monday.com on trend cards and pages', () => {
     expect(container).toBeEmptyDOMElement();
     rerender(<ViewerContext.Provider value={{ role: 'admin', base: 'admin' }}><MondayStatusLine monday={{ connected: false, link: null, items: {} }} api={calls} canSetup /></ViewerContext.Provider>);
     expect(screen.queryByRole('button', { name: 'Connect Monday.com' })).not.toBeInTheDocument();
+    for (const state of [{ ...monday({}), connected: false }, { connected: true, link: null }]) {
+      rerender(<ViewerContext.Provider value={{ role: 'admin', base: 'admin' }}><MondayStatusLine monday={state} api={calls} canSetup /></ViewerContext.Provider>);
+      expect(container).toBeEmptyDOMElement();
+    }
     rerender(<ViewerContext.Provider value={{ ...editor, preview: true, roleAllowed: editor.allowed, allowed: ['readMondaySyncLog'] }}><MondayStatusLine monday={monday({})} api={calls} /></ViewerContext.Provider>);
     expect(screen.getByRole('button', { name: /Sync now/ })).toBeDisabled();
     rerender(<ViewerContext.Provider value={editor}><MondayStatusLine monday={undefined} api={calls} /></ViewerContext.Provider>);

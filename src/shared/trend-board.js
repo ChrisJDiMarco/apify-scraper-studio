@@ -48,6 +48,18 @@ function baseCard(run, theme, programName) {
   };
 }
 
+// Only another search of this program can replace a failed search. Keep independent scans
+// and report jobs actionable, even when the next scheduled search succeeds.
+export function supersededResearchFailure(run, researchRuns) {
+  const separate = row => ['quick-scan', 'official-search'].includes(row.origin);
+  if (!run.programId || separate(run) || list(run.reportRunIds).length) return false;
+  const started = Date.parse(run.createdAt || run.updatedAt);
+  return list(researchRuns).some(other => other !== run && !separate(other)
+    && other.workspaceId === run.workspaceId && other.programId === run.programId
+    && ['awaiting-review', 'succeeded', 'partial'].includes(other.status)
+    && Date.parse(other.createdAt || other.updatedAt) > started);
+}
+
 export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = [], programs = [], editorialFlow = false } = {}) {
   const programNames = new Map(list(programs).map((program) => [program.id, program.name]));
   const contentById = new Map(list(contentRuns).map((run) => [run.id, run]));
@@ -58,10 +70,6 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
   const runsBySource = group(contentRuns, (row) => row.sourceAssetId);
   const cards = [];
   const scouting = [];
-  // A failed run that found no trends leaves the board once a newer run of the same program has found
-  // themes (waiting for review, or finished); it stays in the program's run history. A quick scan isn't the program's
-  // search, so it never replaces one.
-  const supersededFailure = (run) => list(researchRuns).some((other) => other !== run && !['quick-scan', 'official-search'].includes(other.origin) && run.programId && other.programId === run.programId && ['awaiting-review', 'succeeded', 'partial'].includes(other.status) && String(other.createdAt || '') > String(run.createdAt || ''));
   for (const run of list(researchRuns)) {
     // Quick scans stop after finding trends, with no review: their themes are a pulse in chat and the Trend tracker,
     // never cards to decide (and a running scan isn't the program's search).
@@ -70,7 +78,7 @@ export function buildTrendBoard({ researchRuns = [], contentRuns = [], assets = 
     const programName = programNames.get(run.programId);
     if (!discovered.length) {
       // Still collecting or discovering: show the run so new trends never appear from nowhere.
-      if (ACTIVE.has(run.status) || (run.status === 'failed' && !supersededFailure(run))) scouting.push({ runId: run.id, programId: run.programId || '', title: programName || run.title || 'Research run', status: run.status, stage: run.stage || '', progress: run.discoveryProgress || null, message: run.message || '', error: typeof run.error === 'string' ? run.error : run.error?.message || '', createdAt: run.createdAt || '' });
+      if (ACTIVE.has(run.status) || (run.status === 'failed' && !supersededResearchFailure(run, researchRuns))) scouting.push({ runId: run.id, programId: run.programId || '', title: programName || run.title || 'Research run', status: run.status, stage: run.stage || '', progress: run.discoveryProgress || null, message: run.message || '', error: typeof run.error === 'string' ? run.error : run.error?.message || '', createdAt: run.createdAt || '' });
       continue;
     }
     if (run.status === 'cancelled' && !run.reportRunIds?.length) continue;

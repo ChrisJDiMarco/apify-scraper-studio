@@ -647,3 +647,40 @@ describe('persistent content workspace orchestration', () => {
     expect(h.api.setTrendArchived({ runId: done.id, themeId, archived: false }).archivedThemes).toEqual({});
   });
 });
+
+it('delivers the original verified links and complete prose to recommendations, Home, the board and channel readers on restart', async () => {
+  const h = harness({ editorialTrends: true, clock: () => new Date('2026-09-21T18:00:00Z'),
+    runAI: (request, _, original) => {
+      const result = original(request);
+      if (stageOf(request) === 'synthesis') result.themes[0].editorialJudgement = {
+        disposition: 'surface', reason: 'Independent sources.', change: 'The coverage changed (c1).', risk: 'none',
+      };
+      return result;
+    } });
+  const run = await discover(h);
+  const stateFile = path.join(h.root, 'state.json');
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const saved = state.researchRuns[0];
+  const evidenceId = saved.themes[0].evidenceIds[0];
+  const fullText = 'Reporting changes. '.repeat(25) + 'The volunteer study may be the first of its kind (' + evidenceId + ').';
+  for (const theme of [...saved.themes, ...saved.discoveredThemes]) {
+    delete theme.sourceGroups;
+    theme.description = 'A real conversation (c1).';
+    theme.editorial = { kind: 'development', newInformation: fullText.slice(0, 500), evidenceIds: [evidenceId] };
+  }
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+  fs.writeFileSync(path.join(h.root, 'runs', run.id, 'theme-matching.raw.json'),
+    JSON.stringify({ matches: [{ editorial: { newInformation: fullText } }] }));
+  const api = createContentWorkspace(h.deps);
+  const studio = api.publicState();
+  const board = buildTrendBoard(studio).columns.approved[0];
+  const trend = channelView.buildChannelView({ contentStudio: studio, channelId: 'blog' }).trends[0];
+  const briefing = await api.readMarketBriefing();
+  const expected = board.sourceGroups;
+  expect(expected.c1.length).toBeGreaterThan(1);
+  expect(expected[evidenceId]).toHaveLength(1);
+  expect(trend).toMatchObject({ change: fullText, sourceGroups: expected });
+  expect(briefing.lead).toMatchObject({ detail: fullText, sourceGroups: expected });
+  expect(briefing.recommendations[0]).toMatchObject({ change: fullText, sourceGroups: expected });
+  expect(JSON.parse(fs.readFileSync(stateFile, 'utf8')).researchRuns[0].themes[0].editorial.newInformation).toBe(fullText.slice(0, 500));
+});

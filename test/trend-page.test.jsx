@@ -128,3 +128,24 @@ it('opens the evidence for a numbered citation without exposing research identif
   fireEvent.click(screen.getByRole('button',{name:'Show source 1'}));
   expect(screen.getByRole('link',{name:/Sam/})).toHaveAttribute('href','https://linkedin.com/posts/a');
 });
+
+it('numbers mixed citations once across descriptions, changes and reasons, dropping unverified identifiers', () => {
+  const one = { url: 'https://x.com/sam/status/9', author: 'Sam' };
+  const two = { url: 'https://linkedin.com/posts/abc', author: 'Alex' };
+  page({ ...ready, description: 'Observation: Lower traffic (c33 p20; c45). Inference: More tests needed (evidence-missing).',
+    judgement: { change: 'The sample grew (evidence-cd50e501ab60385eb07fb1ec).', reason: 'The author shared data at https://x.com/sam/status/9.' },
+    sourceGroups: { c33: [one], c45: [two], 'evidence-cd50e501ab60385eb07fb1ec': [two], [one.url]: [one], c1: [{url:'javascript:alert(1)'}] } });
+  expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/c33|p20|c45|evidence-|https:|javascript:/);
+  expect(screen.getAllByRole('button', { name: 'Show source 1' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Show source 2' })).toHaveLength(2);
+  expect(screen.queryByText('Source 3 · 1 post')).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Show source 2' })[1]);
+  expect(screen.getByRole('link', { name: /Alex/ })).toHaveAttribute('href', two.url);
+});
+
+it('folds duplicate change copy and its sources into the description without an empty heading', () => {
+  const post = { url: 'https://x.com/sam/status/9', author: 'Sam' };
+  page({ ...ready, description: 'Traffic changed.', judgement: { change: 'Traffic changed (c8).', reason: 'Traffic changed.' }, sourceGroups: { c8: [post] } });
+  expect(screen.queryByRole('heading', { name: 'What changed' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Show source 1' })).toBeVisible();
+});

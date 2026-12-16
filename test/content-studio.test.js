@@ -224,6 +224,30 @@ describe('content studio portable contracts', () => {
     expect(html).toContain('<strong>[1] Fixture Trends Report</strong>');
     expect(html).toContain('Sources: [2], [1]');
   });
+  it('separates production issues from generated scripts without changing evidence, directions or the saved output', () => {
+    const script = draft('backlinko', { summary: 'Compare referral sources. No source article was supplied.' });
+    script.sections[2].body = '[HOST] Open your Google Doc.\n[B-ROLL] Show the CTA.\nNo Google Doc was created.';
+    script.sections[3].items[0].text = 'The CTAs are placeholders. Check audience behavior.';
+    script.sections[4].body = 'Conflicting instructions: two different run times.\nTry the comparison.';
+    script.caveats.push('Editor: check the <intro> before recording.');
+    const output = validate('backlinko', script);
+    const before = structuredClone(output);
+    const markdown = renderContentExport(output);
+    const [body, notes] = markdown.split('## Editorial notes');
+    expect(body).toContain('Compare referral sources.');
+    expect(body).toContain('[HOST] Open your Google Doc.\n[B-ROLL] Show the CTA.');
+    expect(body).toContain('Check audience behavior.');
+    expect(body).toContain('Try the comparison.');
+    expect(body).toContain(script.caveats[0]);
+    for (const text of ['No source article was supplied.', 'No Google Doc was created.', 'The CTAs are placeholders.', 'Conflicting instructions: two different run times.', script.caveats[1]]) {
+      expect(body).not.toContain(text);
+      expect(notes).toContain(text);
+    }
+    const html = renderContentExport(output, { format: 'html' });
+    expect(html.split('<h2>Editorial notes</h2>')[1]).toContain('check the &lt;intro&gt;');
+    expect(output).toEqual(before);
+    expect(renderContentExport({ ...output, deliverableId: 'evidence-report' })).not.toContain('## Editorial notes');
+  });
   it('exports static responsive HTML with escaped source text and no executable model markup', () => {
     const output = draft('landingpage', { title: '<script>alert(1)</script>' });
     output.sections[0].body = '<img src=x onerror=alert(1)><a href="javascript:alert(1)">Click</a>';

@@ -1641,7 +1641,15 @@ function StudioApp({ api }) {
     scope: JSON.stringify([voiceScopeKey, roleEpoch, viewer.channelId, voicePrograms.map(p => p.id).sort()]),
     revision: JSON.stringify([marketRevision,voicePrograms.map(p => [p.shareOfVoiceRevision,p.shareOfVoiceDataAt,p.publicationDataAt])]) });
   const [landing, setLanding] = useState(null);
-  useEffect(() => { if (voiceTab !== 'home') setLanding(null); if (voiceTab !== 'inbox') setInboxTask(''); }, [voiceTab]);
+  useEffect(() => {
+    if (landing && voiceTab === 'trends') {
+      const main = frameRef.current?.querySelector('.channel-main, .simple-main');
+      main?.scrollTo?.({ top: 0 });
+      main?.querySelector('[data-spot="trends.layout-opportunities"]')?.focus({ preventScroll: true });
+    }
+    if (voiceTab !== 'home') setLanding(null);
+    if (voiceTab !== 'inbox') setInboxTask('');
+  }, [voiceTab, landing]);
   const viewResults = (section = '') => openRoute({ kind: 'page', page: 'calendar', section });
   const marketBriefing = marketRead && { ...marketRead, landing, all: (platform, trend) => {
     setLanding({ platform, trend });
@@ -1747,7 +1755,7 @@ function StudioApp({ api }) {
   const revealNav = (open, spotId) => { if (narrow && mode !== 'channel') setDrawerOpen(Boolean(open)); if (open && spotId) revealNavSpot(spotId); };
 
   const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={JSON.stringify([voiceScopeKey, voiceRequest])} api={api} programs={voicePrograms} request={voiceRequest} viewer={viewer} overview={voiceOverview} reportScopeKey={keepVoiceOnReload ? voiceScopeKey : undefined} editable={navCan('saveShareOfVoice')} settingsProgramId={voiceSettingsRequest?.workspaceKey === workspaceKey && voiceSettingsRequest.roleKey === roleKey ? voiceSettingsRequest.id : undefined} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
-  const voiceHome = voiceAllowed && <ShareOfVoiceHome overview={voiceOverview} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => canResults ? viewResults(voiceTab === 'calendar' ? 'conversation' : '') : (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} results={canResults} api={api} />;
+  const voiceHome = voiceAllowed && <ShareOfVoiceHome key={voiceScopeKey} overview={voiceOverview} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => canResults ? viewResults(voiceTab === 'calendar' ? 'conversation' : '') : (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} results={canResults} api={api} />;
   const channelNext = channelTab === 'home' && mode === 'channel' ? channelNeeds(state, can).filter(({ request }) => channelAllowed(request.kind === 'finish-assets' ? 'assets' : request.target)) : [];
   const main = mode === 'channel'
     ? <main className="channel-main" key={`channel-${roleEpoch}-${workspaceKey}`} data-tab={channelTab}>

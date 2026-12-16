@@ -17,6 +17,7 @@ import { ProgramRunReceipt } from './program-run-receipt.jsx';
 import { rememberThumb, thumbSnapshot } from './thumb-cache.js';
 import { cardForTheme, stageOf } from './trend-stage.js';
 import { MondayChip, MondayStatusLine } from './monday-ui.jsx';
+import { stripEvidenceReferences } from './trend-copy.js';
 import { LINK_COPIED, linkFor, shareOrigin } from './deep-links.js';
 import { copyText, useToast } from './role-screens.jsx';
 import { useAnnouncingApi } from './help-images.js';
@@ -610,7 +611,7 @@ function SimpleTrends({ reviewRequested = false, onOpenTracker, board, waiting, 
       <div className="simple-trend-grid">{cut('waiting', shownWaiting, 12).map((card) => <article className="simple-trend" key={card.key} data-spot="trends.card" data-spot-item={card.name} style={{ viewTransitionName: `simple-${card.key.replace(/[^a-zA-Z0-9_-]/g, '-')}` }}>
         {meta(card)}
         <h3>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</h3>
-        {card.description && <p>{card.description}</p>}
+        {card.description && <p>{stripEvidenceReferences(card.description)}</p>}
         <OpportunityScore entry={opportunityEntries.get(card.key)} />
         {why(card)}
         {canDecide && <div className="simple-trend-actions">{yes(card, 16)}<button type="button" data-spot="trends.skip" data-spot-item={card.name} className="simple-skip" aria-label={`Skip ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'passed')}>Skip</button></div>}

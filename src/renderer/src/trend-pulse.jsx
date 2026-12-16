@@ -167,7 +167,7 @@ export function TrendPosts({ api, card, followUp = false, cited = false }) {
         : !posts ? <div className="tp-posts-loading" role="status" aria-label={official ? "Reading the source" : "Reading the posts"}><span /><span /></div>
         : !posts.length ? <p className="tp-posts-empty">No posts saved for this trend.</p>
         : <ul>{posts.map((post, index) => { const [name, mark] = PLATFORM[post.platform] || ['Post', '•']; const url = webUrl(post.url); return <li key={url || index} className="tp-post">
-          <p className="tp-post-head"><span className={`tp-post-mark is-${post.platform || 'web'}`} role="img" aria-label={name}>{mark}</span><strong>{clip(post.author, 60) || 'Someone'}</strong>{Number(post.engagement) > 0 && <small>{number(post.engagement)} engagements</small>}</p>
+          <p className="tp-post-head"><span className={`tp-post-mark is-${post.platform || 'web'}`} role="img" aria-label={name}>{mark}</span><strong>{clip(post.author, 60) || 'Someone'}</strong>{Number(post.engagement) > 0 && <small>Weighted engagement score {number(post.engagement)}</small>}</p>
           <blockquote>{clip(post.text, 280)}</blockquote>
           {url && <a className="tp-post-link" href={url} target="_blank" rel="noopener noreferrer" onClick={(event) => { event.preventDefault(); openUrl(url); }}>{post.platform === 'google' ? 'View announcement' : 'View post'}<ExternalLink size={12} aria-hidden="true" /></a>}
         </li>; })}</ul>}

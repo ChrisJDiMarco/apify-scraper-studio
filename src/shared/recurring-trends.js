@@ -34,6 +34,20 @@ function freshEvidence(theme, posts, previous) {
   return posts.filter((post) => ids.has(post.id) && post.publishedAt && !previous.has(fingerprint(post)));
 }
 
+// Count a reposted statement once, including its author. Keep all cited IDs for source inspection.
+function freshCounts(evidence) {
+  const distinct = new Set();
+  const authors = new Set();
+  for (const post of evidence) {
+    const body = words(post.text);
+    if (!body || distinct.has(body)) continue;
+    distinct.add(body);
+    const author = words(post.author).replace(/^(?:@|u\/)/, '');
+    if (author) authors.add(author);
+  }
+  return { freshPosts: distinct.size, freshAuthors: authors.size };
+}
+
 function resolveEditorial({ theme, proposal, exactId, history = [], posts = [], previous = new Set() }) {
   const related = new Set([...list(proposal?.relatedThemeIds), exactId].filter(Boolean));
   const prior = history.filter((item) => related.has(item.themeId));
@@ -41,11 +55,8 @@ function resolveEditorial({ theme, proposal, exactId, history = [], posts = [], 
   const fresh = freshEvidence(theme, posts, previous);
   const cited = new Set(list(proposal?.evidenceIds));
   const evidence = fresh.filter((post) => cited.has(post.id));
-  const authors = new Set(evidence.map((post) => words(post.author)).filter(Boolean));
-  const distinct = new Set(evidence.map((post) => words(post.text)).filter(Boolean));
-  const freshAuthors = authors.size;
-  const freshPosts = distinct.size;
-  const reason = text(proposal?.reason).slice(0, 400);
+  const { freshPosts, freshAuthors } = freshCounts(evidence);
+  const reason = text(proposal?.reason);
   const newInformation = text(proposal?.newInformation);
   const references = [...new Map(prior.map((item) => [item.themeId, item])).values()].slice(0, 3);
   const result = { reason, freshPosts, freshAuthors, evidenceIds: evidence.map((post) => post.id).slice(0, 12), prior: references };
@@ -89,7 +100,7 @@ function breakingAlert({ candidate, theme, posts = [], now, previous = new Set()
   const event = Date.parse(candidate.eventAt);
   if (!Number.isFinite(event) || event > end || end - event > 48 * 3600000) return null;
   const headline = text(candidate.headline).slice(0, 120);
-  const development = text(candidate.development).slice(0, 320);
+  const development = text(candidate.development);
   if (!headline || !development || UNCONFIRMED.test(headline)) return null;
   const ids = new Set(list(candidate.evidenceIds));
   const distinct = new Set();
@@ -112,4 +123,4 @@ function breakingAlert({ candidate, theme, posts = [], now, previous = new Set()
   return { key, headline, development, eventAt, evidenceIds: accepted.map((row) => row.id).slice(0, 5), sourceKeys: accepted.map((row) => row.hash).slice(0, 5), sources: accepted.slice(0, 5).map(({ url, platform }) => ({ url, platform })) };
 }
 
-module.exports = { editorialDisposition, fingerprint, freshEvidence, resolveEditorial, breakingAlert };
+module.exports = { editorialDisposition, fingerprint, freshEvidence, freshCounts, resolveEditorial, breakingAlert };

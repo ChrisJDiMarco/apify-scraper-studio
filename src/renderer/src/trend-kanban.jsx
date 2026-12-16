@@ -1,3 +1,4 @@
+import { stripEvidenceReferences } from './trend-copy.js';
 // Trends' filter bar and its Board. The bar narrows both layouts (trend-filters.js). The Board is one column per stage,
 // each cut short with "Show more" and scrolling on its own, so hundreds of trends never make one endless page. A card
 // moves between columns by dragging or from its "Move to" menu; both go through movePlan, which says what the move does,
@@ -97,7 +98,7 @@ export function TrendKanban({ board, approved, busy, canDecide, canWrite, viewer
                 <div className="simple-kanban-top">{found ? <p className="simple-kanban-date" title={`Research found it ${found.full}`}><CalendarDays size={14} aria-hidden="true" /><span className="sr-only">Found </span><strong>{found.day}</strong>{found.ago && <small>{found.ago}</small>}</p> : <span className="simple-kanban-date" />}{moves.length > 0 && <MoreMenu label={`Move ${card.name}`} icon={MoveRight} buttonClassName="simple-kanban-move" items={moves.map((other) => ({ label: `Move to ${other.label}`, onSelect: () => move(card, other.id) }))} />}</div>
                 {meta(card)}
                 <h3>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</h3>
-                {card.description && stage.id !== 'passed' && stage.id !== 'archived' && <p>{card.description}</p>}
+                {card.description && stage.id !== 'passed' && stage.id !== 'archived' && <p>{stripEvidenceReferences(card.description)}</p>}
                 {stage.id === 'potential' ? why(card) : stage.id !== 'archived' && decided(card)}
                 {stage.id === 'potential' && canDecide && card.canDecide && <div className="simple-kanban-buttons">{yes(card, 14)}<button type="button" data-spot="trends.skip" data-spot-item={card.name} className="simple-skip" aria-label={`Skip ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'passed')}>Skip</button></div>}
                 {stage.id === 'approved' && card.editorialFlow && canWrite && <div className="simple-kanban-buttons"><button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => onWriteReports({ picks: [card] })}>Write report<ArrowRight size={14} aria-hidden="true" /></button></div>}
