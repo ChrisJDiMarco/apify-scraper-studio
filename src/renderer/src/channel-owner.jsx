@@ -1,6 +1,9 @@
+import { stageOf } from './trend-stage.js';
+import { TrendPage, tabOfDoc } from './trend-page.jsx';
 import { PublicationRecordForm } from './publication-record-form.jsx';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, Clapperboard, ChevronDown, ChevronLeft, ChevronRight, CircleStop, ClipboardCopy, Clock, Download, ExternalLink, FileText, FolderDown, FolderOpen, Image as ImageIcon, LayoutList, LayoutTemplate, Link2, LoaderCircle, MessageSquareQuote, Pencil, RefreshCw, RotateCcw, Search, Send, Sparkles, SquareKanban, TriangleAlert, TrendingUp } from 'lucide-react';
+import { draftParts, EditorialNotes } from './asset-draft.jsx';
 import { MarkdownContent } from './markdown-content.jsx';
 import { VideoPlayer, VideoTile } from './video-preview.jsx';
 import { Dialog, DialogClose, MoreMenu, copyText, useNarrow, useToast } from './role-screens.jsx';
@@ -16,7 +19,7 @@ import { LINK_COPIED, linkFor } from './deep-links.js';
 import { decidedLine } from './trend-pulse.jsx';
 import { ConversationOpportunities, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
 import { EditorialTrends, RecommendedTrends, TrendsHeader } from './editorial-trends.jsx';
-import { trendNotes, trendSummary } from './trend-copy.js';
+import { trendSummary } from './trend-copy.js';
 import './channel-owner.css';
 
 // The channel owner's whole studio: Trends (read the brief, Generate for my channel, say whether it was used) and
@@ -138,7 +141,7 @@ function MakeSlot({ trend, run, channel, viewer, imagesReady, pending, described
   if (!run) {
     const ready = Boolean(trend.primaryReportId);
     return <div className="channel-make">
-      <button type="button" className="studio-primary wide" data-spot="trends.generate" data-spot-item={trend.name} aria-describedby={describedBy} {...write(!ready)} title={viewer.preview ? PREVIEW_TITLE : ready ? undefined : 'The brief isn’t ready yet.'} onClick={onGenerate}><Sparkles size={16} aria-hidden="true" />Generate for my channel</button>
+      <button type="button" className="studio-primary wide" data-spot="trends.generate" data-spot-item={trend.name} aria-describedby={describedBy} {...write(!ready)} title={viewer.preview ? PREVIEW_TITLE : ready ? undefined : 'The brief isn’t ready yet.'} onClick={onGenerate}>Generate for my channel</button>
       {files.length > 0 && <p className="channel-make-files">{files.join(' · ')}</p>}
       {picturesOff}
     </div>;
@@ -302,19 +305,14 @@ function briefMarkdown(payload) {
   return [`# ${text(output.title)}`, text(output.summary), ...list(output.sections).map((section) => `## ${text(section.heading)}\n\n${text(section.body)}`)].filter((part) => part.trim() && part.trim() !== '#').join('\n\n');
 }
 
-// The brief, read in place: what the trend is and why it matters, who approved it (and their note for the channels),
-// and who last edited it. `linkOrigin` (deep-links.js shareOrigin) adds Copy link. On a studio with the live report
-// editor the brief opens read-only in it, so the channel owner can leave notes on its text (never edit it).
 const webHost = () => typeof navigator === 'undefined' || !/Electron\//.test(navigator.userAgent || '');
-export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '', onAddToBriefing, actions, editorial = false }) {
+function ChannelDocument({ api, trend }) {
   const viewer = useViewer();
   const live = liveDocsOn(api, viewer) && Boolean(trend.primaryReportId);
   const [payload, setPayload] = useState(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
-  const [linkCopied, setLinkCopied] = useState('');
-  const shareLink = linkOrigin ? linkFor('trend', trend.themeId, { origin: linkOrigin }) : '';
-  const titleId = useId();
+
   useEffect(() => {
     let cancelled = false;
     if (!trend.primaryReportId) return undefined;
@@ -322,26 +320,49 @@ export function ChannelBriefReader({ api, trend, onClose, linkOrigin = '', onAdd
     return () => { cancelled = true; };
   }, [trend.primaryReportId]);
   const markdown = briefMarkdown(payload);
-  const edited = payload?.asset?.edited || payload?.edited || (trend.briefEditedAt ? { at: trend.briefEditedAt } : null);
-  return <Dialog labelledBy={titleId} wide onClose={onClose} className="channel-brief">
-    <header className="studio-dialog-head">
-      <div><small>The brief</small><h2 id={titleId}>{trend.name}</h2>{edited?.at && <p className="studio-dialog-meta"><Pencil size={13} aria-hidden="true" />Edited{edited.byName ? ` by ${edited.byName}` : ''} · {formatDay(edited.at)}</p>}{!editorial && decidedLine(trend.decidedBy, 'approved') && <p className="studio-dialog-meta"><Check size={13} aria-hidden="true" />{decidedLine(trend.decidedBy, 'approved')}</p>}</div>
-      <div className="studio-dialog-tools">{onAddToBriefing && <button type="button" className="studio-quiet small" onClick={() => onAddToBriefing(trend.themeId)}>Add to briefing</button>}{shareLink && <button type="button" className="studio-quiet small" onClick={async () => { const done = await copyText(shareLink); setLinkCopied(done ? LINK_COPIED : 'The link couldn’t be copied.'); setTimeout(() => setLinkCopied(''), 2400); }}><Link2 size={15} aria-hidden="true" />Copy link</button>}<button type="button" className="studio-quiet small" disabled={!markdown} onClick={async () => { setCopied(await copyText(markdown)); setTimeout(() => setCopied(false), 1800); }}>{copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}</button><DialogClose onClose={onClose} /></div>
-    </header>
-    {(linkCopied || trend.suggestion) && <div className="channel-brief-notes">{trend.suggestion && <Suggestion trend={trend} />}<p className="channel-brief-status" role="status">{linkCopied}</p></div>}
-    <div className="studio-dialog-body studio-reading">
-      {!trend.primaryReportId && trend.surfaced ? <div>
-        {trendNotes(trend.description).map(({ title, text }, index) => <section key={index}>{title && <h3>{title}</h3>}<p>{text}</p></section>)}
-        {trend.change && trend.change !== trend.description && <p><strong>What changed</strong><br />{trendSummary(trend.change, { limit: 330, sentences: 2 })}</p>}
-        {trend.source && <a href={trend.source} target="_blank" rel="noreferrer">Open source</a>}
-      </div> : error ? <p className="studio-error" role="alert">{error}</p>
-        : !payload ? <div className="studio-skeleton" role="status" aria-label="Opening the brief"><span /><span /><span /><span /></div>
-        : markdown && live ? <ReportDocument api={api} asset={{ id: trend.primaryReportId, title: trend.name }} markdown={markdown} web={webHost()} editable={false} variant="brief" label={`The brief for ${trend.name}`} />
-        : markdown ? <MarkdownContent onOpenSourceUrl={api.openSourceUrl ? (url) => api.openSourceUrl(url) : undefined}>{markdown}</MarkdownContent>
-        : <p className="studio-hint">This brief has no readable text yet.</p>}
+  const edited = payload?.asset?.edited || payload?.edited;
+  return <section className="simple-page simple-reader is-embedded">
+    <div className="simple-reader-bar">
+      <div className="simple-reader-tools embedded-report-tools"><div>
+        <button type="button" disabled={!markdown} onClick={async () => setCopied(await copyText(markdown))}>
+          {copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}
+        </button>
+      </div></div>
     </div>
-    {actions && <div className="channel-brief-actions">{actions(titleId)}</div>}
-  </Dialog>;
+    <article className="simple-doc">
+      {edited?.at && <p className="simple-doc-metaline">Edited{edited.byName ? ' by ' + edited.byName : ''} · {formatDay(edited.at)}</p>}
+      {error ? <p className="simple-error" role="alert">{error}</p> : !payload ? <div className="simple-doc-skeleton" role="status" aria-label="Opening document"><span /><span /><span /><span /></div>
+        : !markdown ? <p className="studio-hint">This brief has no readable text yet.</p>
+        : live ? <ReportDocument api={api} asset={{ id: trend.primaryReportId, title: trend.name }} markdown={markdown} web={webHost()} editable={false} variant="reader" label={trend.name} />
+        : <MarkdownContent onOpenSourceUrl={api.openSourceUrl}>{markdown}</MarkdownContent>}
+    </article>
+  </section>;
+}
+
+function channelStage(trend) {
+  const needsAttention = ['failed', 'partial', 'cancelled'].includes(trend.reportStatus);
+  const writing = ['queued', 'running'].includes(trend.reportStatus);
+  return { needsAttention, stage: writing || needsAttention ? 'production' : trend.primaryReportId ? 'ready' : 'approved' };
+}
+
+export function ChannelBriefReader({ api, trend, initialTab, onClose, linkOrigin, onAddToBriefing, make, answer, onAssets, reportId, viewer = {} }) {
+  const [tab, setTab] = useState(() => reportId ? tabOfDoc(list(trend.reportAssets).find(asset => asset.id === reportId)) : initialTab || 'overview');
+  const [message, setMessage] = useState('');
+  const card = { ...trend, reportAssets: trend.primaryReportId && !trend.reportAssets?.length ? [{ id:trend.primaryReportId, deliverableId:'editorial-toolkit' }] : trend.reportAssets, key: trend.themeId, runId:trend.researchRunId, discoveredAt: trend.readyAt, editorialFlow: true, ...channelStage(trend),
+    judgement: trend.change && { reason: trend.change } };
+  useEffect(() => { document.querySelector('.channel-main')?.scrollTo?.({ top: 0 }); }, []);
+  // Share the editorial reader's styles while keeping the channel's scroll container and scoped data.
+  return <div className="simple-shell channel-brief"><TrendPage card={card} stage={stageOf(card)} viewer={viewer} api={api} tab={tab} onTab={setTab} onBack={onClose}
+    onCopyLink={linkOrigin ? async () => setMessage(await copyText(linkFor('trend', trend.themeId, { origin: linkOrigin })) ? LINK_COPIED : 'Copy failed') : undefined}
+    onAddToBriefing={trend.primaryReportId && onAddToBriefing}
+    channelActions={{ titleId: headingId(trend.themeId), make, answer,
+      notice: <>{message && <p role="status">{message}</p>}{trend.suggestion && <Suggestion trend={trend} />}</> }}
+    renderDoc={id => <ChannelDocument key={id} api={api} trend={{ ...trend, primaryReportId: id }} />}
+    renderAssets={() => <section className="wb-card"><h2>Channel assets</h2>
+      {trend.assetCount ? <button type="button" className="simple-primary" onClick={onAssets}>View {plural(trend.assetCount, 'file')}</button>
+        : <p>No drafts yet.{make && can(viewer, 'createAssetKit') && can(viewer, 'planAssetKit') ? ' Generate a set for your channel above.' : ''}</p>}
+    </section>} />
+  </div>;
 }
 
 // Only this channel's part of a plan, with no money, route or model on any AI route (Codex plans included).
@@ -438,7 +459,7 @@ function TrendCard({ marketSignal, onOpenResults, row, api, channel, viewer, pub
       <h3 id={hid} tabIndex={-1}>{trend.name}</h3>
       {decided && <p className="channel-decided">{decided}</p>}
       <Suggestion trend={trend} channel={channel} />
-      {trend.description && <p className="channel-card-summary">{trend.description}</p>}
+      {trend.description && <p className="channel-card-summary">{trendSummary(trend.description)}</p>}
       <button type="button" className="studio-link" data-spot="trends.brief" aria-describedby={hid} disabled={!trend.primaryReportId && !trend.surfaced} onClick={onRead}><FileText size={15} aria-hidden="true" />{trend.primaryReportId ? 'Read the brief' : 'Read trend'}{trend.briefEditedAt ? <span className="channel-edited"> · edited {formatDay(trend.briefEditedAt)}</span> : null}</button>
       <TrendMarketSignal signal={marketSignal} onOpenResults={onOpenResults} />
     </div>
@@ -467,7 +488,7 @@ const EMPTY = {
 
 // `linkOrigin` (deep-links.js shareOrigin) adds Copy link to the brief; `focusThemeId` opens one trend's brief (a share
 // link to #/trend/<themeId>).
-export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', onboarding = false, onAddToBriefing, marketBriefing, onOpenVoice, onOpenResults }) {
+export function ChannelTrends({ api, view, viewer = {}, busy = false, action, imagesReady = true, onOpenAssets, onPrefs, onToast, linkOrigin = '', focusThemeId = '', focusReportId, focusTab, onboarding = false, onAddToBriefing, marketBriefing, onOpenVoice, onOpenResults }) {
   const channel = view?.channel || {};
   const mayMake = can(viewer, 'planAssetKit') && can(viewer, 'createAssetKit');
   const mayAnswer = can(viewer, 'setTrendAdoption');
@@ -477,8 +498,8 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const notify = (text) => (onToast ? onToast(text) : showToast(text));
   const answers = useAnswers({ api, viewer, trends, onError: (text) => showToast(text, { tone: 'error' }) });
   const [filter, setFilter] = useState(null);
-  const [layoutChoice, setLayout] = useState('');
-  const [opportunityTrend, setOpportunityTrend] = useState('');
+  const [layoutChoice, setLayout] = useState(marketBriefing?.landing ? 'opportunities' : '');
+  const [opportunityTrend, setOpportunityTrend] = useState(marketBriefing?.landing?.trend || '');
   const layout = layoutChoice || (marketBriefing ? 'recommended' : viewer.prefs?.channelTrendView === 'list' ? 'list' : 'board');
   const [earlierOpen, setEarlierOpen] = useState(false);
   const [welcomed, setWelcomed] = useState(false);
@@ -506,7 +527,13 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const inFilter = (row, which = shown) => (which === 'new' ? row.isNew : which === 'for-us' ? Boolean(row.trend.forUs) : which === 'using' ? row.answer?.status === 'using' : which === 'not-using' ? row.answer?.status === 'not-using' : !row.old);
   // A share link to one trend opens its brief once the trend is here.
   const linked = useRef('');
-  useEffect(() => { if (!focusThemeId || linked.current === focusThemeId) return; const trend = trends.find((row) => row.themeId === focusThemeId); if (trend) { linked.current = focusThemeId; setReading(trend); } }, [focusThemeId, trends]);
+  useEffect(() => {
+    if (!focusThemeId) { linked.current = ''; return; }
+    const key = JSON.stringify([focusThemeId, focusReportId, focusTab]);
+    if (linked.current === key) return;
+    const trend = trends.find(row => row.themeId === focusThemeId);
+    if (trend) { linked.current = key; setReading({ ...trend, initialTab: focusTab, reportId: focusReportId }); }
+  }, [focusThemeId, focusReportId, focusTab, trends]);
   const main = rows.filter((row) => inFilter(row));
   const earlier = ['new', 'all'].includes(shown) ? rows.filter((row) => row.old) : [];
   const groups = groupBy(main, (row) => dayGroup(row.trend.readyAt));
@@ -600,11 +627,30 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const showWelcome = !onboarding && !viewer.prefs?.welcomedAt && !preview && !welcomed;
   const openConversations = id => { setOpportunityTrend(id); setLayout('opportunities'); document.querySelector('.channel-main')?.scrollTo?.({ top: 0 }); };
   const channelCards = rows.filter(row => shown === 'all' || inFilter(row)).map(({ trend, answer }) => ({
-    ...trend, key: trend.themeId, rawTrend: trend, stage: trend.primaryReportId ? 'ready' : 'approved',
+    ...trend, key: trend.themeId, rawTrend: trend, editorialFlow: true, ...channelStage(trend),
     channelStatus: answer?.status === 'using' ? 'Using' : answer?.status === 'not-using' ? 'Not for us' : '',
     judgement: { change: trend.change },
   }));
   const readingRow = reading && rows.find(({ trend }) => trend.themeId === reading.themeId);
+  const sheet = making && <ChannelGenerateSheet api={api} trend={making} channel={channel} viewer={viewer} imagesReady={imagesReady} busy={busy} action={action} onClose={() => setMaking(null)} onStarted={(run, count) => startedSet(making, run, count)} />;
+  if (readingRow) {
+    const { trend } = readingRow;
+    const describedBy = headingId(trend.themeId);
+    const openAssets = () => onOpenAssets?.(trend.themeId);
+    const showAnswer = (!trend.surfaced || trend.primaryReportId) && (mayAnswer || readingRow.answer);
+    return <>
+      <ChannelBriefReader key={JSON.stringify([trend.themeId, reading.initialTab, reading.reportId])} viewer={viewer} initialTab={reading.initialTab} reportId={reading.reportId}
+        onAssets={openAssets} api={api} trend={trend} linkOrigin={linkOrigin} onAddToBriefing={onAddToBriefing} onClose={() => setReading(null)}
+        make={<MakeSlot trend={trend} run={runOf(trend)} channel={channel} viewer={viewer} imagesReady={imagesReady}
+          pending={pending[trend.themeId]} describedBy={describedBy} onGenerate={() => generate(trend)}
+          onAgain={() => again(trend)} onOpenAssets={openAssets} onStop={() => stop(trend)} onFinish={() => finish(trend)} />}
+        answer={showAnswer && <AnswerRow api={api} trend={trend} answer={readingRow.answer}
+          channel={channel} viewer={viewer} describedBy={describedBy} publicationAssets={list(view.assets).filter(asset => asset.themeId === trend.themeId)}
+          onAnswer={(next, options) => answer(readingRow, next, options)} />} />
+      {sheet}
+      {toast}
+    </>;
+  }
   if (!view) return <ChannelLoading title="Trends" />;
   return <div className={marketBriefing ? 'simple-page shared-trends-page' : 'studio-screen studio-page channel-page'} data-spot="trends.channel">
     {marketBriefing ? <TrendsHeader layout={layout} titleRef={titleRef} onLayout={id => { setOpportunityTrend(''); if (id === 'list') setFilter('all'); setLayout(id); }} />
@@ -618,7 +664,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
     {layout === 'recommended' && <RecommendedTrends briefing={marketBriefing} canOpen={({ id }) => trends.some(row => row.themeId === id)}
       onOpen={openMarketTrend} onAll={() => { setFilter('all'); setLayout('list'); }} onConversations={openConversations} />}
     {marketBriefing && layout === 'list' && <EditorialTrends cards={channelCards} marketBriefing={marketBriefing} onOpenResults={onOpenResults}
-      onOpen={card => setReading(card.rawTrend)} onConversations={openConversations}
+      onOpen={(card, initialTab) => setReading({ ...card.rawTrend, initialTab })} onConversations={openConversations}
       controls={rows.length > 0 && <select aria-label="Channel status" value={shown} onChange={event => setFilter(event.target.value)}>
         {FILTERS.filter(([value]) => value !== 'for-us' || counts['for-us'] > 0 || shown === 'for-us').map(([value, label]) => <option key={value} value={value}>{value === 'all' ? 'All channel statuses' : value === 'new' ? 'New for your channel' : label}</option>)}
       </select>} />}
@@ -652,16 +698,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
       </section>}
       </>}
     </div>}
-    {reading && <ChannelBriefReader api={api} trend={readingRow?.trend || reading} linkOrigin={linkOrigin} editorial={Boolean(marketBriefing)} onAddToBriefing={reading.offered !== false ? onAddToBriefing : undefined} onClose={() => setReading(null)}
-      actions={marketBriefing && readingRow && (describedBy => <>
-        <MakeSlot trend={readingRow.trend} run={runOf(readingRow.trend)} channel={channel} viewer={viewer} imagesReady={imagesReady}
-          pending={pending[reading.themeId]} describedBy={describedBy} onGenerate={() => { setReading(null); generate(readingRow.trend); }}
-          onAgain={() => again(readingRow.trend)} onOpenAssets={() => onOpenAssets?.(reading.themeId)} onStop={() => stop(readingRow.trend)} onFinish={() => finish(readingRow.trend)} />
-        {(!readingRow.trend.surfaced || readingRow.trend.primaryReportId) && <AnswerRow api={api} trend={readingRow.trend} answer={readingRow.answer}
-          channel={channel} viewer={viewer} describedBy={describedBy} publicationAssets={list(view.assets).filter(asset => asset.themeId === reading.themeId)}
-          onAnswer={(next, options) => answer(readingRow, next, options)} />}
-      </>)} />}
-    {making && <ChannelGenerateSheet api={api} trend={making} channel={channel} viewer={viewer} imagesReady={imagesReady} busy={busy} action={action} onClose={() => setMaking(null)} onStarted={(run, count) => startedSet(making, run, count)} />}
+    {sheet}
     {toast}
   </div>;
 }
@@ -751,18 +788,19 @@ function ChannelFileReader({ api, web, file, label, onClose, onMove, onFile }) {
     return () => { cancelled = true; };
   }, [asset.id]);
   const markdown = typeof payload?.markdown === 'string' ? payload.markdown : '';
+  const { body, notes } = draftParts(markdown);
   const edited = payload?.asset?.edited || asset.edited;
   return <Dialog labelledBy={titleId} wide onClose={onClose} className="channel-reader" onKeyDown={(event) => { if (event.target.closest?.('input, textarea, select') || event.metaKey || event.ctrlKey || event.altKey) return; if (event.key === 'ArrowLeft') { event.preventDefault(); onMove(-1); } if (event.key === 'ArrowRight') { event.preventDefault(); onMove(1); } }}>
       <header className="studio-dialog-head">
         <div><small>{label || 'Draft'}</small><h2 id={titleId}>{asset.title || label || 'Draft'}</h2>{edited?.at && <p className="studio-dialog-meta"><Pencil size={13} aria-hidden="true" />Edited{edited.byName ? ` by ${edited.byName}` : ''} · {formatDay(edited.at)}</p>}</div>
         <div className="studio-dialog-tools">
-          <button type="button" className="studio-quiet small" disabled={!markdown} onClick={async () => { setCopied(await copyText(markdown)); setTimeout(() => setCopied(false), 1800); }}>{copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}</button>
+          <button type="button" className="studio-quiet small" disabled={!body} onClick={async () => { setCopied(await copyText(body)); setTimeout(() => setCopied(false), 1800); }}>{copied ? <Check size={15} aria-hidden="true" /> : <ClipboardCopy size={15} aria-hidden="true" />}{copied ? 'Copied' : 'Copy text'}</button>
           <button type="button" className="studio-quiet small" onClick={() => onFile(asset)}>{web ? <Download size={15} aria-hidden="true" /> : <ExternalLink size={15} aria-hidden="true" />}{web ? 'Download' : 'Open'}</button>
           <DialogClose onClose={onClose} />
         </div>
       </header>
       <div className="studio-dialog-body studio-reading">
-        {asset.kind === 'video' ? <VideoPlayer asset={asset} api={api} /> : error ? <p className="studio-error" role="alert">{error}</p> : !payload ? <div className="studio-skeleton" role="status" aria-label="Opening the file"><span /><span /><span /><span /></div> : markdown && live ? <ReportDocument key={asset.id} api={api} asset={{ id: asset.id, title: asset.title || label || 'Draft' }} markdown={markdown} web={webHost()} editable={false} variant="brief" label={asset.title || label || 'Draft'} /> : markdown ? <MarkdownContent onOpenSourceUrl={api.openSourceUrl ? (url) => api.openSourceUrl(url) : undefined}>{markdown}</MarkdownContent> : <p className="studio-hint">This file has no readable text. Try {web ? 'Download' : 'Open'}.</p>}
+        {asset.kind === 'video' ? <VideoPlayer asset={asset} api={api} /> : error ? <p className="studio-error" role="alert">{error}</p> : !payload ? <div className="studio-skeleton" role="status" aria-label="Opening the file"><span /><span /><span /><span /></div> : markdown && live ? <ReportDocument key={asset.id} api={api} asset={{ id: asset.id, title: asset.title || label || 'Draft' }} markdown={markdown} web={webHost()} editable={false} variant="brief" label={asset.title || label || 'Draft'} /> : markdown ? <><MarkdownContent onOpenSourceUrl={api.openSourceUrl ? (url) => api.openSourceUrl(url) : undefined}>{body}</MarkdownContent><EditorialNotes key={asset.id} notes={notes} /></> : <p className="studio-hint">This file has no readable text. Try {web ? 'Download' : 'Open'}.</p>}
       </div>
   </Dialog>;
 }
@@ -798,7 +836,7 @@ function AssetTrendPicker({ trends, channel, onClose, onChoose }) {
   </Dialog>;
 }
 
-export function ChannelAssets({ api, web = false, view, viewer = {}, busy = false, action, cache, onCache, focusThemeId, imagesReady = true, editorial = false }) {
+export function ChannelAssets({ onTrend, api, web = false, view, viewer = {}, busy = false, action, cache, onCache, focusThemeId, imagesReady = true, editorial = false }) {
   const channel = view?.channel || {};
   const trends = useMemo(() => list(view?.trends).filter((trend) => trend.offered !== false), [view?.trends]);
   const runs = list(view?.runs);
@@ -912,13 +950,15 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
     else setReading({ asset, run });
   };
   const selected = files.find(row => row.item.key === previewId) || (!narrow ? files[0] : null);
+  const openTrend = trend => onTrend ? onTrend(trend.themeId) : setBrief(trend);
   const previewProps = selected && {
     api, item: { ...selected.item, asset: selected.asset },
     source: { trend: selected.trend },
-    onTrend: selected.trend ? () => { if (narrow) setPreviewId(''); setBrief(selected.trend.source); } : undefined,
+    onTrend: selected.trend ? () => { if (narrow) setPreviewId(''); openTrend(selected.trend.source); } : undefined,
     onOpenFile: () => { if (narrow) setPreviewId(''); openCatalogAsset(selected.item); },
   };
   if (!view) return <ChannelLoading title="Assets" />;
+  if (brief) return <ChannelBriefReader api={api} viewer={viewer} trend={brief} onClose={() => setBrief(null)} onAssets={() => { setBrief(null); setAssetView('sets'); }} />;
 
   return <div className={editorial ? 'simple-page asset-catalog channel-assets' : 'studio-screen studio-page channel-page channel-assets'} data-spot="assets.my-channel">
     <div className={editorial ? 'studio-page-head asset-catalog-head' : 'studio-page-head'}><div>
@@ -942,7 +982,7 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
       {files.length > 0 ? <div className="asset-catalog-split">
         <AssetCatalogTable groups={[{ id: 'channel-files', rows: files }]} label="Produced assets" sort={sort} selected={selected?.item.key}
           onSort={field => setSort(current => ({ field, direction: current.field === field && current.direction === 'asc' ? 'desc' : 'asc' }))}
-          onPreview={item => setPreviewId(item.key)} onTrend={trend => setBrief(trend.source)} />
+          onPreview={item => setPreviewId(item.key)} onTrend={trend => openTrend(trend.source)} />
         {previewProps && (narrow ? <AssetPreviewDrawer {...previewProps} onClose={() => setPreviewId('')} /> : <AssetInspector {...previewProps} />)}
       </div> : <div className="studio-empty big"><FolderOpen size={28} aria-hidden="true" /><p>{assets.length ? 'No assets match these filters.' : 'Assets will appear here once they’re made for this channel.'}</p>{!assets.length && groups.length > 0 && <button type="button" className="studio-quiet" onClick={() => setAssetView('sets')}>View sets by trend</button>}</div>}
     </section>}
@@ -955,7 +995,7 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
       return <section className="channel-asset-group" key={group.key} aria-labelledby={hid}>
         <header className="channel-asset-head">
           <div><h2 id={hid} tabIndex={-1}>{group.title}</h2><p>{[plural(group.runs.length, 'set'), plural(group.files.length, 'file')].join(' · ')}</p></div>
-          {group.trend && <button type="button" className="studio-quiet small" aria-describedby={hid} disabled={!group.trend.primaryReportId} onClick={() => setBrief(group.trend)}><FileText size={15} aria-hidden="true" />Read the brief</button>}
+          {group.trend && <button type="button" className="studio-quiet small" aria-describedby={hid} disabled={!group.trend.primaryReportId} onClick={() => openTrend(group.trend)}><FileText size={15} aria-hidden="true" />Read the brief</button>}
         </header>
         {group.trend && <AnswerRow api={api} trend={group.trend} answer={answers.of(group.trend)} channel={channel} viewer={viewer} describedBy={hid} publicationAssets={group.files} onAnswer={(next, options) => answers.save(group.trend, next, options)} />}
         <div className="channel-sets">{group.runs.map((run) => <ChannelSet key={run.id} api={api} onNotice={(text) => showToast(text)} run={run} assets={assets.filter((asset) => asset.runId === run.id)} web={web} cache={images} saving={saving === run.id || busy} onCard={can(viewer, 'retryStudioRun') && group.trend?.latestRun?.id === run.id} maySave={can(viewer, 'saveAssetKitFolder')} onSave={() => save(run)} onOpenFile={(asset) => setReading({ asset, run })} onOpenPicture={(asset, pictures) => setPicture({ asset, pictures, run })} />)}</div>
@@ -963,7 +1003,6 @@ export function ChannelAssets({ api, web = false, view, viewer = {}, busy = fals
     })}
     {reading && <ChannelFileReader api={api} web={web} file={reading} label={labelOf(reading.asset, reading.run)} onClose={() => setReading(null)} onMove={moveFile} onFile={openFile} />}
     {picture && <ChannelLightbox web={web} picture={picture} cache={images} onClose={() => setPicture(null)} onMove={movePicture} onFile={openFile} />}
-    {brief && <ChannelBriefReader api={api} trend={brief} editorial={editorial} onClose={() => setBrief(null)} />}
     {choosing && <AssetTrendPicker trends={trends} channel={channel} onClose={() => setChoosing(false)} onChoose={(trend) => { setChoosing(false); setMaking(trend); }} />}
     {making && <ChannelGenerateSheet api={api} trend={making} channel={channel} viewer={viewer} imagesReady={imagesReady} busy={busy} action={action} onClose={() => setMaking(null)} onStarted={(_, count) => { setMaking(null); showToast(`Generating ${plural(count, 'draft')} for ${channel.name || 'your channel'}. Progress appears here as the set starts.`); }} />}
     {toast}

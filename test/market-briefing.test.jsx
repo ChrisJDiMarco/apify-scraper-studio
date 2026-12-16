@@ -1,24 +1,78 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ConversationOpportunities, MarketAttention, trendMarketSignals } from '../src/renderer/src/market-briefing.jsx';
+import { ConversationOpportunities, MarketAttention, trendMarketSignals, useMarketBriefing } from '../src/renderer/src/market-briefing.jsx';
+import { forgetShareOfVoice, MARKET_STORAGE_KEY } from '../src/renderer/src/share-of-voice-cache.js';
+import { TrendPosts } from '../src/renderer/src/trend-pulse.jsx';
 import opportunities from '../src/shared/trend-opportunity.js';
 
 const clock = Date.parse('2026-12-09T18:00:00.000Z');
 const hoursAgo = value => new Date(clock - value * 3600000).toISOString();
-afterEach(cleanup);
+afterEach(() => { cleanup(); sessionStorage.clear(); });
+
+it('reuses only the current viewer, workspace and scan while refreshing, then clears cached conversations on logout', async () => {
+  const data = { news: [], conversations: [{ text: 'Only in my workspace' }] };
+  const refresh = Promise.withResolvers();
+  const api = { readMarketBriefing: vi.fn().mockResolvedValueOnce(data).mockReturnValue(refresh.promise) };
+  const options = { api, enabled: true, persist: true, scope: 'me-workspace-a', revision: 'scan-a' };
+  const open = () => renderHook(useMarketBriefing, { initialProps: options });
+  const first = open();
+  await waitFor(() => expect(first.result.current.data).toEqual(data));
+  first.unmount();
+  const reopened = open();
+  expect(reopened.result.current.data).toEqual(data);
+  reopened.rerender({ ...options, scope: 'me-workspace-b' });
+  expect(reopened.result.current.data).toBeUndefined();
+  reopened.rerender({ ...options, revision: 'scan-b' });
+  expect(reopened.result.current.data).toBeUndefined();
+  await act(() => refresh.reject(new Error('Unavailable')));
+  expect(reopened.result.current.error).toBe(true);
+  expect(reopened.result.current.data).toBeUndefined();
+  expect(sessionStorage.getItem(MARKET_STORAGE_KEY)).toContain('Only in my workspace');
+  forgetShareOfVoice();
+  expect(sessionStorage.getItem(MARKET_STORAGE_KEY)).toBeNull();
+});
+
+it('labels the weighted signal from a saved post as a score', async () => {
+  const api = { readTrendPosts: async () => [{ text: 'Social discussion', engagement: 103.14, platform: 'x' }] };
+  render(<TrendPosts api={api} card={{ themeId: 'score-test' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Show 2 real posts' }));
+  expect(await screen.findByText('Weighted engagement score 103.14')).toBeVisible();
+});
+
+it('counts matching opportunities, recent posts and unique trends after both filters, including zero results', () => {
+  const conversations = [['A', 'x', 2], ['B', 'reddit', 3], ['B', 'reddit', 26], ['C', 'reddit', 36], ['A', 'x', 1]].map(([id, platform, age], index) => ({
+    key: String(index), target: { id }, trend: id, platform, at: hoursAgo(age), expiresAt: hoursAgo(age - 72), text: 'Collected post',
+  }));
+  const ranked = ['A', 'B', 'C'].map((id, i) => ({ target: { id }, trend: id, score: i === 2 ? null : 88 - i }));
+  render(<ConversationOpportunities briefing={{ data: { conversations, ranked }, now: clock }} showRanks />);
+  const totals = () => screen.getAllByRole('definition').map(node => Number(node.firstChild.textContent));
+  expect(totals()).toEqual([5, 3, 3]);
+  fireEvent.click(screen.getByRole('button', { name: 'Reddit' }));
+  expect(totals()).toEqual([3, 1, 2]);
+  expect(screen.queryByText('88/100')).not.toBeInTheDocument();
+  expect(screen.getByText('87/100')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Trend' }), { target: { value: 'B' } });
+  expect(totals()).toEqual([2, 1, 1]);
+  fireEvent.click(screen.getByRole('button', { name: 'X' }));
+  expect(totals()).toEqual([0, 0, 0]);
+  expect(screen.getByText('No conversations match these filters')).toBeVisible();
+  expect(screen.queryByText('87/100')).not.toBeInTheDocument();
+});
 
 it('summarizes the Home lead while keeping its full trend one click away', () => {
   const target = { kind: 'trend', id: 'maps', page: 'trends' };
   const lead = { kind: 'recent', at: hoursAgo(12), title: 'Map Pack Review Signal Breakdown', target, sourceCount: 8,
+    sourceGroups: { c19: [{ url: 'https://x.com/seo/status/54' }] },
     detail: 'Observation: local practitioners report that review volume does not decide Maps rank (c19 p54; evidence-a). Richmond HVAC results varied. Inference: The ranking factors are unclear. Proposal: Try benchmarking. Limits: Small studies.' };
   const onOpen = vi.fn();
   render(<MarketAttention briefing={{ data: { news: [], lead }, now: clock }} lead onOpen={onOpen} />);
   const card = screen.getByRole('region', { name: lead.title });
   expect(within(card).getByText('Local practitioners report that review volume does not decide Maps rank. Richmond HVAC results varied.')).toBeVisible();
   expect(within(card).getByText('8 sources cited by research')).toBeVisible();
+  expect(within(card).getByRole('link', { name: 'Open source 1' })).toHaveAttribute('href', 'https://x.com/seo/status/54');
   expect(card).not.toHaveTextContent(/c19|Inference:|Proposal:/);
   fireEvent.click(within(card).getByRole('button', { name: 'Open trend' }));
   expect(onOpen).toHaveBeenCalledWith(target);
@@ -87,4 +141,16 @@ it('offers a direct source for public examples and groups related posts in the c
   fireEvent.click(screen.getByRole('button', { name: 'Show all 3 opportunities' }));
   expect(screen.getAllByRole('figure')).toHaveLength(3);
   expect(screen.getByRole('link', { name: 'Open post on X' })).toHaveAttribute('href', data.conversations[1].url);
+});
+
+it('routes compact opportunities with platform and related trend without expanding Home', () => {
+  const all = vi.fn();
+  const conversations = Array.from({length:6},(_,i) => ({key:String(i),at:hoursAgo(2),expiresAt:hoursAgo(-70),target:{kind:'trend',id:'t'+(i%4)},trend:'Story '+(i%4),platform:i===5?'reddit':'x',text:'Post '+i,url:'https://x.com/a/status/'+i}));
+  render(<ConversationOpportunities briefing={{data:{conversations},now:clock,all}} compact />);
+  fireEvent.click(screen.getByRole('button',{name:'X'}));
+  fireEvent.click(screen.getByRole('button',{name:'+1 related'}));
+  expect(all).toHaveBeenCalledWith('x','t0');
+  fireEvent.click(screen.getByRole('button',{name:'Show all 5 opportunities'}));
+  expect(all).toHaveBeenCalledWith('x');
+  expect(screen.getAllByRole('figure')).toHaveLength(3);
 });

@@ -9,6 +9,32 @@ import voice from '../src/shared/share-of-voice.js';
 
 afterEach(() => { cleanup(); sessionStorage.clear(); });
 
+it('shows the current program’s actual share, competitive share and rank on Home, and switches periods', async () => {
+  const row = { id: 'program', name: 'Market', status: 'measured', ownName: 'Semrush', posts: 10000, own: 610, mentions: 2905, rank: 2, brandCount: 4 };
+  const overview = { data: { total: 1, measured: 1, rows: [row] } };
+  const api = { readShareOfVoiceOverview: vi.fn(async () => ({ ...overview.data, rows: [{ ...row, posts: 5000 }] })) };
+  render(<ShareOfVoiceHome api={api} overview={overview} />);
+  expect(screen.getByText('6.10%')).toBeVisible();
+  expect(screen.getByText('21.0%')).toBeVisible();
+  expect(screen.getByText('Rank 2 of 4 tracked brands')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '7d' }));
+  expect(await screen.findByText('12.20%')).toBeVisible();
+  expect(api.readShareOfVoiceOverview).toHaveBeenCalledWith({ days: 7 });
+});
+
+it('separates verified full-day collection records from saved posts in the selected period', async () => {
+  const settings = voice.validateTracking({ enabled: true, terms: ['AI search'], brands: [{ name: 'Semrush' }, { name: 'Moz' }] });
+  const posts = ['2026-11-24', '2026-11-25'].map((day, i) => voice.normalizePost({ text: 'Semrush on AI search', platform: 'x', externalId: String(i), publishedAt: day }));
+  const days = [{ day: '2026-11-24', platforms: { x: 'unknown' } }, { day: '2026-11-25', platforms: { x: 'collected' } }];
+  const api = { readShareOfVoice: async query => ({ settings, ...voice.trackingSummary(settings, posts, query), coverage: { platforms: ['x'], days } }) };
+  render(<ShareOfVoice api={api} program={{ id: 'market', name: 'Market' }} />);
+  expect(await screen.findByText(/Full coverage verified for 1 of 2 days/)).toBeVisible();
+  expect(screen.getByText(/Saved posts still count on days marked Unknown/)).toBeVisible();
+  expect(screen.getByText('Checked 2 saved posts on X · 2 on-topic posts')).toBeVisible();
+  fireEvent.click(screen.getByText(/Full coverage verified for 1 of 2 days/));
+  expect(screen.getByText(/every selected source across the entire UTC day/)).toBeVisible();
+});
+
 it('drills into brand/platform and keyword evidence while retaining the aggregate dashboard', async () => {
   const settings = voice.validateTracking({
     enabled: true, terms: ['AI search', 'AI Overviews'], brands: [{ name: 'Semrush' }, { name: 'Moz' }],
@@ -86,7 +112,7 @@ it('opens a single program’s charts by default and opens its settings only for
   };
   const props = { api, programs: [program], overview: { data: { start, end, rows, ...voice.indexSummary(rows) } } };
   const home = render(<ShareOfVoiceHome {...props} />);
-  await screen.findByText('33.3%');
+  await screen.findAllByText('33.3%');
   fireEvent.click(screen.getByRole('button', { name: 'About competitive share' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('tracked brand mentions');
   home.unmount();

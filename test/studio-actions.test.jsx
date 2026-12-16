@@ -6,10 +6,28 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODEX_UNCAPPED, quickScanBlocked, quickScanCostLines, retryCap, spendLine, titled, useStudioActions } from '../src/renderer/src/studio-actions.js';
 import { ConfirmProvider, confirmOptions, useConfirm } from '../src/renderer/src/confirm-dialog.jsx';
 import { cardActionIndexes, scanDraft } from '../src/renderer/src/chat-cards.jsx';
+import { researchCostLines } from '../src/renderer/src/cost-lines.js';
 
 afterEach(cleanup);
 
 describe('spend lines', () => {
+  it('includes the toolkit estimate for recommendations and charges no collection for saved posts', async () => {
+    const api = { estimateResearchProgram: async () => ({ automaticToolkits: true,
+      ai: { totalUsd: 8, stages: { discovery: 1, matching: 1, reports: 6 } }, collection: { worstCaseUsd: 2 } }) };
+    const program = { budgets: { aiUsd: 10, collectionUsd: 3 } };
+    const live = await researchCostLines(api, program);
+    const saved = await researchCostLines(api, program, { datasetIds: ['saved'] });
+    for (const lines of [live, saved]) {
+      expect(lines[0]).toContain('about $8.00 AI (cap $10.00)');
+      expect(lines.join(' ')).toMatch(/editorial toolkit.*recommended trend.*AI budget/);
+      expect(lines.join(' ')).not.toMatch(/confirmed separately|approve/);
+    }
+    expect(live[0]).toContain('up to $2.00 on Apify');
+    expect(saved[0]).not.toContain('Apify');
+    expect(saved.join(' ')).toContain('saved collections');
+    const fallback = await researchCostLines({}, program, { editorial: true });
+    expect(fallback.join(' ')).toMatch(/editorial toolkit.*recommended trend.*AI budget/);
+  });
   it('shows the estimate against each cap, and falls back to the cap alone', () => {
     expect(spendLine({ aiUsd: 1.2, aiCapUsd: 1.5, apifyUsd: 1.1, apifyCapUsd: 1.5 })).toBe('This spends about $1.20 AI (cap $1.50), up to $1.10 on Apify (cap $1.50).');
     expect(spendLine({ aiUsd: null, aiCapUsd: 25, apifyUsd: undefined, apifyCapUsd: 10 })).toBe('This spends AI up to $25.00, Apify up to $10.00.');

@@ -228,8 +228,8 @@ export function WeeklyBriefing({ state = {}, viewer: viewerIn, api = {}, layout 
   if (voiceSummary || marketBriefing) return <div className="wb-page simple-page" data-layout={layout}>
     <header className="wb-head"><div><h1>Home</h1><p>{workspace?.name || 'Your studio'}</p></div></header>
     <MarketAttention briefing={marketBriefing} lead onOpen={onOpenTarget} />
+    {voiceSummary}
     <ConversationOpportunities briefing={marketBriefing} compact onOpen={onOpenTarget} onOpenVoice={onOpenVoice} />
-    {!marketBriefing && voiceSummary}
     <section className="wb-card voice-roll-card" aria-labelledby="home-briefing-preview">
       <header className="voice-roll-header"><div><h2 id="home-briefing-preview">Your briefing</h2><p>{subtitle}</p></div><button type="button" className="simple-quiet" onClick={onOpenBriefing}>View full briefing <ArrowRight size={16} aria-hidden="true" /></button></header>
       {problem && <p className="wb-problem" role="alert">{problem}</p>}

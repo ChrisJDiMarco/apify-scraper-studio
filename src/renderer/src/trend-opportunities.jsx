@@ -20,7 +20,7 @@ export function useTrendOpportunities({ api, program, workspaceKey, cardsKey }) 
 }
 
 export function OpportunityScore({ entry }) {
-  if (!entry || entry.score === null) return null;
+  if (!Number.isFinite(entry?.score)) return null;
   return <p className="trend-opportunity-note"><strong>Share of Conversation opportunity {entry.score}/100</strong><span>{entry.reason}</span></p>;
 }
 
@@ -28,19 +28,19 @@ export function TrendOpportunities({ program, result, retry, onOpen, cards, show
   if (!program) return <p className="simple-empty-note">Choose a research program to rank its trends.</p>;
   const cardsById = new Map(cards.map(card => [card.key, card]));
   const resolved = (result?.entries || []).filter(row => cardsById.has(`${row.runId}:${row.themeId}`));
-  const ranked = resolved.filter(row => row.score !== null);
-  const unranked = resolved.filter(row => row.score === null);
+  const ranked = resolved.filter(row => Number.isFinite(row.score));
+  const unranked = resolved.filter(row => !Number.isFinite(row.score));
   function row(entry, place) {
     const label = entry.action?.platform === 'linkedin' ? 'Review LinkedIn post to comment' : 'Review source discussion';
     return <li key={`${entry.runId}:${entry.themeId}`} className="opportunity-row">
       {place ? <span className="opportunity-position" aria-label={`Rank ${place}`}>{place}</span> : <span aria-hidden="true" />}
       <div><h3><button className="simple-link" type="button" onClick={() => onOpen(cardsById.get(`${entry.runId}:${entry.themeId}`))}>{entry.name}</button></h3>
         <p>{entry.reason}</p>
-        {entry.score !== null && <p className="results-meta">{entry.sampledPosts} topic posts · {entry.previousPosts} in the preceding period</p>}
+        {place && <p className="results-meta">{entry.sampledPosts} topic posts · {entry.previousPosts} in the preceding period</p>}
         {showConversations && entry.action && <a className="simple-link" href={entry.action.url} target="_blank" rel="noreferrer">{label} <ArrowUpRight size={13} aria-hidden="true" /></a>}
         {showConversations && entry.action?.text && <p className="results-meta">{entry.action.by ? `${entry.action.by} · ` : ''}{entry.action.text}</p>}
       </div>
-      {entry.score !== null ? <div className="opportunity-score"><strong>{entry.score}</strong><span> / 100</span>{entry.urgent && <small><Clock3 size={14} aria-hidden="true" />Time-sensitive</small>}</div> : <span className="results-meta">Awaiting data</span>}
+      {place && <div className="opportunity-score"><strong>{entry.score}</strong><span> / 100</span>{entry.urgent && <small><Clock3 size={14} aria-hidden="true" />Time-sensitive</small>}</div>}
     </li>;
   }
   return <section className="trend-opportunities" aria-labelledby="opportunity-title">

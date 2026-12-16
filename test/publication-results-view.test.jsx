@@ -29,7 +29,7 @@ afterAll(() => {
 });
 afterEach(cleanup);
 
-function open({ initial = null, viewer = {}, request = {}, failSave = false } = {}) {
+function open({ initial = null, viewer = {}, request = {}, failSave = false, voiceHome, voiceDashboard } = {}) {
   let row = initial;
   const api = {
     readPublicationResults: vi.fn(async ({ channelId, publicationId }) => {
@@ -49,11 +49,29 @@ function open({ initial = null, viewer = {}, request = {}, failSave = false } = 
   const state = { contentStudio: { activeWorkspaceId: 'semrush', workspaces: [{ id: 'semrush', editionId: 'semrush' }], assets: [asset] } };
   function Harness() {
     const [route, navigate] = useState(request);
-    return <PublicationResultsView api={api} state={state} viewer={viewer} request={route} onNavigate={navigate} onOpenTarget={vi.fn()} />;
+    return <PublicationResultsView voiceHome={voiceHome} voiceDashboard={voiceDashboard} api={api} state={state} viewer={viewer} request={route} onNavigate={navigate} onOpenTarget={vi.fn()} />;
   }
   render(<Harness />);
   return api;
 }
+
+it('combines post performance and Share of Conversation while keeping the publishing calendar', async () => {
+  open({
+    initial: { ...publication, checkpoints: [{ id: 'day-1', metrics: { comments: 0 } }, { id: 'day-7', metrics: null }] },
+    voiceHome: <div>Market summary</div>, voiceDashboard: <div>Conversation charts</div>,
+  });
+  expect(await screen.findByRole('heading', { name: 'Recent posts by channel' })).toBeVisible();
+  expect(screen.getByText('Market summary')).toBeVisible();
+  expect(screen.getByText(/Day 1 · 1 measured · Day 7 · 0 measured/)).toBeVisible();
+  const select = name => fireEvent.click(screen.getByRole('button', { name }));
+  select('Share of Conversation');
+  expect(screen.getByText('Conversation charts')).toBeVisible();
+  expect(screen.queryByText('Market summary')).toBeNull();
+  select('Post performance');
+  expect(screen.getByRole('heading', { name: 'Publications' })).toBeVisible();
+  select('Upcoming');
+  expect(screen.getByRole('heading', { name: 'Publishing plan' })).toBeVisible();
+});
 
 it('records a real asset, preserves trend adoption, opens the new result and saves a zero count', async () => {
   const api = open();

@@ -40,6 +40,21 @@ describe('programTab', () => {
 });
 
 describe('ProgramPage', () => {
+  it('explains automatic toolkits in place of the manual approval switch for editorial programs', () => {
+    page({ tab: 'automation', state: { contentStudio: { capabilities: { editorialTrends: true } } } });
+    expect(screen.queryByText('Approve themes automatically')).toBeNull();
+    expect(screen.getByText('Automatic editorial toolkits')).toBeInTheDocument();
+    expect(screen.getByText(/recommended trend as the AI budget allows/)).toBeInTheDocument();
+  });
+  it('projects the full editorial cost without a manual review step or tagging', async () => {
+    const saved = { ...program, schedule: { ...program.schedule, frequency: 'daily', enabled: true },
+      sourceGroups: [{ id: 'x', sourceId: 'x', platform: 'x', enabled: true, targets: ['sample'] }] };
+    const estimateResearchProgram = async () => ({ automaticToolkits: true, forecast: { runs: 30 },
+      ai: { totalUsd: 8, stages: { discovery: 2, tagging: 0, reports: 6 } } });
+    page({ program: saved, tab: 'when', state: { contentStudio: { capabilities: { editorialTrends: true } } }, api: { estimateResearchProgram } });
+    const forecast = await screen.findByText(/About \$240\.00 AI including editorial toolkits/);
+    expect(forecast.closest('.cs-estimate')).not.toHaveTextContent(/AI before review|continues after review|tagging batches|will not start with this AI budget/);
+  });
   it('shows traceable evidence for this program to people who can read it', async () => {
     const readProgramInfluencers = vi.fn(async () => ({ runCount: 1, total: 1, candidates: [{ key: 'x:example', author: 'example', name: 'Example author', platform: 'x', evidenceCount: 2, example: { url: 'https://x.com/example/status/1', text: 'Relevant topic', metrics: { likes: 12 } } }] }));
     page({ tab: 'influencers', api: { readProgramInfluencers } });

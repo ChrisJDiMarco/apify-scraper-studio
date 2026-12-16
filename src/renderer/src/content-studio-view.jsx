@@ -255,10 +255,10 @@ export function ContentStudioView({ state = {}, api = {}, busy = false, onNotice
     if (pendingRef.current) return;
     pendingRef.current = true; setPending('Checking the cost'); setError('');
     let cost = [];
-    try { cost = await researchCostLines(api, program, { datasetIds, codex: capabilities.aiProvider === 'codex' }); } finally { pendingRef.current = false; setPending(''); }
+    try { cost = await researchCostLines(api, program, { datasetIds, codex: capabilities.aiProvider === 'codex', editorial: capabilities.editorialTrends }); } finally { pendingRef.current = false; setPending(''); }
     const ok = await confirm(again
       ? { title: `“${program.name}” is already searching`, lines: [againLine, ...cost], confirmLabel: 'Start another' }
-      : { title: `Look for new trends with “${program.name}”?`, lines: [...cost, 'New trends will show up on Trends for your OK.'], confirmLabel: 'Start research' });
+      : { title: `Look for new trends with “${program.name}”?`, lines: capabilities.editorialTrends || program.autoApproveThemes ? cost : [...cost, 'New trends will show up on Trends for your OK.'], confirmLabel: 'Start research' });
     if (!ok) return;
     rememberProgram(viewer, program.id);
     const result = await action('Starting research', () => api.startResearchRun({ programId: program.id, datasetIds, ...(again ? { again: true } : {}) }));
@@ -428,7 +428,7 @@ function ResearchPrograms({ workflows = [], workspace, capabilities = {}, gates 
     if (draft.schedule.enabled && draft.schedule.frequency !== 'manual' && !savedSchedule?.enabled) {
       const ok = await confirm({
         title: `Turn on scheduled runs for “${draft.name}”?`,
-        lines: [`${scheduleSummary(draft.schedule)}.`, ...researchCostLinesFrom(null, draft, { codex: capabilities.aiProvider === 'codex' })],
+        lines: [`${scheduleSummary(draft.schedule)}.`, ...researchCostLinesFrom(null, draft, { codex: capabilities.aiProvider === 'codex', editorial: capabilities.editorialTrends })],
         confirmLabel: 'Turn on schedule',
       });
       if (!ok) return;

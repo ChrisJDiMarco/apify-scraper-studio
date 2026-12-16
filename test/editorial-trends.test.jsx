@@ -7,6 +7,19 @@ import { EditorialTrends, RecommendedTrends } from '../src/renderer/src/editoria
 
 afterEach(cleanup);
 
+it('groups category spellings and includes all their trends when filtering', () => {
+  const cards = ['Analytics & Attribution', ' Analytics  and Attribution ', 'Content Strategy', 'Content strategy'].map((category, index) => ({
+    category, key: String(index), themeId: String(index), name: 'Trend ' + index, stage: 'approved',
+  }));
+  render(<EditorialTrends cards={cards} onOpen={vi.fn()} />);
+  const picker = screen.getByRole('combobox', { name: 'Category' });
+  expect([...picker.options].map(option => option.text)).toEqual(['All categories', 'Analytics & Attribution', 'Content Strategy']);
+  fireEvent.change(picker, { target: { value: 'Analytics & Attribution' } });
+  expect(screen.getAllByRole('article').map(node => node.getAttribute('aria-label'))).toEqual(['Trend 0', 'Trend 1']);
+  fireEvent.change(picker, { target: { value: 'Content Strategy' } });
+  expect(screen.getAllByRole('article').map(node => node.getAttribute('aria-label'))).toEqual(['Trend 2', 'Trend 3']);
+});
+
 it('lists recurring appearances once while retaining the same title in another program', () => {
   const first = { key: 'today:gsc', themeId: 'gsc', programId: 'search', name: 'GSC CTR', stage: 'approved' };
   const old = { ...first, key: 'yesterday:gsc', themeId: 'gsc-old' };
@@ -60,4 +73,24 @@ it('does not present an official announcement as a measured share of social post
   expect(within(row).getByText('Available to the team')).toBeInTheDocument();
   expect(within(row).queryByText('100%')).not.toBeInTheDocument();
   expect(within(row).queryByRole('img', { name: /Posts by run/ })).not.toBeInTheDocument();
+});
+
+it('links recommendations to the right evidence, hides an unavailable score, and preserves zero', () => {
+  const target = { id: 'first' };
+  const url = 'https://x.com/reporter/status/2';
+  const more = 'https://www.linkedin.com/posts/reviewer';
+  const data = {
+    recommendations: [{ target, kind: 'development', title: 'Daily change',
+      change: 'Visibility changed (c33, evidence-missing).', reason: 'Two teams ran independent tests (evidence-cd50e501ab60385eb07fb1ec).',
+      sourceGroups: { c33: [{ url }], 'evidence-cd50e501ab60385eb07fb1ec': [{ url: more }] } }],
+    ranked: [{ target, score: null, reason: 'Insufficient comparable data' }],
+  };
+  const feed = () => <RecommendedTrends briefing={{ data, now: Date.now() }} canOpen={() => true} onOpen={() => {}} />;
+  const { rerender } = render(feed());
+  expect(screen.getByRole('link', { name: 'Open source 1' })).toHaveAttribute('href', url);
+  expect(screen.getByRole('link', { name: 'Open source 2' })).toHaveAttribute('href', more);
+  expect(screen.getByRole('article')).not.toHaveTextContent(/evidence-|c33|Opportunity score|Insufficient/);
+  data.ranked[0] = { target, score: 0, reason: 'Measured opportunity' };
+  rerender(feed());
+  expect(screen.getByText('0/100')).toBeVisible();
 });

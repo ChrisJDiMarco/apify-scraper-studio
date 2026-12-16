@@ -73,7 +73,7 @@ describe('program Share of Conversation', () => {
       post('d', 'AI search and Moz', 'reddit', '2026-11-24'),
     ].map(voice.normalizePost);
     expect(voice.trackingSummary(config, rows, { days: 1 }).comparison).toEqual({
-      start: '2026-11-24', end: '2026-11-24', platforms: ['x', 'reddit'], brandCounts: [0, 2], topicCounts: [2],
+      start: '2026-11-24', end: '2026-11-24', platforms: ['x', 'reddit'], postsCount: 2, brandCounts: [0, 2], topicCounts: [2],
     });
     expect(voice.trackingSummary(config, rows.slice(0, -1), { days: 1 }).comparison).toBeNull();
     expect(voice.trackingSummary(config, rows.slice(0, -1), { days: 1, platform: 'x' }).comparison?.brandCounts).toEqual([0, 1]);
@@ -242,6 +242,8 @@ describe('derived tracking and program access', () => {
       service.importShareOfVoice({ programId: id, csv });
     }
     expect(await service.readShareOfVoiceOverview()).toMatchObject({ start: '2026-11-01', end: '2026-11-30', score: 50, leading: 1, measured: 2 });
+    expect(await service.readShareOfVoiceOverview({ days: 7 })).toMatchObject({ start: '2026-11-24', end: '2026-11-30', score: 0, leading: 0, measured: 1 });
+    expect(await service.readShareOfVoiceOverview({ days: 30 })).toMatchObject({ score: 50, leading: 1, measured: 2 });
     allowed = new Set(['mine']);
     expect(await service.readShareOfVoiceOverview()).toMatchObject({ score: 100, total: 1, rows: [{ id: 'mine', status: 'measured' }] });
   });

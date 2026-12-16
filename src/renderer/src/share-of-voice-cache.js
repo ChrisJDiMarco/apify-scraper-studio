@@ -1,5 +1,6 @@
 const STORAGE_KEY = 'golden-thread.share-of-voice.v1';
 const REPORTS_KEY = 'golden-thread.share-of-voice-reports.v1';
+export const MARKET_STORAGE_KEY = 'gt.market.v2';
 const MAX_REPORTS = 6;
 
 export function restoreShareOfVoice(key, end) {
@@ -24,6 +25,8 @@ export function forgetShareOfVoice() {
   try {
     sessionStorage.removeItem(STORAGE_KEY);
     sessionStorage.removeItem(REPORTS_KEY);
+    sessionStorage.removeItem(MARKET_STORAGE_KEY);
+    sessionStorage.removeItem('gt.market.v1');
   } catch { /* Storage may be disabled. */ }
 }
 

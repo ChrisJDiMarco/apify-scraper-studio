@@ -1,3 +1,5 @@
+import { prepareLabel } from './trend-stage.js';
+import { stripEvidenceReferences } from './trend-copy.js';
 // Trends' filter bar and its Board. The bar narrows both layouts (trend-filters.js). The Board is one column per stage,
 // each cut short with "Show more" and scrolling on its own, so hundreds of trends never make one endless page. A card
 // moves between columns by dragging or from its "Move to" menu; both go through movePlan, which says what the move does,
@@ -76,7 +78,7 @@ export function TrendKanban({ board, approved, busy, canDecide, canWrite, viewer
     <div className={`simple-kanban${dragKey ? ' is-dragging' : ''}`} data-spot="trends.kanban" role="list" aria-label="Trend board">
       {(board.editorialFlow ? [BOARD_STAGES[1], BOARD_STAGES[0], ...BOARD_STAGES.slice(2)] : BOARD_STAGES).map((base) => {
         const stage = board.editorialFlow && base.id === 'potential' ? { ...base, label: 'Needs editor review', hint: 'Review ambiguous or sensitive stories.', empty: 'Nothing needs editor review.' }
-          : board.editorialFlow && base.id === 'approved' ? { ...base, label: 'New & updated', hint: 'Available to the team. Write a report when useful.', empty: 'Confirmed trends and material updates appear here.' } : base;
+          : board.editorialFlow && base.id === 'approved' ? { ...base, label: 'New & updated', hint: 'Recommendations get an editorial toolkit automatically.', empty: 'Confirmed trends and material updates appear here.' } : base;
         const cards = board.columns[stage.id] || []; const limit = limits[stage.id] || PAGE; const shown = cards.slice(0, limit);
         const target = dragging.current && dragging.current.stage !== stage.id ? planFor(dragging.current, stage.id) : null;
         return <section key={stage.id} role="listitem" className={`simple-kanban-col stage-${stage.id}${over === stage.id && target ? (target.allowed ? ' drop-ok' : ' drop-no') : ''}`} aria-labelledby={`kanban-${stage.id}`}
@@ -97,13 +99,15 @@ export function TrendKanban({ board, approved, busy, canDecide, canWrite, viewer
                 <div className="simple-kanban-top">{found ? <p className="simple-kanban-date" title={`Research found it ${found.full}`}><CalendarDays size={14} aria-hidden="true" /><span className="sr-only">Found </span><strong>{found.day}</strong>{found.ago && <small>{found.ago}</small>}</p> : <span className="simple-kanban-date" />}{moves.length > 0 && <MoreMenu label={`Move ${card.name}`} icon={MoveRight} buttonClassName="simple-kanban-move" items={moves.map((other) => ({ label: `Move to ${other.label}`, onSelect: () => move(card, other.id) }))} />}</div>
                 {meta(card)}
                 <h3>{onOpenTrend ? <button type="button" className="simple-trend-open" onClick={() => onOpenTrend(card)}>{card.name}</button> : card.name}</h3>
-                {card.description && stage.id !== 'passed' && stage.id !== 'archived' && <p>{card.description}</p>}
+                {card.description && stage.id !== 'passed' && stage.id !== 'archived' && <p>{stripEvidenceReferences(card.description)}</p>}
                 {stage.id === 'potential' ? why(card) : stage.id !== 'archived' && decided(card)}
                 {stage.id === 'potential' && canDecide && card.canDecide && <div className="simple-kanban-buttons">{yes(card, 14)}<button type="button" data-spot="trends.skip" data-spot-item={card.name} className="simple-skip" aria-label={`Skip ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'passed')}>Skip</button></div>}
-                {stage.id === 'approved' && card.editorialFlow && canWrite && <div className="simple-kanban-buttons"><button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => onWriteReports({ picks: [card] })}>Write report<ArrowRight size={14} aria-hidden="true" /></button></div>}
+                {stage.id === 'approved' && card.editorialFlow && canWrite && <div className="simple-kanban-buttons"><button type="button" className="simple-quiet" {...writeProps(viewer, busy)} onClick={() => onWriteReports({ picks: [card] })}>{prepareLabel(card)}<ArrowRight size={14} aria-hidden="true" /></button></div>}
                 {((stage.id === 'approved' && !card.editorialFlow) || stage.id === 'passed') && canDecide && card.canDecide && <div className="simple-kanban-buttons"><button type="button" className="simple-skip" aria-label={`${stage.id === 'passed' ? 'Reconsider' : 'Undo the yes for'} ${card.name}`} {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'pending')}>{stage.id === 'passed' ? <RotateCcw size={13} aria-hidden="true" /> : <Undo2 size={13} aria-hidden="true" />}{stage.id === 'passed' ? 'Reconsider' : 'Undo'}</button></div>}
                 {stage.id === 'production' && <div className="simple-kanban-status">{card.needsAttention ? <X size={14} aria-hidden="true" /> : <LoaderCircle className="spin" size={14} aria-hidden="true" />}<span>{card.activity || 'Writing'}</span>{card.needsAttention && onOpenClassic && <button type="button" className="simple-link" onClick={() => onOpenClassic('research', card.runId ? { runId: card.runId } : {})}>See why</button>}</div>}
-                {stage.id === 'ready' && <button type="button" className="simple-kanban-read" disabled={!report} onClick={() => report && onOpenReport(report.id)}>{plural(card.reportAssets?.length || 0, 'report')}<span>Read<ArrowRight size={13} aria-hidden="true" /></span></button>}
+                {stage.id === 'ready' && (card.editorialFlow && onOpenTrend
+                  ? <button type="button" className="simple-kanban-read" onClick={() => onOpenTrend(card)}>View trend<ArrowRight size={13} aria-hidden="true" /></button>
+                  : <button type="button" className="simple-kanban-read" disabled={!report} onClick={() => report && onOpenReport(report.id)}>{plural(card.reportAssets?.length || 0, 'report')}<span>Read<ArrowRight size={13} aria-hidden="true" /></span></button>)}
                 {stage.id === 'archived' && <div className="simple-kanban-buttons">
                   {can('setTrendArchived') && <button type="button" className="simple-skip" aria-label={`Bring back ${card.name}`} {...writeProps(viewer, busy)} onClick={() => move(card, card.homeStage)}><ArchiveRestore size={13} aria-hidden="true" />Bring back</button>}
                   {report && <button type="button" className="simple-skip" aria-label={`${card.name}: read the report`} onClick={() => onOpenReport(report.id)}>Read</button>}

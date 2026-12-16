@@ -570,7 +570,7 @@ function Post({ post, api }) {
   const [open, setOpen] = useState(false);
   const body = text(post.text);
   const long = body.length > 280;
-  const meta = [post.publishedAt && when(post.publishedAt), finite(post.engagement) && Number(post.engagement) > 0 ? `${compact(post.engagement)} engagements` : ''].filter(Boolean).join(' · ');
+  const meta = [post.publishedAt && when(post.publishedAt), finite(post.engagement) && Number(post.engagement) > 0 ? `Weighted engagement score ${Number(post.engagement).toLocaleString()}` : ''].filter(Boolean).join(' · ');
   return <li className="cc-post">
     <div className="cc-post-head"><span className={`cc-mark is-${post.platform || 'web'}`} role="img" aria-label={platformName(post.platform || 'web')}>{PLATFORM_MARK[post.platform] || '•'}</span><strong>{post.author || 'Someone'}</strong>{meta && <small className="reply-muted">{meta}</small>}</div>
     <blockquote className={long && !open ? 'cc-clamp' : ''}>{body}</blockquote>

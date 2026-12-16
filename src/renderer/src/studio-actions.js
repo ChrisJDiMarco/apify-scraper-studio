@@ -124,16 +124,19 @@ export function quickScanCostLines(estimate = {}) {
 export const quickScanBlocked = (estimate) => estimate?.ready === false;
 // What finding trends with a program costs, from estimateResearchProgram's reply (all of it when reports are written
 // without a review), against the program's caps; the caps alone when there is no estimate. Pure, for every panel.
-export function researchCostLinesFrom(estimate, program = {}, { codex = false } = {}) {
+export const AUTOMATIC_TOOLKITS = 'Research automatically prepares an editorial toolkit and supporting evidence for each recommended trend as the AI budget allows.';
+export function researchCostLinesFrom(estimate, program = {}, { codex = false, reuse = false, editorial = false } = {}) {
   const budgets = program.budgets || {}; const stages = estimate?.ai?.stages || {};
   const finding = ['discovery', 'synthesis', 'matching'].reduce((sum, key) => sum + (Number(stages[key]) || 0), 0);
-  const aiUsd = !estimate?.ai ? null : program.autoApproveThemes ? estimate.ai.totalUsd : Math.round(finding * 100) / 100;
-  const collection = estimate?.collection && !estimate.collection.error ? estimate.collection : null;
+  const toolkits = estimate?.automaticToolkits ?? editorial;
+  const aiUsd = !estimate?.ai ? null : toolkits || program.autoApproveThemes ? estimate.ai.totalUsd : Math.round(finding * 100) / 100;
+  const collection = !reuse && estimate?.collection && !estimate.collection.error ? estimate.collection : null;
   return [
-    spendLine({ aiUsd, aiCapUsd: budgets.aiUsd, apifyUsd: collection?.worstCaseUsd, apifyCapUsd: budgets.collectionUsd }),
-    !estimate ? 'The estimate isn’t available right now, so these are the program’s caps.' : '',
-    estimate?.collection?.error ? `Apify: ${estimate.collection.error}` : '',
-    estimate && !program.autoApproveThemes ? 'Writing reports for the trends you approve is confirmed separately.' : '',
+    spendLine({ aiUsd, aiCapUsd: budgets.aiUsd, apifyUsd: collection?.worstCaseUsd, apifyCapUsd: reuse ? null : budgets.collectionUsd }),
+    reuse ? 'Nothing is collected on Apify. It reads the saved collections.' : '',
+    !estimate ? (reuse ? 'The estimate isn’t available right now, so this is the program’s AI cap.' : 'The estimate isn’t available right now, so these are the program’s caps.') : '',
+    !reuse && estimate?.collection?.error ? `Apify: ${estimate.collection.error}` : '',
+    toolkits ? AUTOMATIC_TOOLKITS : estimate && !program.autoApproveThemes ? 'Writing reports for the trends you approve is confirmed separately.' : '',
     ...list(collection?.warnings).slice(0, 3).map(String),
     codex ? CODEX_UNCAPPED : '',
   ].filter(Boolean);
@@ -235,7 +238,8 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   async function researchCostLines(program) {
     let estimate = null;
     try { estimate = typeof api?.estimateResearchProgram === 'function' ? await api.estimateResearchProgram(program) : null; } catch { estimate = null; }
-    return researchCostLinesFrom(estimate, program, { codex });
+    const editorial = estimate?.automaticToolkits ?? studio.capabilities?.editorialTrends;
+    return { lines: researchCostLinesFrom(estimate, program, { codex, editorial }), review: !editorial && !program.autoApproveThemes };
   }
 
   // ── The paid-work confirmations: one place, each with its estimate. They resolve true or false. ──
@@ -244,11 +248,11 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
   // one of its searches (the server ignores it here too).
   async function confirmStartResearch(program) {
     const earlier = researchRuns.filter((row) => row.programId === program.id && !['quick-scan', 'official-search'].includes(row.origin) && SEARCHING.has(row.status) && (row.status !== 'awaiting-review' || !row.editorialFlow)).sort(newestFirst)[0];
-    const cost = await researchCostLines(program);
+    const { lines: cost, review } = await researchCostLines(program);
     const ok = await confirm(earlier?.status === 'awaiting-review'
       ? { title: `Start fresh research for “${program.name}”?`, lines: [`Trends from the ${startedAt(earlier.createdAt)} run are ready for review. This starts a new paid collection.`, ...cost], confirmLabel: 'Start fresh run' }
       : earlier ? { title: `“${program.name}” is already searching`, lines: [`${earlier.createdBy?.name || 'Someone'} started a search with this program at ${startedAt(earlier.createdAt)}. It’s still running. Start another?`, ...cost], confirmLabel: 'Start another' }
-      : { title: `Look for new trends with “${program.name}”?`, lines: [...cost, 'New trends will show up under Trends for your OK.'], confirmLabel: 'Start research' });
+      : { title: `Look for new trends with “${program.name}”?`, lines: [...cost, review ? 'New trends will show up under Trends for your OK.' : 'Find new recommendations under Trends.'], confirmLabel: 'Start research' });
     return { ok, again: Boolean(earlier) };
   }
   async function confirmQuickScan(scan, program, estimate) {
@@ -270,10 +274,12 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
       const names = list(assets.channels).map(channelName); const words = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || 'channel';
       return `Then “${flow.name}” makes ${words} assets${flow.budget?.approvedBy?.name ? ` (budget approved by ${flow.budget.approvedBy.name})` : ''}.`;
     }).filter(Boolean);
+    const toolkit = chosen.every(card => card.editorialFlow);
+    const label = toolkit ? (chosen.length === 1 ? 'Prepare toolkit' : 'Prepare toolkits') : 'Write reports';
     return confirm({
-      title: `Write reports for ${plural(chosen.length, chosen.length === approved.length ? 'approved trend' : 'trend')}?`,
+      title: `${label} for ${plural(chosen.length, !toolkit && chosen.length === approved.length ? 'approved trend' : 'trend')}?`,
       lines: [...cost, ...followUps, undecided ? `${plural(undecided, 'trend')} you haven’t decided on from the same ${runIds.length === 1 ? 'run' : 'runs'} will be skipped.` : '', left.length ? `Approved trends you didn’t pick from the same ${runIds.length === 1 ? 'run' : 'runs'} will be skipped and can’t be written later: ${left.map((card) => `“${card.name}”`).slice(0, 6).join(', ')}.` : ''],
-      items: chosen.map((card) => (twins.has(norm(card.name)) ? `${card.name} · ${card.programName}` : card.name)).slice(0, 12), confirmLabel: 'Write reports',
+      items: chosen.map((card) => (twins.has(norm(card.name)) ? `${card.name} · ${card.programName}` : card.name)).slice(0, 12), confirmLabel: label,
     });
   }
   async function confirmRetry(row, { unfinished = 0, title = '' } = {}) {
@@ -399,7 +405,8 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
       const aiUsd = perReport == null ? null : Math.round(((Number(stages.tagging) || 0) + perReport * count) * 100) / 100;
       const left = finite(row?.maxBudgetUsd) ? Math.max(0, cap - spent) : null;
       const where = runIds.length > 1 ? `${row?.title || 'One run'}: ` : '';
-      lines.push(`${where}${aiUsd != null ? `about ${money(aiUsd)} AI for ${plural(count, 'report')}` : `${plural(count, 'report')}`}${left != null ? ` (${money(left)} left of its ${money(cap)} AI budget)` : ''}.`);
+      const output = plural(count, row?.editorialFlow ? 'editorial toolkit' : 'report');
+      lines.push(`${where}${aiUsd != null ? `about ${money(aiUsd)} AI for ${output}` : output}${left != null ? ` (${money(left)} left of its ${money(cap)} AI budget)` : ''}.`);
     }
     if (codex) lines.push(CODEX_UNCAPPED);
     return lines;
@@ -439,7 +446,9 @@ export function useStudioActions({ api, state, action, viewer: viewerIn, can: ca
         } catch (failure) { failed.push(runIds.length > 1 ? `“${name}” couldn’t continue: ${failure?.message || failure}` : String(failure?.message || failure)); }
       }
       if (!started.length) throw new Error(failed.join(' ') || 'The reports couldn’t be started.');
-      const line = `Writing ${plural(started.reduce((sum, count) => sum + count, 0), 'report')}. They’ll appear under Reports.`;
+      const count = started.reduce((sum, value) => sum + value, 0);
+      if (chosen.every(card => card.editorialFlow)) return [`Preparing ${plural(count, 'editorial toolkit')}. Check each trend for progress.`, ...failed].join(' ');
+      const line = `Writing ${plural(count, 'report')}. They’ll appear under Reports.`;
       return failed.length ? `Started ${started.length} of ${runIds.length} runs. ${line} ${failed.join(' ')}` : line;
     };
     if (inline) return act(work);

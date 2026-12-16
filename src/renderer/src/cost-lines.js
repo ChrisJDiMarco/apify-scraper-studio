@@ -3,7 +3,7 @@
 // (RunDetail's edited trend names, Advanced's "Use saved collections") still asks with the same estimate and the same
 // sentences as Simple and Ask AI. The research lines are studio-actions' researchCostLinesFrom and the retry room its
 // retryCap; reportCostLine matches the hook's reportCostLines word for word (keep the two in step).
-import { CODEX_UNCAPPED, money, newestPromptsLine, researchCostLinesFrom, retryCap as sharedRetryCap, spendLine } from './studio-actions.js';
+import { CODEX_UNCAPPED, money, newestPromptsLine, researchCostLinesFrom, retryCap as sharedRetryCap } from './studio-actions.js';
 import { number } from './ui.jsx';
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -17,22 +17,10 @@ async function estimateOf(api, program) {
 
 // What starting a research run costs: finding trends (everything when reports are written without a review), against
 // the program's caps. `datasetIds` (Advanced's "Use saved collections") reads saved posts, so nothing goes to Apify.
-export async function researchCostLines(api, program, { datasetIds = [], codex = false } = {}) {
-  const budgets = program?.budgets || {};
+export async function researchCostLines(api, program, { datasetIds = [], codex = false, editorial = false } = {}) {
   const reuse = list(datasetIds).length > 0;
   const estimate = await estimateOf(api, program);
-  if (!reuse) return researchCostLinesFrom(estimate, program || {}, { codex });
-  const stages = estimate?.ai?.stages || {};
-  const finding = ['discovery', 'synthesis', 'matching'].reduce((sum, key) => sum + (Number(stages[key]) || 0), 0);
-  const aiUsd = !estimate?.ai ? null : program.autoApproveThemes ? estimate.ai.totalUsd : Math.round(finding * 100) / 100;
-  // Reading saved collections: the same AI line, and nothing on Apify.
-  return [
-    spendLine({ aiUsd, aiCapUsd: budgets.aiUsd }),
-    'Nothing is collected on Apify; it reads the saved collections.',
-    !estimate ? 'The estimate isn’t available right now, so this is the program’s AI cap.' : '',
-    estimate && !program.autoApproveThemes ? 'Writing reports for the trends you approve is confirmed separately.' : '',
-    codex ? CODEX_UNCAPPED : '',
-  ].filter(Boolean);
+  return researchCostLinesFrom(estimate, program || {}, { codex, reuse, editorial });
 }
 
 // One run's line for Write reports: tagging plus each report from the program's estimate, against what is left of the
@@ -44,7 +32,8 @@ export async function reportCostLine({ api, run, program, count, label = '' }) {
   const perReport = stages && program?.maxThemes ? (Number(stages.reports) || 0) / program.maxThemes : null;
   const aiUsd = perReport == null ? null : Math.round(((Number(stages.tagging) || 0) + perReport * count) * 100) / 100;
   const left = finite(run?.maxBudgetUsd) ? Math.max(0, cap - spent) : null;
-  return `${label ? `${label}: ` : ''}${aiUsd != null ? `about ${money(aiUsd)} AI for ${plural(count, 'report')}` : `${plural(count, 'report')}`}${left != null ? ` (${money(left)} left of its ${money(cap)} AI budget)` : ''}.`;
+  const output = plural(count, run?.editorialFlow ? 'editorial toolkit' : 'report');
+  return `${label ? `${label}: ` : ''}${aiUsd != null ? `about ${money(aiUsd)} AI for ${output}` : output}${left != null ? ` (${money(left)} left of its ${money(cap)} AI budget)` : ''}.`;
 }
 // Every run being written at once (at most three named), then the Codex note.
 export async function reportCostLines({ api, runs = [], codex = false } = {}) {

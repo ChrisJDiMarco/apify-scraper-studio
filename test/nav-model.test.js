@@ -29,7 +29,7 @@ describe('buildNav: Simple', () => {
 
   it('lists the work in order, then the Studio group, and numbers ⌘1–9 in that order (Settings keeps ⌘,)', () => {
     const nav = buildNav({ viewer: admin(), layout: 'simple', state: state(), edition: 'semrush' });
-    expect(labels(nav)).toEqual([['work', ['Home', 'Research programs', 'Trends', 'Assets', 'Inbox', 'Calendar']], ['studio', ['Prompts', 'Channels', 'Analytics', 'People & access', 'Brand knowledge', 'Settings']]]);
+    expect(labels(nav)).toEqual([['work', ['Home', 'Research programs', 'Trends', 'Assets', 'Inbox', 'Results']], ['studio', ['Prompts', 'Channels', 'Analytics', 'People & access', 'Brand knowledge', 'Settings']]]);
     expect(nav.groups.map((group) => group.label)).toEqual(['', 'Studio']);
     expect(nav.order.map((row) => `${row.id} ${row.shortcut}`)).toEqual(['home ⌘1', 'programs ⌘2', 'trends ⌘3', 'assets ⌘4', 'inbox ⌘5', 'calendar ⌘6', 'prompts ⌘7', 'channels ⌘8', 'analytics ⌘9']);
     expect(findNavItem(nav, 'settings')).toMatchObject({ kind: 'settings', shortcut: '⌘,', spot: 'nav.settings' });
@@ -59,7 +59,7 @@ describe('buildNav: Simple', () => {
     expect(nav.shortcuts.map((row) => row.keys)).not.toContain('⌘,');
     // Inbox and Calendar show once the role's nav lists them.
     const listed = buildNav({ viewer: editor({ nav: { main: ['home', 'trends', 'assets', 'inbox', 'calendar', 'ask'], admin: [] } }), layout: 'simple', state: state(), edition: 'semrush' });
-    expect(labels(listed)[0][1]).toEqual(['Home', 'Trends', 'Assets', 'Inbox', 'Calendar']);
+    expect(labels(listed)[0][1]).toEqual(['Home', 'Trends', 'Assets', 'Inbox', 'Results']);
     expect(listed.groups.some((group) => group.id === 'studio')).toBe(false);
   });
 
@@ -77,7 +77,7 @@ describe('buildNav: Advanced', () => {
     const nav = buildNav({ viewer: admin(), layout: 'classic', state: state(), edition: 'semrush', counts: { waiting: 2 }, dataToolsOpen: false });
     expect(labels(nav)).toEqual([
       ['research', ['Home', 'Inbox', 'Research programs', 'Trend board', 'Sheets']],
-      ['content', ['Create content', 'Library', 'Calendar', 'Brand knowledge']],
+      ['content', ['Create content', 'Library', 'Results', 'Brand knowledge']],
       ['automate', ['Playbooks', 'Workflows']],
       ['data', ['Search platforms', 'Scrapers', 'Import research', 'Brief starters', 'Evidence library', 'Dataset reports', 'Compare snapshots', 'Ask your datasets', 'Activity']],
       ['studio', ['Prompts', 'Channels', 'Analytics', 'People & access', 'Settings']],
@@ -96,7 +96,7 @@ describe('buildNav: Advanced', () => {
 
   it('gives the General edition one Workspace group, and the palette its content-studio tabs', () => {
     const nav = buildNav({ viewer: admin(), layout: 'classic', state: state(), edition: 'general' });
-    expect(labels(nav)[0]).toEqual(['workspace', ['Content studio', 'Overview', 'Sheets', 'Inbox', 'Calendar']]);
+    expect(labels(nav)[0]).toEqual(['workspace', ['Content studio', 'Overview', 'Sheets', 'Inbox', 'Results']]);
     expect(ids(generalStudioTabs({ viewer: editor() }))).toEqual(['research', 'board', 'create', 'library']);
     expect(generalStudioTabs({ viewer: admin(), hasStudio: false })).toEqual([]);
   });
@@ -117,7 +117,7 @@ describe('buildNav: Advanced', () => {
 describe('buildNav: channel owners', () => {
   it('shows research programs before Trends, Assets and My plan, with new trends counted, and nothing to create, search or ask', () => {
     const nav = buildNav({ viewer: owner, layout: 'channel', state: { contentStudio: { channelView: { counts: { newTrends: 4 } } } }, edition: 'semrush' });
-    expect(labels(nav)).toEqual([['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']]]);
+    expect(labels(nav)).toEqual([['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'My plan']]]);
     expect(nav.groups.find((group) => group.id === 'pipeline')).toMatchObject({ label: 'Pipeline', pipeline: true });
     expect(itemName(findNavItem(nav, 'trends'))).toBe('Trends, 4 new');
     expect(nav.order.map((row) => row.shortcut)).toEqual(['⌘1', '⌘2', '⌘3', '⌘4', '⌘5']);
@@ -128,7 +128,7 @@ describe('buildNav: channel owners', () => {
     expect(labels(listed)).toEqual([['top', ['Inbox']], ['pipeline', ['Trends', 'Assets']]]);
     // My channel (their channel's knowledge and asset instructions) shows when the role lists it (Edit channel settings).
     const own = buildNav({ viewer: { ...owner, nav: { main: ['trends', 'assets', 'plan', 'inbox', 'mychannel'] } }, layout: 'channel', state: {}, edition: 'semrush' });
-    expect(labels(own)).toEqual([['top', ['Inbox']], ['pipeline', ['Trends', 'Assets', 'Calendar']], ['studio', ['My channel']]]);
+    expect(labels(own)).toEqual([['top', ['Inbox']], ['pipeline', ['Trends', 'Assets', 'My plan']], ['studio', ['My channel']]]);
     expect(findNavItem(own, 'mychannel')).toMatchObject({ kind: 'channel', target: 'mychannel', icon: 'Megaphone' });
     expect(isChannelViewer({ role: 'role-reviewer-1a2b', base: 'channel' })).toBe(true);
     expect(isChannelViewer(editor())).toBe(false);
@@ -140,7 +140,7 @@ describe('buildNav: channel owners', () => {
     expect(nav.actions.ask).toEqual({ id: 'ask', label: 'Ask AI', icon: 'Sparkles', shortcut: '⌘J', spot: 'nav.ask', mode: 'page' });
     expect(nav.actions.create).toEqual([]);
     expect(nav.actions.search).toBeNull();
-    expect(labels(nav)).toEqual([['top', ['Inbox']], ['pipeline', ['Trends', 'Assets', 'Calendar']]]); // the pages; Ask AI sits with the actions, as in Simple
+    expect(labels(nav)).toEqual([['top', ['Inbox']], ['pipeline', ['Trends', 'Assets', 'My plan']]]); // the pages; Ask AI sits with the actions, as in Simple
     expect(nav.shortcuts).toContainEqual({ keys: '⌘J', label: 'Ask AI' });
     // Off for the role: the server leaves 'ask' out of its nav and askHelp out of what it may call.
     expect(buildNav({ viewer: { ...asker, nav: { main: ['trends', 'assets', 'plan', 'inbox'] } }, layout: 'channel', state: {}, edition: 'semrush' }).actions.ask).toBeNull();
@@ -252,7 +252,7 @@ describe('buildNav: unified', () => {
   it('lists Home, the pipeline (Research programs, Trends, Assets, Results), and one Studio setup row, with no layout switch', () => {
     const nav = unified(admin(), { dataToolsOpen: true });
     expect(labels(nav)).toEqual([
-      ['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Calendar']],
+      ['top', ['Home']], ['pipeline', ['Research programs', 'Trends', 'Assets', 'Results']],
       ['data', ['Evidence library', 'Sheets', 'Automations', 'Run history']], ['studio', ['Studio setup']],
     ]);
     // Studio setup's sections are pages of their own: its section menu lists them, and the palette and addresses find them.
@@ -297,7 +297,7 @@ describe('buildNav: unified', () => {
   it('follows the role: Research programs is for program managers, Studio setup lists what the role has, and Data tools hide their tools', () => {
     // An editor's nav (from the server) has no Research programs, and without Manage research programs there's no editor.
     const ed = unified(editor({ nav: { main: ['home', 'trends', 'assets', 'calendar', 'ask'], admin: ['prompts'], bottom: [] } }));
-    expect(labels(ed).find(([id]) => id === 'pipeline')[1]).toEqual(['Trends', 'Assets', 'Calendar']);
+    expect(labels(ed).find(([id]) => id === 'pipeline')[1]).toEqual(['Trends', 'Assets', 'Results']);
     expect(findNavItem(ed, 'program-basics')).toBeNull();
     expect(ed.groups.some((group) => group.id === 'data')).toBe(false);
     const noData = unified(editor({ hiddenPages: ['data-tools', 'create'] }));

@@ -244,6 +244,24 @@ describe('trends routed to channels', () => {
     expect(blog.counts).toEqual({ newTrends: 1 });
   });
 
+  it('keeps report sources and editorial context within the channels chosen for a surfaced trend', () => {
+    const studio = routed();
+    const run = studio.researchRuns.find(row => row.id === 'research-new');
+    const theme = run.themes.find(row => row.id === 'theme-local');
+    run.editorialFlow = true;
+    run.decisions = { ...run.decisions, [theme.id]: 'approved' };
+    theme.disposition = 'surface';
+    theme.sourceGroups = { c1: [{ url: 'https://example.com/original' }] };
+    theme.editorial = { kind: 'development', freshPosts: 2, reason: 'New research' };
+    const card = channelId => buildChannelView({ contentStudio: studio, channelId, editionId: 'semrush' })
+      .trends.find(row => row.themeId === theme.id);
+    expect(card('social')).toMatchObject({ sourceGroups: theme.sourceGroups, editorial: theme.editorial });
+    const blog = card('blog');
+    expect(blog).toMatchObject({ primaryReportId: null, reportAssets: [] });
+    expect(blog).not.toHaveProperty('sourceGroups');
+    expect(blog).not.toHaveProperty('editorial');
+  });
+
   it('names automatic approval as such and keeps each asset’s pipeline status', () => {
     const studio = fixture.contentStudio();
     studio.researchRuns.find((entry) => entry.id === 'research-new').decisionsBy['theme-aio'] = { id: 'system', name: 'Automatic', at: fixture.at('10-10', '11:00:00') };

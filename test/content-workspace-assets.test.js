@@ -68,6 +68,42 @@ describe('studio assets, budgets and source continuity', () => {
     expect(excerpt).toMatch(/^The supplied source supports an editorial hypothesis\./);
     expect(excerpt).not.toMatch(/Fixture proposal|Sources:|Draft for editorial/i);
   });
+  it('previews complete sentences or whole words and only marks truncated previews', async () => {
+    const h = harness();
+    const run = await completed(h, { deliverableIds: ['blogshort'] });
+    const assetId = h.api.publicState().assets[0].id;
+    const preview = text => {
+      fs.writeFileSync(path.join(h.root, 'runs', run.id, assetId + '.md'), '# Draft\n\n## Story\n\n' + text);
+      return h.api.readStudioAsset({ assetId, preview: true }).excerpt;
+    };
+    expect(preview('Traffic rose 4.5%.')).toBe('Traffic rose 4.5%.');
+    expect(preview('Traffic rose 4.5%. Is it sustainable? ' + 'Another '.repeat(100))).toBe('Traffic rose 4.5%. Is it sustainable? …');
+    const long = preview('Search traffic '.repeat(900));
+    expect(long).toMatch(/^(Search traffic )*Search( traffic)?…$/);
+    expect(long.length).toBeLessThanOrEqual(320);
+    expect(preview('First.\nSecond.\nThird.')).toBe('First. Second. …');
+    expect(preview('No Google Doc was created.\nTest your own numbers.\n\n## Editorial notes\n\n- Editor: verify.')).toBe('Test your own numbers.');
+  });
+  it('presents legacy production notes without rewriting originals or reclassifying human edits', async () => {
+    const h = harness();
+    const run = await completed(h, { deliverableIds: ['blogshort'] });
+    const assetId = h.api.publicState().assets[0].id;
+    const original = path.join(h.root, 'runs', run.id, assetId + '.json');
+    const output = JSON.parse(fs.readFileSync(original, 'utf8'));
+    output.summary = 'Start with this. No source article was supplied.';
+    output.caveats.push('This version uses placeholder CTAs until the article is approved.');
+    fs.writeFileSync(original, JSON.stringify(output));
+    const [draft, notes] = h.api.readStudioAsset({ assetId }).markdown.split('## Editorial notes');
+    expect(draft).toContain('Start with this.');
+    expect(draft).not.toMatch(/source article|placeholder CTAs/);
+    expect(notes).toContain('No source article was supplied.');
+    expect(notes).toContain('placeholder CTAs');
+    expect(fs.readFileSync(original, 'utf8')).toBe(JSON.stringify(output));
+    const edited = '# Investigating a broken integration\n\n## Result\n\nNo Google Doc was created.';
+    h.api.editStudioAsset({ assetId, markdown: edited });
+    expect(h.api.readStudioAsset({ assetId }).markdown).toBe(edited);
+    expect(h.api.readStudioAsset({ assetId, preview: true }).excerpt).toBe('No Google Doc was created.');
+  });
   it('generates content pictures when their provider is ready and the kit provider is off', async () => {
     const generateImage = vi.fn(async () => images());
     const run = await completed(harness({ generateImage, capabilities: () => ({ imagesConfigured: false, contentImagesConfigured: true }) }));

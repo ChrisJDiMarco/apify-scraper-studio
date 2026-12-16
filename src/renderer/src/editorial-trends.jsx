@@ -1,14 +1,14 @@
 import React, { useId, useState } from 'react';
 import { ArrowRight, ArrowUpRight, LayoutList, MessagesSquare, Search, Sparkles, TrendingUp, TriangleAlert, X } from 'lucide-react';
 import { MomentumBadge, MOMENTUM_COPY, Sparkline } from './trend-pulse.jsx';
-import { stageOf } from './trend-stage.js';
+import { hasStarterToolkit, prepareLabel, stageOf } from './trend-stage.js';
 import { can, writeProps } from './viewer.js';
 import { number } from './ui.jsx';
 import { ShowMore } from './trend-kanban.jsx';
 import { filterCards, PAGE } from './trend-filters.js';
 import { moveTab } from './tab-keys.js';
 import { ConversationCard, TrendMarketSignal, trendMarketSignals } from './market-briefing.jsx';
-import { trendSummary } from './trend-copy.js';
+import { TrendPreview } from './trend-citations.jsx';
 import './editorial-trends.css';
 
 const FILTERS = ['new', 'rising', 'steady', 'fading'];
@@ -89,18 +89,14 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
         const post = posts[0];
         const score = rank.get(row.target.id);
         const urgent = row.kind === 'official' || row.kind === 'breaking';
-        const summary = trendSummary(row.change, { limit: 155 });
-        const reason = trendSummary(row.reason, { limit: 160 });
-        const why = reason && reason.toLowerCase() !== summary.toLowerCase() ? reason
-          : score?.reason || (urgent ? 'New evidence supports a time-sensitive update.' : 'Recent research found supporting evidence.');
+        const measured = Number.isFinite(score?.score);
+        const fallback = (measured && score.reason) || (urgent ? 'New evidence supports a time-sensitive update.' : 'Recent research found supporting evidence.');
         return <TrendPair key={`${row.programId}:${row.target.id}`} post={post} briefing={briefing} urgent={urgent} title={row.title}>
             <div className="recommended-meta"><strong>{RECOMMENDATION_LABELS[row.kind]}</strong>{!programId && <span>{row.program}</span>}</div>
             <h3><button type="button" className="trends-story-title" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
-            {summary && <p>{summary}</p>}
-            <div className="recommended-reason"><strong>Why recommended</strong><p>{why}</p></div>
+            <TrendPreview detail={row.change} limit={155} sourceGroups={row.sourceGroups} reason={row.reason} fallback={fallback} />
             <div className="recommended-signals">
-              <span title={score?.reason}><strong>{Number.isFinite(score?.score) ? `${score.score}/100` : '—'}</strong>
-                <span>Opportunity score{!Number.isFinite(score?.score) && <small>Insufficient comparable data</small>}</span></span>
+              {measured && <span title={score.reason}><strong>{score.score}/100</strong><span>Opportunity score</span></span>}
               {posts.length && onConversations ? <button type="button" onClick={() => onConversations(row.target.id)}><strong>{number(posts.length)}</strong><span>Active {posts.length === 1 ? 'conversation' : 'conversations'}<small>Past 72 hours</small></span></button>
                 : <span><strong>{number(posts.length)}</strong><span>Active conversations<small>Past 72 hours</small></span></span>}
             </div>
@@ -125,6 +121,10 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
 }
 
 
+// Group spelling variants in the picker while retaining the newest display label and original taxonomy.
+const categoryLabel = value => (value || '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+const categoryKey = value => categoryLabel(value).toLowerCase().replace(/\s*&\s*/g, ' and ').trim();
+
 // Both roles pass their scoped trends in feed order, newest first.
 export function EditorialTrends({ cards, trendOf = () => null, onOpen, onWrite, viewer, busy, marketBriefing, programId, onOpenResults, onConversations, controls }) {
   const [query, setQuery] = useState('');
@@ -143,9 +143,15 @@ export function EditorialTrends({ cards, trendOf = () => null, onOpen, onWrite, 
     titles.add(title);
     return [{ card, observed, momentum: observed?.momentum || (card.detectionCount === 1 ? 'new' : null) }];
   });
-  const categories = [...new Set(rows.map(({ card }) => card.category).filter(Boolean))].sort();
+  const labels = new Map();
+  for (const { card } of rows) {
+    const key = categoryKey(card.category);
+    if (key && !labels.has(key)) labels.set(key, categoryLabel(card.category));
+  }
+  const categories = [...labels.values()].sort((a, b) => a.localeCompare(b));
   const searched = new Set(filterCards(rows.map(row => row.card), { query }));
-  const matches = rows.filter(row => searched.has(row.card) && (momentum === 'all' || row.momentum === momentum) && (!category || row.card.category === category));
+  const selectedCategory = categoryKey(category);
+  const matches = rows.filter(row => searched.has(row.card) && (momentum === 'all' || row.momentum === momentum) && (!selectedCategory || categoryKey(row.card.category) === selectedCategory));
   const isFading = row => row.momentum === 'fading' && row.observed?.momentumBasis?.missedRuns >= 2;
   const visible = [...matches.filter(row => !isFading(row)), ...matches.filter(isFading)].slice(0, limit);
   const select = (value) => { setMomentum(value); setLimit(TREND_PAGE_SIZE); };
@@ -159,7 +165,6 @@ export function EditorialTrends({ cards, trendOf = () => null, onOpen, onWrite, 
     const latestPosts = officialOnly ? null : observed?.latestPosts;
     const share = officialOnly ? null : observed?.latestSharePct;
     const newsLabel = card.breakingNews?.officialUpdateId ? 'Confirmed by Google' : card.breakingNews ? 'Breaking news' : '';
-    const summary = trendSummary(card.editorial?.newInformation || card.judgement?.change || card.description, { limit: 175 });
     const post = conversations.get(card.themeId)?.[0];
     return <TrendPair key={card.key} post={post} briefing={marketBriefing} title={card.name} urgent={Boolean(newsLabel)}>
       <div className="recommended-meta">
@@ -169,7 +174,7 @@ export function EditorialTrends({ cards, trendOf = () => null, onOpen, onWrite, 
         <span>{card.channelStatus || (card.stage === 'approved' ? 'Available to the team' : stage.label)}</span>
       </div>
       <h3><button type="button" className="trends-story-title" onClick={() => onOpen(card)}>{card.name}</button></h3>
-      {summary && <p>{summary}</p>}
+      <TrendPreview detail={card.editorial?.newInformation || card.judgement?.change || card.description} limit={175} sourceGroups={card.sourceGroups} />
       <div className="trends-story-stats">
         <TrendMarketSignal signal={marketSignals.get(card.themeId)} onOpenResults={onOpenResults} />
         {Number.isFinite(latestPosts) ? <span>{number(latestPosts)} posts in the latest run</span> : card.evidenceCount > 0 && <span>{number(card.evidenceCount)} sources</span>}
@@ -178,8 +183,8 @@ export function EditorialTrends({ cards, trendOf = () => null, onOpen, onWrite, 
       </div>
       <div className="recommended-actions">
         <button type="button" className="market-text-button" onClick={() => onOpen(card)}>View trend <ArrowRight size={14} aria-hidden="true" /></button>
-        {card.stage === 'approved' && writer && !marketBriefing?.data?.sample && <button className="market-text-button" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>Write report <ArrowRight size={14} aria-hidden="true" /></button>}
-        {card.stage === 'ready' && <button className="market-text-button" type="button" onClick={() => onOpen(card, 'report')}>Read report <ArrowRight size={14} aria-hidden="true" /></button>}
+        {card.stage === 'approved' && writer && !marketBriefing?.data?.sample && <button className="market-text-button" type="button" {...writeProps(viewer, busy)} onClick={() => onWrite(card)}>{prepareLabel(card)} <ArrowRight size={14} aria-hidden="true" /></button>}
+        {(hasStarterToolkit(card) || (card.stage === 'ready' && card.reportAssets?.some(asset => asset.deliverableId === 'editorial-toolkit'))) && <button className="market-text-button" type="button" onClick={() => onOpen(card, 'toolkit')}>Open toolkit <ArrowRight size={14} aria-hidden="true" /></button>}
         {onConversations && conversations.get(card.themeId)?.length > 1 && <button className="market-text-button" type="button" onClick={() => onConversations(card.themeId)}>More conversations <ArrowRight size={14} aria-hidden="true" /></button>}
       </div>
     </TrendPair>;

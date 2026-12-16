@@ -70,16 +70,23 @@ describe('pages both layouts share', () => {
     await waitFor(() => expect(api.setViewPrefs).toHaveBeenCalledWith({ inboxSeenAt: expect.any(String) }));
   });
 
-  it('opens Calendar directly in simple and advanced layouts', async () => {
-    for (const uiMode of ['simple', 'classic']) {
-      await openStudio({ uiMode });
-      fireEvent.click(navButton('Calendar'));
-      expect(await screen.findByRole('region', { name: 'Calendar, weeks by channel' })).toBeInTheDocument();
-      expect(navButton('Calendar')).toHaveAttribute('aria-current', 'page');
-      expect(screen.queryByRole('heading', { level: 1, name: 'Results' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Upcoming' })).not.toBeInTheDocument();
-      cleanup(); delete window.apifyStudio;
-    }
+  it('opens Results and retains Upcoming in both layouts', async () => {
+    await openStudio();
+    fireEvent.click(navButton('Results'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Results' })).toBeInTheDocument();
+    cleanup(); delete window.apifyStudio;
+    await openStudio({ uiMode: 'classic' });
+    fireEvent.click(navButton('Results'));
+    expect((await screen.findAllByRole('heading', { level: 1, name: 'Results' })).length).toBeGreaterThan(0); // the top bar names the page too
+    fireEvent.click(screen.getByRole('button', { name: 'Upcoming' }));
+    expect(document.querySelector('.cal-page')).toBeInTheDocument();
+    expect(navButton('Results')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('opens the existing calendar link on the planning grid in Results', async () => {
+    await openStudio({ hash: '#/calendar' });
+    expect(await screen.findByRole('heading', { name: 'Publishing plan' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upcoming' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('lists Prompts in Studio setup and opens the Prompt Library there', async () => {
@@ -106,7 +113,7 @@ describe('share links', () => {
     fireEvent.click(document.querySelector('[data-spot="nav.trends"]'));
     await waitFor(() => expect(window.location.hash).toBe('#/trends'));
     fireEvent.click(document.querySelector('[data-spot="nav.calendar"]'));
-    await waitFor(() => expect(window.location.hash).toBe('#/calendar'));
+    await waitFor(() => expect(window.location.hash).toBe('#/results'));
     act(() => { window.history.back(); });
     await waitFor(() => expect(document.querySelector('[data-spot="nav.trends"]')).toHaveAttribute('aria-current', 'page'));
     expect(window.location.hash).toBe('#/trends');

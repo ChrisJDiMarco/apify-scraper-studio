@@ -168,4 +168,4 @@ function marketMovement(report, day) {
   };
 }
 
-module.exports = { officialAccountFor, officialAccountUrl, publicationReportingDay, isSemrushLinkedInPost, marketMovement, PUBLICATION_METRICS, PILOT_ACCOUNT, linkedinCheckpoint, linkedinMeasurement, publicationLink, publicationDate, attachmentFor, recordPublication, observationFor, withObservation, typicalResults, dueCheckpoints };
+module.exports = { CHECKPOINTS, checkpointObservation, officialAccountFor, officialAccountUrl, publicationReportingDay, isSemrushLinkedInPost, marketMovement, PUBLICATION_METRICS, PILOT_ACCOUNT, linkedinCheckpoint, linkedinMeasurement, publicationLink, publicationDate, attachmentFor, recordPublication, observationFor, withObservation, typicalResults, dueCheckpoints };

@@ -274,7 +274,7 @@ describe('Anthropic structured-output schemas', () => {
     expect(toApiSchema(program.THEMES_SCHEMA).properties.themes).toMatchObject({ type: 'array', description: '{maxItems: 6}' });
     expect(toApiSchema(program.THEMES_SCHEMA).properties.themes.items.properties.novelty).toEqual({ type: 'string', enum: ['NEW TOPIC', 'NEW ANGLE', 'EVERGREEN'] });
     expect(toApiSchema(reports.TREND_REPORT_SCHEMA).properties.painPoints).toMatchObject({ type: 'array', description: '{minItems: 3, maxItems: 3}' });
-    expect(toApiSchema(toolkit).properties.enterpriseAngle.properties.productId).toEqual({ type: 'string', enum: [''] });
+    expect(toApiSchema(toolkit).properties.audienceAngles.items.properties.productId).toEqual({ type: 'string', enum: [''] });
   });
   it('converts type unions, oneOf, formats, refs and open objects by the documented rules', () => {
     expect(toApiSchema({

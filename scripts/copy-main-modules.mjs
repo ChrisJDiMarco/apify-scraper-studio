@@ -82,6 +82,8 @@ const copies = [
   ['src/main/run-alerts.js', 'out/main/run-alerts.js'],
   ['src/main/access.js', 'out/main/access.js'],
   ['src/main/access-log.js', 'out/main/access-log.js'], // People & access → Access log sentences
+  ['src/main/trend-sources.js', 'out/main/trend-sources.js'],
+  ['src/main/briefing-cache.js', 'out/main/briefing-cache.js'],
   ['src/main/channel-view.js', 'out/main/channel-view.js'],
   ['src/main/channel-references.js', 'out/main/channel-references.js'],
   // The report editor and notes: shared documents (Yjs, from node_modules), versions, presence; notes and Inbox items.
@@ -111,6 +113,7 @@ const copies = [
   ['src/main/workbook-import.js', 'out/main/workbook-import.js'],
   ['src/shared/research-workbook.js', 'out/shared/research-workbook.js'],
   ['src/shared/content-studio.js', 'out/shared/content-studio.js'],
+  ['src/shared/asset-draft.js', 'out/shared/asset-draft.js'],
   ['src/shared/image-format-sizes.json', 'out/shared/image-format-sizes.json'],
   ['src/shared/asset-kit.js', 'out/shared/asset-kit.js'],
   ['src/shared/kit-folders.json', 'out/shared/kit-folders.json'], // asset-kit.js reads its channel folders from it

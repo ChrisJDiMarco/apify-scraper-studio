@@ -25,7 +25,7 @@ The research pipeline reproduces the team's earlier n8n workflow (same sources, 
 2. **Prepare evidence**: duplicates, out-of-window posts and excess posts per author are removed; each post gets an engagement score.
 3. **Discover in batches**: Claude reads the more engaging posts, up to 200 per batch per platform, and proposes candidate trends.
 4. **Identify themes**: candidates become up to six themes, matched against tracked themes and given a priority tier.
-5. **You review**. Choose **Yes** or **Skip**. **Yes, with a note…** adds a note and lets you choose channels. Approved trends wait for **Write reports** unless the run auto-approved them.
+5. In editorial mode, recommended trends get toolkits automatically. In manual mode, **you review**. Choose **Yes** or **Skip**. **Yes, with a note…** adds a note and lets you choose channels. Approved trends wait for **Write reports** unless the run auto-approved them.
 6. **Tag every post**: each eligible post gets one approved theme or none.
 7. **Write reports**: each approved trend gets a trends report, then an editorial toolkit built from it.
 8. **Make channel assets** or **Create content**: any report can become every channel asset at once, or articles, social posts, sales briefs, ads and more.
@@ -39,7 +39,7 @@ A **quick scan**, started from Ask AI, is the short version: a few hours of post
 | Channel assets, pictures, quick scan reports and drafts | **Assets** (by trend, by run, or **All files**); a trend's are also on its page |
 | What needs you this week, and what changed | **Home** (the weekly briefing; **Recent** is the Inbox's newest rows) |
 | How trends move across runs (new, rising, fading) | **What changed** on Home, and **Sheets → Trend tracker** |
-| When each channel plans to use a trend | **Calendar** |
+| Post performance, Share of Conversation and publishing dates | **Results**. Open **Upcoming** for the calendar. |
 | The prompts behind research, reports and assets | **Prompts**, a section of **Studio setup** |
 | Each channel's knowledge and asset instructions, and which channels have an owner | **Channels**, a section of **Studio setup** (channel owners: **My channel**) |
 | People, roles and what each role can do | **People & access**, a section of **Studio setup** (admins) |
@@ -58,7 +58,7 @@ One left sidebar serves everyone. There is no Simple or Advanced layout any more
 - **The head**: the studio's wordmark, the collapse button (⌘\) and the workspace switcher, which shows the workspace with your role under its name. Every member opens it to switch between their accessible workspaces. Only Super Admins can start a **New workspace**. It's turned off while an admin previews someone.
 - **New** (⌥⌘N), **Search…** (⌘K) and **Ask AI** (⌘J). **New** lists what you can start: **Find new trends** (with a list of programs when there are several), **Quick scan**, **Channel assets**, **Create content** and **Picture**; admins also get **Research program** (the guided setup), **Person** and **Workspace** below a line. Paid work still shows its estimate before it starts. **Quick scan** and **Picture** open Ask AI with the first words typed; **Channel assets** opens its dialog over the page you're on; **Create content** opens Create content; **Person** opens the invite dialog. **Ask AI** opens the Ask AI page; while a specialist tool is open it opens the Ask AI drawer beside that page instead (press it again to close the drawer).
 - **Home**, which carries the Inbox's unread count; the Inbox opens from **Recent** on Home or from Search. A role without Home has **Inbox** here instead.
-- **Pipeline**, in the order work happens: **Research programs** (admins, or a role with **Manage research programs**), **Trends**, **Assets** and **Calendar**.
+- **Pipeline**, in the order work happens: **Research programs** (admins, or a role with **Manage research programs**), **Trends**, **Assets** and **Results**.
 - **Workbench** opens **Evidence library**, **Sheets**, **Automations**, and **Run history** when your role has access.
 - **Studio setup**: one row for everything that configures the studio, opening the section you used last: **Brand knowledge** (roles that can edit it; admins by default), **Prompts** and **Channels** (admins and editors by default), **Analytics**, **People & access** and **Settings** (admins, ⌘,). You see only your role's sections; with one section the sidebar shows that page's name instead. An amber dot means Apify isn't connected.
 - **The footer**: **N running** while research, quick scans, channel assets or other jobs run (it opens **Working now**, each with **Open** and **Stop**); and your account (your name and role, and the app version). The account menu has **View as** (admins), **My channels…**, **Keyboard shortcuts** and, in the browser studio, **Sign out**.
@@ -79,7 +79,7 @@ Numbers on pages count only work waiting on you: **Trends** counts trends that n
 | ⌘\ | Collapse or expand the sidebar |
 | Esc | Close the open menu, dialog or search |
 
-The page numbers follow the sidebar, so they depend on what your role shows. For an admin: Home ⌘1, Research programs ⌘2, Trends ⌘3, Assets ⌘4, Calendar ⌘5, Studio setup ⌘6. An editor has no Research programs, so Trends is ⌘2. specialist tools take no number.
+The page numbers follow the sidebar, so they depend on what your role shows. For an admin: Home ⌘1, Research programs ⌘2, Trends ⌘3, Assets ⌘4, Results ⌘5, Studio setup ⌘6. An editor has no Research programs, so Trends is ⌘2. specialist tools take no number.
 
 **My channels.** **My channels…** in the account menu picks the channels you make content for (up to 6). Assets then shows those channels first, **Make channel assets** starts with only their files ticked, trend cards say which of them a trend fits ("Fits Social"), and the weekly briefing gets a **Ready for your channels** card. Choose none to see every channel the same way.
 
@@ -104,13 +104,13 @@ Pages show their ⌘ number. ↑ and ↓ move, Enter opens, Esc closes.
 The pages most people use every day, at the top of the sidebar and in its Pipeline:
 
 - **Home**: the weekly briefing, with the **Ask anything** box under its title (see [Weekly briefing](#weekly-briefing)).
-- **Trends**: **List** or **Board** at the top right (remembered on this computer). **List**: **Needs your OK** cards (priority, sources and platforms) with **Yes** and **Skip**; each card has a **Why it matters** line (novelty, momentum, "Seen in N runs", "Fits Social") and **Show 2 real posts**, free, with **Ask AI for more**. The arrow beside **Yes** holds **Yes, with a note…** (see [Saying yes with a note](#saying-yes-with-a-note)). **Undo** shows for a few seconds after **Yes** or **Skip**. Below: the approved trends (each with **Undo**), a bar to **Write reports** for them, a **Skipped** list with **Reconsider** (while the run still takes decisions), **Being written**, **Ready** and **Archived**. **Board**: a column per stage, same buttons. A **filter bar** (search, strength, platform, when found, sort) narrows both; long lists end in **Show more**. On the Board, drag a card to another column (or use **Move to**): Yes, Skip, undo, **Write reports** (its cost check still asks) and **Archive** (a finished trend leaves Ready or Skipped, its files stay in Assets, **Bring back** returns it). Going backwards or archiving asks first (**Don’t ask me this again**); an impossible move says why. A research run that stopped before finding trends shows **Research stopped · <program>** with **Try again** and **See why**. With several research programs, a picker shows **All programs** or one; picking one also makes **Find new trends** run it. **Find new trends** shows the estimate first; if that program is already running or waiting for review, it asks first. The momentum badge (**New**, **Rising**, **Steady**, **Fading**) is the Trend tracker's. Decided cards say who decided and when, with the note and its channels. A trend's name on a waiting or in-progress card opens the trend's page on its **Overview**; a **Ready** card, or **Read** on a card, opens it on the **Trends report** tab.
-- **A trend's page** opens from Trends or Assets. The header shows its stage and next available action. **Copy trend link** copies its address. Use **Research run** to switch between runs that found it. The **Overview** shows the summary, decisions, documents, channels using the trend, and facts. The other tabs open the **Trends report**, **Editorial toolkit**, and **Channel assets**.
+- **Trends**: **List** or **Board** at the top right (remembered on this computer). **List**: **Needs your OK** cards (priority, sources and platforms) with **Yes** and **Skip**; each card has a **Why it matters** line (novelty, momentum, "Seen in N runs", "Fits Social") and **Show 2 real posts**, free, with **Ask AI for more**. The arrow beside **Yes** holds **Yes, with a note…** (see [Saying yes with a note](#saying-yes-with-a-note)). **Undo** shows for a few seconds after **Yes** or **Skip**. Below: the approved trends (each with **Undo**), a bar to **Write reports** for them, a **Skipped** list with **Reconsider** (while the run still takes decisions), **Being written**, **Ready** and **Archived**. **Board**: a column per stage, same buttons. A **filter bar** (search, strength, platform, when found, sort) narrows both; long lists end in **Show more**. On the Board, drag a card to another column (or use **Move to**): Yes, Skip, undo, **Write reports** (its cost check still asks) and **Archive** (a finished trend leaves Ready or Skipped, its files stay in Assets, **Bring back** returns it). Going backwards or archiving asks first (**Don’t ask me this again**); an impossible move says why. A research run that stopped before finding trends shows **Research stopped · <program>** with **Try again** and **See why**. With several research programs, a picker shows **All programs** or one; picking one also makes **Find new trends** run it. **Find new trends** shows the estimate first; if that program is already running or waiting for review, it asks first. The momentum badge (**New**, **Rising**, **Steady**, **Fading**) is the Trend tracker's. Decided cards say who decided and when, with the note and its channels. Select a trend to open **Overview**.
+- **A trend's page** has **Overview**, **Editorial toolkit** and **Channel assets**. **Copy trend link** shares it. **Research run** switches between sightings. In **Overview**, expand **Evidence & analysis** for quotes, engagement, pain points, requests and technical details. **Open original document** preserves edits and notes. Older report links still open that document.
 - **The report reader** also opens from Assets. On a trend, **Report actions** contains **Copy report link**, **Copy text**, file and sharing options, and **Create content**. **Make channel assets** and **Ask AI about this** are in the toolbar. The Ask AI menu offers next steps, a Slack summary, headlines, a PR angle, and evidence questions. See [Content status](#content-status) and [How this was made](#how-this-was-made). **Used by** and **Where it’s used** show which channels used the trend and their publication links.
 - **Assets**: every file the studio made. At the top: **Search assets**, the filters **When** (This week, Last 7 days, Last 30 days, This month or custom dates), **Research program** (when there are several), **Channel** and **Type** (Reports, Channel assets, Pictures, Drafts), and **By trend** | **By research run** | **All files**. **All files** is one table of every file (type, channel, status, trend, date) under the same search and filters; a file's name opens it and its trend's name opens the trend. The choice is remembered. Searching or filtering lists the matching files; **Clear filters** undoes it. **By trend** shows a folder per trend; **By research run** a folder per run with its trends inside. A trend's folder opens the **Channel assets** tab of that trend's page: each set, with a folder per channel team (see Channel asset kits below), and the trend's **Pictures**. Below the trends: quick scans that made files, **Other sources** (sets made from a Google Doc, a file or pasted text), **Drafts without a trend** and **Other files**; then **Pictures** holds every picture from channel asset runs, Create content and Ask AI, with filters. **Make channel assets** and **Make a picture** sit at the top right. Inside a set, your channels (from **My channels**) come first, with **Your channels** | **All channels**; written files carry a status chip, and a status filter narrows the list (see [Content status](#content-status)).
 - **Inbox**: what changed that needs you, opened from **Recent** on Home (see [Inbox](#inbox)).
 - **Research programs** (admins): see [Research programs](#research-programs).
-- **Calendar**: when each channel plans to use the trends it took (see [Calendar and My plan](#calendar-and-my-plan)).
+- **Results** combines post performance with **Share of Conversation**. Check current rank and compare the last 7 or 30 days on Home. Open **Upcoming** for the [calendar](#calendar-and-my-plan).
 - **Ask AI** (⌘J, from the top of the sidebar): the assistant as a full page (see Ask AI).
 - **Studio setup**: its sections are listed under Navigation. **Channels** opens on a table of every channel: owner (for people who can see People), how much channel knowledge is filled in, its prompts and when it was last saved, with a line counting the empty and ownerless ones. A row opens the channel (see [For channel owners](#for-channel-owners)); **All channels** goes back.
 
@@ -235,8 +235,8 @@ The arrow beside **Yes** on a trend card (Trends and Home) opens **Yes, with a n
 
 When a channel owner answers **Yes, I’m using this trend**, they can add **Planned for** with a date (optional; **Change** moves it). Those dates fill:
 
-- **Calendar** (admins and editors): weeks across and every channel down, planned or not, plus a **Research runs** row for programs with a schedule on; starting this week, with arrows for earlier and later weeks and **Back to this week**. Each entry is the trend, its channel and the planned day, with **Open the post** once the link is saved. **Copy week as a table** copies the first week shown, ready to paste into a doc or a message, and each week has its own **Copy**. **Download .ics** saves every planned date as a calendar file for Google Calendar, Outlook or Apple Calendar. **Using, no date yet** lists trends a channel is using without a date. On a narrow window the weeks stack.
-- **My plan** (channel owners; **Calendar** in their sidebar): the same for their channel. A trend they're using without a date can get one right there: pick the day and press **Plan it**.
+- In **Results** → **Upcoming**, admins and editors see weeks across and every channel down, planned or not, plus a **Research runs** row for programs with a schedule on; starting this week, with arrows for earlier and later weeks and **Back to this week**. Each entry is the trend, its channel and the planned day, with **Open the post** once the link is saved. **Copy week as a table** copies the first week shown, ready to paste into a doc or a message, and each week has its own **Copy**. **Download .ics** saves every planned date as a calendar file for Google Calendar, Outlook or Apple Calendar. **Using, no date yet** lists trends a channel is using without a date. On a narrow window the weeks stack.
+- **My plan** gives channel owners the calendar for their channel. A trend they're using without a date can get one right there: pick the day and press **Plan it**.
 
 ### Content status
 
@@ -322,7 +322,7 @@ Every person in the studio has a role, and a role is a set of things they can do
 
 - **Admin**: everything, including Settings, **People & access**, **Analytics**, research programs, Brand knowledge and locking prompts. There's no second kind of admin.
 - **Editor**: finds trends (research runs and quick scans), approves them, writes and edits reports, makes channel assets for any channel, uses Ask AI, Sheets and data tools, and sees and edits prompts and channel settings (**Channels**). Editors don't see Settings, Brand knowledge, People & access or Analytics, and can't change research programs or schedules; when something needs one of those, the app names the admin to ask.
-- **Channel owner**: sees only trends offered to their channel and their own channel's assets, in a small sidebar of their own: **Inbox**, **Trends**, **Assets**, **Calendar**, **My channel** and **Ask AI**. They never see costs, other channels, Settings or research.
+- **Channel owner**: sees only trends offered to their channel and their own channel's assets, in a small sidebar of their own: **Inbox**, **Trends**, **Assets**, **My plan**, **My channel** and **Ask AI**. They never see costs, other channels, Settings or research.
 
 **What a role can do** is a list of capabilities, in groups: **Everyone** (**Open the studio**), **Research** (**See research and evidence**, **Start research**, **Run quick scans**, **Approve trends**), **Reports and channel assets** (**Read reports and assets**, **Write reports**, **Edit reports**, **Leave notes on reports**, **Make channel assets**, **Stop and retry work**, **Mark trends used**), **Automation** (**See workflows and playbooks**, **Build and run workflows**), **AI and prompts** (**Use Ask AI**, **See AI prompts**, **Edit AI prompts**, **Edit channel settings**), **Data and exports** (**Use Sheets**, **Use data tools**, **Delete scrapers**, **Export and publish**), **Studio setup** (**See costs and budgets**, **Manage research programs**, **Edit brand knowledge**, **Switch workspaces**, **See team analytics**) and **Admin only** (**Settings and connections**, **People and access**). The rules:
 
@@ -357,7 +357,7 @@ On the Mac (and the Windows app), People & access has no invitations or sign-in 
 
 ## For channel owners
 
-Your studio shows only your workspace, assigned research programs and channel. The sidebar includes Inbox, Research programs, Trends, Assets, Calendar, My channel and Ask AI, according to your access.
+Your studio shows only your workspace, assigned research programs and channel. The sidebar includes Inbox, Research programs, Trends, Assets, My plan, My channel and Ask AI, according to your access.
 
 - **Research programs** shows read-only focus, sources and schedule for programs available to you. Open a program to see details; **Contact admin** helps compose and copy a change request for your usual work chat or email.
 - **Trends** offers Board and List. The shared channel board has **Ready to review**, **Using** and **Not for us**. These are approved trends offered to your channel, with completed briefs. Your decision never changes workspace approval or another channel's answer. Other owners of your channel see the same decision and who answered.
@@ -366,7 +366,7 @@ Your studio shows only your workspace, assigned research programs and channel. T
 - **Assets** groups channel drafts by trend. **Generate assets** chooses an available trend and opens the same confirmation as generation from Trends. Text has **Copy text**, pictures open full size, and **Save folder** (Mac) or **Download folder** (browser) exports a set.
 - **My channel** has **Channel knowledge** (audience, voice, rules, examples and links), **Image examples** (up to four described PNG/JPEG/WebP references), and **Asset types**. Select a type to see what it makes. Written formats show their output sections and instructions, with prompt history and restore where your role allows it.
 - In **Studio setup → Channels → Asset types**, people with **Manage channels and asset types** can add a custom written format. Enter its name, output sections, and writing instructions. Saved types appear in **Make channel assets** and **Create content**. Archive a type to take it out of future pickers, or restore it from the archived list.
-- **Calendar** shows your channel's plan; **Inbox** shows work needing attention.
+- **My plan** shows your channel’s calendar. **Inbox** shows work needing attention.
 
 ### Ask AI for channel owners
 
@@ -531,7 +531,7 @@ The schedule box shows **Run on demand**, **Schedule is on** or **Schedule is pa
 
 - The app must be open and the computer awake. On the Mac, closing the window keeps the app running; quitting stops schedules. On Windows, closing the window quits the app and stops schedules, so minimize it instead.
 - After sleep, only the latest missed time runs.
-- Scheduled runs skip a time if the program is still running. Trends awaiting review can accumulate in **Needs your OK** while the schedule continues. Reports still require approval unless automatic approval is enabled.
+- Scheduled runs skip a time if the program is still running. In editorial mode, recommended trends get toolkits automatically within the run’s budget. In manual review mode, trends accumulate in **Needs your OK** until approved unless automatic approval is enabled.
 - Apify collection errors and restarts during collection leave the next scheduled run on. The stopped run stays in **Run history** for retry. A cancellation or a failure outside collection can pause the schedule. Use **Resume schedule** after resolving the issue.
 ## How a research run works
 
@@ -625,17 +625,16 @@ Reports are written one theme at a time. Each theme gets a pair: **Comprehensive
 - Sections: Executive Summary, Method Note, Trend Summary, Evidence & Validation (aggregate engagement, 6–9 direct quotes, 8–10 evidence links), Top 3 Pain Points, Opportunities & Requests, Technical Details, Top Performing Content, Key Takeaways, Limitations.
 - Direct quotes come only from X and LinkedIn and must match the post text exactly. Reddit appears in evidence links. Authors, dates, URLs and metrics come from the stored posts, never from the model.
 
-**Editorial toolkit** ("TREND: <Theme>"), built from the finished trends report and your reference documents:
+**Editorial toolkit** uses the report, workspace and program to suggest talking points, headlines, hooks and calls to action.
 
-- Sections: WHAT HAPPENED, WHY THIS MATTERS TO MARKETERS, HOW TO TALK ABOUT IT, ENTERPRISE ANGLE, SELF-SERVE ANGLE (PLG), POTENTIAL HEADLINES & HOOKS (5 headlines, 5 subheads, 5 hooks, 2 [ENT] and 3 [PLG] CTAs), EVIDENCE & VALIDATION (linking the trends report), Editor notes.
-- The Enterprise angle names only Enterprise products from your registry. The self-serve angle names only self-serve toolkits and their tools, and is marked affiliate-safe. Headlines, hooks and talking points stay product-agnostic. Without a registry, both angles state the gap.
-- "⚠️ TOOLKIT CHECK — review before publishing" flags tools not listed under the chosen toolkit in your registry.
+- General toolkits adapt angles to the audience and positioning. A product suggestion needs an approved capability and supporting evidence. A program with its own brand uses its own guidance.
+- Semrush uses Enterprise and Self-Serve angles. Skip the product pitch when no approved product fits. Check any flagged tools before publishing.
 
 ## Trends
 
-**Trends** shows one card per trend a research run found, as a **List** or a **Board** (formerly the Trend board page); [The main pages](#the-main-pages) describes the page. Nothing is written or spent until you say yes. Quick scans put no cards here.
+In editorial mode, new scans prepare evidence and an **Editorial toolkit** for each recommendation within the AI budget. Confirmed Google updates and scans without room for generation get a source-based starter. An editor can prepare a full toolkit manually. Channel owners decide when to generate drafts.
 
-The stages:
+Quick scans stay separate. Manual review mode has these stages.
 
 - **Needs your OK**: waiting for your decision. A run still collecting or discovering shows "Looking for trends · <program>" with "Collecting posts and conversations" or "Batch 3 of 9". A run that stopped before finding trends shows **Research stopped** until a newer run of the same program finds trends (it stays in run history).
 - **Approved**: **Write reports** prices them first. The confirmation shows the estimate ("about $X AI for N reports ($Y left of its $Z AI budget)"), lists the trends, and says how many undecided trends from the same run will be skipped.

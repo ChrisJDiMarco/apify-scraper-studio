@@ -45,8 +45,7 @@ import { ChannelPrograms } from './programs-page.jsx';
 import { WorkspaceTour, tourKey } from './workspace-tour.jsx';
 import { ShareOfVoiceDashboard, ShareOfVoiceHome, useShareOfVoiceOverview } from './share-of-voice-overview.jsx';
 import { InboxRecent, InboxView, inboxUnread, markInboxRead } from './inbox-view.jsx';
-import { CalendarView } from './calendar-view.jsx';
-import { CalendarPublicationDialog } from './publication-results-view.jsx';
+import { PublicationResultsView } from './publication-results-view.jsx';
 import { PromptLibrary } from './prompt-library.jsx';
 import { LINK_COPIED, deepLinkTarget, hashForRoute, linkFor, routeLink, shareOrigin, useRoutes } from './deep-links.js';
 import { NoAccess, PreviewBanner, copyText, useNarrow, useToast } from './role-screens.jsx';
@@ -107,7 +106,7 @@ const TREND_DOCS = new Set(['evidence-report', 'editorial-toolkit']);
 // mounts each one. A studio too old for a page's methods (an older main process) shows what it holds instead.
 const SHARED_PAGES = {
   inbox: { title: 'Inbox', icon: Inbox, detail: 'Trends that need your OK, what the channels used, edits to reports and finished runs show up here.' },
-  calendar: { title: 'Calendar', icon: CalendarDays, detail: 'When a channel says it’s using a trend and adds a date, it shows up here, week by week.' },
+  calendar: { title: 'Results', icon: CalendarDays, detail: 'See what went live, follow up on publishing plans and record how it performed.' },
   plan: { title: 'My plan', icon: CalendarDays, detail: 'Trends your channel is using, by the date you planned them for.' },
   prompts: { title: 'Prompts', icon: ScrollText, detail: 'The instructions behind research, reports and channel assets, with their versions. This version of the studio can’t open them yet.' },
 };
@@ -323,6 +322,7 @@ function StudioApp({ api }) {
   const [runRequest, setRunRequest] = useState(null); // { key, runId }: Research programs or Create content selects that run once
   const [createRequest, setCreateRequest] = useState(null); // { key, mode: 'report' }: Create content opens on "Use a report"
   const [promptRequest, setPromptRequest] = useState(null); // { key, promptId, tab? }: Prompts opens that prompt once
+  const [channelDocument, setChannelDocument] = useState(null);
   const [channelTrendFocus, setChannelTrendFocus] = useState(''); // a trend's brief to open on a channel owner's Trends (a share link, an Inbox row)
   const [channelSeed, setChannelSeed] = useState(null); // a question for a channel owner's Ask AI page ({ key, text } or { key, draft })
   const [channelLastTab, setChannelLastTab] = useState('trends'); // the channel page Ask AI was opened from, for its context
@@ -667,7 +667,7 @@ function StudioApp({ api }) {
   function goChannel(next, focus = '') {
     if (!channelAllowed(next) || (next !== channelTab && !guard.confirmLeave())) return;
     if (next === 'ask' && channelTab !== 'ask') setChannelLastTab(channelTab);
-    setChannelFocus(typeof focus === 'string' ? focus : ''); setChannelTrendFocus('');
+    setChannelFocus(typeof focus === 'string' ? focus : ''); setChannelTrendFocus(''); setChannelDocument(null);
     if (next === 'programs') showChannelProgram('');
     withViewTransition(() => setChannelTab(next));
   }
@@ -862,7 +862,7 @@ function StudioApp({ api }) {
       const trends = list(channelView?.trends);
       if (kind === 'trend' || kind === 'report') {
         const match = kind === 'trend' ? trends.find((row) => row.themeId === id) : trends.find((row) => row.primaryReportId === id || list(row.reportAssets).some((asset) => asset?.id === id));
-        goChannel('trends'); setChannelTrendFocus(match ? match.themeId : ''); // after goChannel, which clears it
+        goChannel('trends'); setChannelTrendFocus(match ? match.themeId : ''); setChannelDocument({ reportId: kind === 'report' ? id : '', tab: target.tab }); // after goChannel, which clears it
         if (id && !match) setNotice(kind === 'report' ? 'That report isn’t on your channel’s list. It may not have been sent to your channel, or a newer brief replaced it.' : 'That trend isn’t on your channel’s list. It may not have been sent to your channel.');
         return;
       }
@@ -895,7 +895,7 @@ function StudioApp({ api }) {
       return;
     }
     if (kind === 'trend') {
-      // A trend with its reports opens the trends report, where it can be read; one still waiting or skipped opens on
+      // Editorial trends open in Overview. A legacy trend still waiting or skipped opens on
       // Trends (or the board), and a skipped one says where it is. A recurring trend keeps its id across runs, so one
       // id can have a card waiting for an OK and older cards with reports: the run asked for wins (`runId`), then the
       // card waiting for this person's OK, then the newest card with reports.
@@ -904,9 +904,9 @@ function StudioApp({ api }) {
       const waitingCard = can('decideResearchTheme') ? cards.find((row) => row.canDecide && row.stage === 'potential') : null;
       const card = exact || waitingCard || cards.find((row) => list(row.reportAssets).length) || cards[0] || null;
       // An address that names a tab (#/trend/<id>/overview) is the trend's page (trend-page.jsx) at that tab.
-      if (card && target.tab && simpleAllowed('trends')) {
+      if (card && (target.tab || card.editorialFlow) && simpleAllowed('trends')) {
         if (!guard.confirmLeave()) return;
-        setShellRequest({ key: requestKey(), kind: 'trend', themeId: id, runId: card.runId, tab: target.tab });
+        setShellRequest({ key: requestKey(), kind: 'trend', themeId: id, runId: card.runId, tab: target.tab || 'overview' });
         withViewTransition(() => { setPeek(false); setSimpleTab('trends'); });
         return;
       }
@@ -1437,12 +1437,7 @@ function StudioApp({ api }) {
   // Prompts. Their links go through openTarget and openPrompt (read through refs: the Advanced page is memoized).
   function renderSharedPage(id) {
     if (id === 'inbox') return <InboxView state={inboxState} viewer={viewer} api={api} onOpenTarget={(target) => openTargetRef.current(target)} onMarkRead={() => setInboxSeen((value) => value + 1)} />;
-    if (id === 'calendar') return <React.Fragment key={workspaceKey}>
-      <CalendarView state={state} viewer={viewer} api={api} mode={mode === 'channel' ? 'channel' : 'team'} onOpenTarget={(target) => openTargetRef.current(target)} />
-      {canResults && (resultsRequest.id || resultsRequest.planId) && <CalendarPublicationDialog
-        key={resultsRequest.id || resultsRequest.planId} api={api} state={inboxState} viewer={viewer} request={resultsRequest}
-        onClose={() => setResultsRequest({})} />}
-    </React.Fragment>;
+    if (id === 'calendar') return <PublicationResultsView voiceDashboard={voiceDashboard} voiceHome={voiceHome} key={workspaceKey} state={inboxState} viewer={viewer} api={api} request={resultsRequest} onNavigate={setResultsRequest} onOpenTarget={(target) => openTargetRef.current(target)} />;
     if (id === 'plan') return <ChannelPlan state={state} api={api} viewer={viewer} />;
     if (id === 'prompts' && typeof api.listPrompts === 'function') return <PromptLibrary api={api} state={state} viewer={viewer} can={can} request={promptRequest} onAsk={askAllowed ? (text, context) => openAskAiRef.current(text, { context }) : undefined} onNotice={setNotice} linkOrigin={linkOrigin} />;
     return <PagePlaceholder id={id} />;
@@ -1549,7 +1544,7 @@ function StudioApp({ api }) {
         renderConversations={() => <ThreadsView {...common} payload={datasetPayload} selectedDataset={selectedEvidence} onReadAnalysis={(analysisId) => api.readAnalysis(analysisId)} onOpenAnalysisOutput={(analysisId) => runAction(() => api.openAnalysisOutput(analysisId), fileNotice('Analysis output opened.'))} onRevealAnalysisOutput={(analysisId) => runAction(() => api.revealAnalysisOutput(analysisId), fileNotice(`Analysis output ${revealed}.`))} onAnalyze={selectedEvidence?.programId ? undefined : (datasetId, kind) => runBackground(`analyze:${datasetId}:${kind}`, 'Conversation summary', () => api.analyzeDataset({ datasetId, kind }), 'Conversation summary complete.')} />} />;
     }
     if (active === 'settings') return renderSettings();
-    if (active === 'inbox' || active === 'calendar') return renderSharedPage(active);
+    if (active === 'inbox' || active === 'calendar') return null;
     if (ADMIN_PAGES[active]) return renderAdminPage(active);
     // Automate: Playbooks and Workflows (workflows-view.jsx, playbooks-view.jsx); the setup sheet opens at the shell.
     if (active === 'workflows') return <WorkflowsView state={state} api={api} viewer={viewer} can={can} confirm={confirm} action={runAction} onOpenTarget={openTarget} onOpenPlaybooks={pageAllowed('playbooks') && can('estimateWorkflow') ? () => navigate('playbooks') : undefined} initial={workflowRequest} desktop={!web} edition={semrushShell ? 'semrush' : 'general'} settingsAllowed={settingsAllowed} />;
@@ -1627,18 +1622,35 @@ function StudioApp({ api }) {
   const voicePrograms = list(studioState.programs);
   const voiceScopeKey = JSON.stringify([viewer.id, workspaceKey, roleKey, Boolean(viewer.preview), viewer.viewAs?.memberId, can('readTrendPosts'), can('saveShareOfVoice')]);
   const keepVoiceOnReload = web && Boolean(state.viewer?.id) && !viewer.preview;
-  const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : '';
+  const voiceTab = mode === 'channel' ? channelTab : mode === 'simple' ? simpleTab : active;
   const voiceOverview = useShareOfVoiceOverview({
     api, programs: voicePrograms, scopeKey: voiceScopeKey,
     rememberOnReload: keepVoiceOnReload,
-    active: !loading && voiceAllowed && (voiceTab === 'home' || voiceTab === 'share-of-voice'),
+    active: !loading && voiceAllowed && (['home','calendar','share-of-voice'].includes(voiceTab)),
   });
   const askImagesReady = Boolean(studioState.capabilities?.askImagesConfigured ?? studioState.capabilities?.imagesConfigured);
   const channelView = studioState.channelView;
   const marketEnabled = Boolean(!loading && studioState.capabilities?.editorialTrends && can('readMarketBriefing') && ['home', 'trends'].includes(voiceTab));
   const marketRevision = mode === 'channel' ? list(channelView?.trends).map(row => [row.themeId, row.readyAt]).join('|')
     : list(studioState.researchRuns).map(run => [run.id, run.updatedAt, run.decidedAt]).join('|');
-  const marketBriefing = useMarketBriefing({ api, enabled: marketEnabled, scope: JSON.stringify([voiceScopeKey, roleEpoch]), revision: marketRevision });
+  const marketRead = useMarketBriefing({ api, enabled: marketEnabled, persist: keepVoiceOnReload,
+    scope: JSON.stringify([voiceScopeKey, roleEpoch, viewer.channelId, voicePrograms.map(p => p.id).sort()]),
+    revision: JSON.stringify([marketRevision,voicePrograms.map(p => [p.shareOfVoiceRevision,p.shareOfVoiceDataAt,p.publicationDataAt])]) });
+  const [landing, setLanding] = useState(null);
+  useEffect(() => {
+    if (landing && voiceTab === 'trends') {
+      const main = frameRef.current?.querySelector('.channel-main, .simple-main');
+      main?.scrollTo?.({ top: 0 });
+      main?.querySelector('[data-spot="trends.layout-opportunities"]')?.focus({ preventScroll: true });
+    }
+    if (voiceTab !== 'home') setLanding(null);
+  }, [voiceTab, landing]);
+  const viewResults = (section = '') => openRoute({ kind: 'page', page: 'calendar', section });
+  const marketBriefing = marketRead && { ...marketRead, landing, all: (platform, trend) => {
+    setLanding({ platform, trend });
+    if (mode === 'channel') goChannel('trends');
+    else goSimple('trends');
+  }, results: canResults ? () => viewResults('conversation') : undefined };
   const dismiss = () => { setError(''); setNotice(''); };
   const inWorkspace = (run) => !studioState.activeWorkspaceId || !run.workspaceId || run.workspaceId === studioState.activeWorkspaceId;
   // New › Workspace and the switcher's New workspace: Brand knowledge's new-workspace form, for a real admin.
@@ -1713,7 +1725,7 @@ function StudioApp({ api }) {
   const quickWork = backgroundLabels.length === 1 ? `${backgroundLabels[0]}…` : backgroundLabels.length > 1 ? `${backgroundLabels.length} tasks running` : mode !== 'classic' && busy ? 'Working…' : '';
   const working = { label: liveRows.length ? `${new Intl.NumberFormat().format(liveRows.length)} running` : quickWork, runs: liveRows };
   const classicTitle = active === 'datasets' ? 'Evidence library' : active === 'workflows' ? 'Automations' : active === 'playbooks' ? 'Workflow templates' : active === 'runs' ? 'Run history' : active === 'content-studio' ? (semrushShell ? PAGE_LABELS[studioView] || 'Home' : 'Content studio') : semrushShell && active === 'dashboard' ? 'Collection overview' : PAGE_LABELS[active] || 'Overview';
-  const pageTitle = mode === 'channel' ? (channelTab === 'home' ? 'Home' : channelTab === 'share-of-voice' ? 'Share of Conversation' : channelTab === 'calendar' || channelTab === 'plan' ? 'Calendar' : viewer.channelName || 'Your channel')
+  const pageTitle = mode === 'channel' ? (channelTab === 'home' ? 'Home' : channelTab === 'share-of-voice' ? 'Share of Conversation' : channelTab === 'calendar' ? 'Results' : channelTab === 'plan' ? 'My plan' : viewer.channelName || 'Your channel')
     : mode === 'simple' ? (navPages(nav).find((row) => row.id === simpleTab)?.label || (simpleTab === 'share-of-voice' ? 'Share of Conversation' : simpleTab === 'briefing' ? 'Briefing' : simpleTab === 'ask' ? 'Ask AI' : simpleTab === 'settings' ? 'Settings' : ''))
     : classicTitle;
   const signOut = web && api.signOut ? () => api.signOut() : undefined;
@@ -1738,7 +1750,7 @@ function StudioApp({ api }) {
   const revealNav = (open, spotId) => { if (narrow && mode !== 'channel') setDrawerOpen(Boolean(open)); if (open && spotId) revealNavSpot(spotId); };
 
   const voiceDashboard = voiceAllowed && <ShareOfVoiceDashboard key={JSON.stringify([voiceScopeKey, voiceRequest])} api={api} programs={voicePrograms} request={voiceRequest} viewer={viewer} overview={voiceOverview} reportScopeKey={keepVoiceOnReload ? voiceScopeKey : undefined} editable={navCan('saveShareOfVoice')} settingsProgramId={voiceSettingsRequest?.workspaceKey === workspaceKey && voiceSettingsRequest.roleKey === roleKey ? voiceSettingsRequest.id : undefined} brand={activeWorkspace?.knowledge?.name || ''} onBack={() => (mode === 'channel' ? goChannel('home') : goSimple('home'))} />;
-  const voiceHome = voiceAllowed && <ShareOfVoiceHome overview={voiceOverview} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} />;
+  const voiceHome = voiceAllowed && <ShareOfVoiceHome key={voiceScopeKey} overview={voiceOverview} onSetup={mode !== 'channel' && navCan('saveShareOfVoice') ? (id) => goSimple('share-of-voice', { voiceSettings: id }) : undefined} onOpen={() => canResults ? viewResults(voiceTab === 'calendar' ? 'conversation' : '') : (mode === 'channel' ? goChannel('share-of-voice') : goSimple('share-of-voice'))} results={canResults} api={api} />;
   const channelNext = channelTab === 'home' && mode === 'channel' ? channelNeeds(state, can).filter(({ request }) => channelAllowed(request.kind === 'finish-assets' ? 'assets' : request.target)) : [];
   const main = mode === 'channel'
     ? <main className="channel-main" key={`channel-${roleEpoch}-${workspaceKey}`} data-tab={channelTab}>
@@ -1748,8 +1760,8 @@ function StudioApp({ api }) {
         : channelTab === 'home'
         ? <div className="wb-page simple-page"><header className="wb-head"><div><h1>Home</h1><p>{viewer.channelName || 'Your channel'}</p></div></header>
           <MarketAttention briefing={marketBriefing} lead onOpen={openTarget} />
+          {voiceHome}
           <ConversationOpportunities briefing={marketBriefing} compact onOpen={openTarget} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} />
-          {!marketBriefing && voiceHome}
           {channelNext.length > 0 && <section className="wb-card voice-roll-card" aria-labelledby="channel-home-next">
             <h2 id="channel-home-next">Next up</h2>
             <ul className="wb-list">{channelNext.map(({ label, request }) => <li key={label}>
@@ -1765,9 +1777,9 @@ function StudioApp({ api }) {
         : channelTab === 'mychannel'
         ? <ChannelSettings api={api} channelId={viewer.channelId || ''} tabRequest={tourChannelTab} onNotice={setNotice} />
         : channelTab === 'assets'
-        ? <ChannelAssets api={api} web={web} view={channelView} viewer={viewer} busy={busy} action={runAction} cache={channelCache} onCache={(key, url) => setChannelCache((current) => ({ ...current, [key]: url }))} focusThemeId={channelFocus} imagesReady={studioState.capabilities?.imagesConfigured ?? true} editorial={studioState.capabilities?.editorialTrends} />
+        ? <ChannelAssets onTrend={id => openTarget({ kind: 'trend', id })} api={api} web={web} view={channelView} viewer={viewer} busy={busy} action={runAction} cache={channelCache} onCache={(key, url) => setChannelCache((current) => ({ ...current, [key]: url }))} focusThemeId={channelFocus} imagesReady={studioState.capabilities?.imagesConfigured ?? true} editorial={studioState.capabilities?.editorialTrends} />
         : SHARED_PAGES[channelTab] ? renderSharedPage(channelTab)
-          : <ChannelTrends onOpenResults={canResults ? id => openTarget({ kind: 'publication', id }) : undefined} marketBriefing={marketBriefing} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
+          : <ChannelTrends focusReportId={channelDocument?.reportId} focusTab={channelDocument?.tab} onOpenResults={canResults ? id => openTarget({ kind: 'publication', id }) : undefined} marketBriefing={marketBriefing} onOpenVoice={voiceAllowed ? () => goChannel('share-of-voice') : undefined} onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} api={api} view={channelView} viewer={viewer} busy={busy} action={runAction} onboarding imagesReady={studioState.capabilities?.imagesConfigured ?? true} onOpenAssets={(themeId) => goChannel('assets', themeId || '')} onPrefs={(patch) => Promise.resolve(api.setViewPrefs?.(patch)).catch(() => null)} onToast={setNotice} linkOrigin={linkOrigin} focusThemeId={channelTrendFocus} />}</ErrorBoundary>
     </main>
     : mode === 'simple'
       ? <ErrorBoundary page resetKey={`simple:${simpleTab}`}><SimpleMode onAddToBriefing={viewer.creatorPageChannel ? openCreatorBriefing : undefined} key={`simple-${roleEpoch}`} creatingWorkspace={creatingWorkspace} api={api} state={inboxState} meta={meta} busy={busy} loading={loading} notice={notice} error={error} onDismiss={dismiss} action={runAction} background={backgroundLabels} renderPage={renderSimplePage} tab={simpleTab} onTab={goSimple} tabs={simpleTabs} settingsAllowed={settingsAllowed} onOpenClassic={openClassicPage} onNotice={setNotice} onNavSpot={revealNav} spotRoot={() => frameRef.current} shellRequest={shellRequest} onOpenSheets={(workbookId) => openClassicPage('sheets', workbookId ? { workbookId } : {})} onOpenTarget={openTarget} onOpenPrompt={openPrompt} linkOrigin={linkOrigin} shellNav={simpleShellNav} voiceHome={voiceHome} voiceDashboard={voiceDashboard} marketBriefing={marketBriefing} reopenKey={simpleReopen} onRouteDetail={setSimpleDetail} setupPages={nav.setup} onOpenSetup={openNavItem} /></ErrorBoundary>
@@ -1778,7 +1790,7 @@ function StudioApp({ api }) {
           {active === 'playbooks' && <button type="button" className="simple-back tool-parent" onClick={() => navigate('workflows')}><ArrowLeft size={15} aria-hidden="true" />Automations</button>}
           {active === 'runs' && simpleAllowed('home') && <button type="button" className="simple-back tool-parent" onClick={() => goSimple('home')}><ArrowLeft size={15} aria-hidden="true" />Home</button>}
           {(error || notice) && <div className="feedback" onMouseEnter={() => setNoticeHeld(true)} onMouseLeave={() => setNoticeHeld(false)}><StatusBanner error={error} notice={notice} /><Button className="ghost icon-button" aria-label="Dismiss notification" onClick={dismiss}><X size={16} /></Button></div>}
-          {loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" size={26} aria-hidden="true" /><h2>Opening your workspace</h2><p>Loading your research, sheets and reports.</p></div> : <ErrorBoundary page key={active} resetKey={`${active}:${studioView}`}>{content}</ErrorBoundary>}
+          {loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" size={26} aria-hidden="true" /><h2>Opening your workspace</h2><p>Loading your research, sheets and reports.</p></div> : <ErrorBoundary page key={active} resetKey={`${active}:${studioView}`}>{active === 'inbox' || active === 'calendar' ? renderSharedPage(active) : content}</ErrorBoundary>}
         </div>
         {askAllowed && <HelpAssistant api={askApi} open={helpOpen} imagesReady={askImagesReady} copy={settingsAllowed ? {} : { noPictures: `Pictures are off for your team. ${askAdmin} can turn them on.` }} onClose={() => setHelpOpen(false)} page={{ id: active === 'content-studio' ? studioView : active, label: classicTitle || '', layout: 'classic', ...(active === 'content-studio' ? Object.fromEntries(['report', 'folder', 'run', 'trend'].filter((key) => classicContext[key]).map((key) => [key, String(classicContext[key]).slice(0, 160)])) : {}) }} onOpenPage={openHelpPage} onOpenSettings={settingsAllowed ? () => navigate('settings') : undefined} seed={helpSeed} state={state} nav={classicStudioNav} onAction={classicActions.runAiAction} onShow={showClassicTour} />}
       </main>;

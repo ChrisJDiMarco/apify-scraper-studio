@@ -85,11 +85,12 @@ export function parseRoute(hash) {
     const planId = params.get('plan') || '';
     if (ID.test(publicationId)) return { kind: 'page', page: 'calendar', id: publicationId, ...filters };
     if (ID.test(planId)) return { kind: 'page', page: 'calendar', planId };
-    return { kind: 'page', page: 'calendar' };
+    return { kind: 'page', page: 'calendar', section: 'upcoming' };
   }
   if (head === 'results') {
     if (!parts.length) return { kind: 'page', page: 'calendar' };
     if (parts.length !== 1 || !ID.test(parts[0])) return null;
+    if (['conversation','posts'].includes(parts[0])) return { kind: 'page', page: 'calendar', section:parts[0] };
     if (parts[0] === 'upcoming') {
       const planId = new URLSearchParams(query).get('plan') || '';
       return { kind: 'page', page: 'calendar', section: 'upcoming', ...(ID.test(planId) ? { planId } : {}) };
@@ -130,7 +131,7 @@ export function hashForRoute(route) {
       return '#/calendar?' + query.toString();
     }
     if (ID.test(route.planId || '')) return '#/calendar?plan=' + encodeURIComponent(route.planId);
-    return '#/calendar';
+    return '#/results' + (['conversation','posts','upcoming'].includes(route.section) ? '/' + route.section : '');
   }
   if (route.page === 'program' && ID.test(id) && ID.test(String(route.run || ''))) return `#/programs/${encodeURIComponent(id)}/runs/${encodeURIComponent(route.run)}`;
   if (route.page === 'program' && route.section === 'share-of-voice' && ID.test(id)) return `#/programs/${encodeURIComponent(id)}/share-of-conversation`;

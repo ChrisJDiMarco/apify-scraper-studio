@@ -30,17 +30,17 @@ Return JSON only, matching the supplied JSON schema. No markdown, no extra field
 - whyMatters.painPoints: exactly 3 { label, text }. label is the pain point label; text is 1-2 sentences, specific and measurable where possible, referencing real practitioner complaints from the trends data.
 - howToTalk.intro → HOW TO TALK ABOUT IT: 1 paragraph, 3-4 sentences max. Frame how Semrush should discuss this trend externally. Start from the practitioner's reality. Do NOT mention products here.
 - howToTalk.talkingPoints: exactly 3 { label, text }. Give each a specific, descriptive name that captures the strategic angle, e.g. "Citation Economics", "The Grounding Gap", "Budget Justification"; memorable enough to reference in conversation, no generic labels. text is 1-2 sentences.
-- enterpriseAngle.productId → ENTERPRISE ANGLE: the id of one ENTERPRISE product listed below.
-- enterpriseAngle.paragraph: 3-4 sentences max. Frame the trend at enterprise scale — multi-domain portfolios, governance, cross-team workflows, reporting to leadership, brand-level AI visibility — then land on the Enterprise product as the solution. If the trend skews self-serve, still write this section: describe the enterprise-scale version of the same problem honestly, without stretching.
-- enterpriseAngle.capabilities: exactly 3 { name, text } — Key Capabilities of that product from its registry entry; text is one sentence: what it does in context of THIS specific trend.
-- selfServeAngle.productId → SELF-SERVE ANGLE (PLG): the id of one SELF-SERVE toolkit listed below.
-- selfServeAngle.paragraph: 3-4 sentences max. Start from the individual practitioner's or small team's gap, land on the toolkit as the solution.
-- selfServeAngle.keyTools: 3-5 { toolName, text }, each listed in the headline toolkit's own tool table in the registry, using its EXACT name; text is one sentence: what this tool does in context of THIS specific trend. Readers — affiliates especially — send people to the toolkit named in the header, so every Key Tool has to be something they will find inside that toolkit; a tool from another toolkit's table does not belong here even when it fits the trend. Every product and tool in this section must be self-serve — zero Enterprise-segment products or capabilities, zero Semrush One.
-- selfServeAngle.alsoFits → **Also fits:** optional ONE additional self-serve toolkit: productId (a different SELF-SERVE id), toolNames (1-2 of that toolkit's OWN tools, exact names) and text (one sentence naming those tools and their non-overlapping value for THIS trend). This is the place for a second toolkit's tools. If no strong second fit exists, return productId "", toolNames [] and text "".
+- enterpriseAngle.productId → ENTERPRISE ANGLE: the id of one listed ENTERPRISE product if its capabilities directly address the need, otherwise "".
+- enterpriseAngle.paragraph: 3-4 sentences max. Frame the trend at enterprise scale — multi-domain portfolios, governance, cross-team workflows, reporting to leadership, brand-level AI visibility — then explain the product connection only when supported. If the trend skews self-serve, still write this section: describe the enterprise-scale version of the same problem honestly, without stretching.
+- enterpriseAngle.capabilities: [] without a match, otherwise exactly 3 { name, text } — Key Capabilities of that product from its registry entry; text is one sentence: what it does in context of THIS specific trend.
+- selfServeAngle.productId → SELF-SERVE ANGLE (PLG): the id of one listed SELF-SERVE toolkit if its tools directly address the need, otherwise "".
+- selfServeAngle.paragraph: 3-4 sentences max. Start from the individual practitioner's or small team's gap, then explain the product connection only when supported.
+- selfServeAngle.keyTools: [] without a match, otherwise 3-5 { toolName, text }, each listed in the headline toolkit's own tool table in the registry, using its EXACT name; text is one sentence: what this tool does in context of THIS specific trend. Readers — affiliates especially — send people to the toolkit named in the header, so every Key Tool has to be something they will find inside that toolkit; a tool from another toolkit's table does not belong here even when it fits the trend. Every product and tool in this section must be self-serve — zero Enterprise-segment products or capabilities, zero Semrush One.
+- selfServeAngle.alsoFits → **Also fits:** empty when there is no primary match. Otherwise optional ONE additional self-serve toolkit: productId (a different SELF-SERVE id), toolNames (1-2 of that toolkit's OWN tools, exact names) and text (one sentence naming those tools and their non-overlapping value for THIS trend). This is the place for a second toolkit's tools. If no strong second fit exists, return productId "", toolNames [] and text "".
 - headlines: 5. Include a specific number, data point, or practitioner insight from the evidence; concrete and specific to this trend.
 - subheads: 5. Clarify the value, outcome, or tension from the headline.
 - hooks: 5. Lead with a problem, proof point, or practitioner quote from the evidence.
-- ctas.enterprise: exactly 2 [ENT] CTAs, action-oriented, tied to a specific Enterprise capability. ctas.plg: exactly 3 [PLG] CTAs, action-oriented, tied to the SELF-SERVE toolkit or one of its Key Tools named above. Write the CTA text only; the application adds the tags.
+- ctas.enterprise: exactly 2 [ENT] CTAs, action-oriented, tied to a supported Enterprise capability or product-free if no product fits. ctas.plg: exactly 3 [PLG] CTAs, action-oriented, tied to the SELF-SERVE toolkit or its Key Tools, or product-free if no toolkit fits. Write the CTA text only; the application adds the tags.
 - caveats: anything the editor must check before publishing (for example thin evidence or no strong self-serve fit); an empty list if none.
 
 Headlines, subheads, and hooks: 5 each, product-agnostic — NO product names — so every segment can reuse them. The editor selects the best of each.
@@ -68,7 +68,7 @@ SELF-SERVE (PLG) segment (SELF-SERVE ANGLE and Also fits only):
 - Executive Summary + Trend Summary → the # TREND opening and WHAT HAPPENED narrative
 - Top 3 Pain Points → WHY THIS MATTERS pain point bullets
 - Opportunities & Requests + Key Takeaways → HOW TO TALK ABOUT IT narrative + named angle bullets (no products)
-- Pain Points + Technical Details (most-mentioned tools/companies) → inform BOTH product angles: choose the Enterprise product and the self-serve toolkit that each best answer the dominant pain points — judge a toolkit by the tools in its own registry table, since those are the only tools its section can name
+- Pain Points + Technical Details (most-mentioned tools/companies) → inform BOTH product angles: choose a product for a segment only when the registry supports a direct answer to the dominant pain points — judge a toolkit by the tools in its own registry table, since those are the only tools its section can name
 - Top Performing Content + highest-signal quotes → raw material for HEADLINES & HOOKS
 - Aggregate platform stats → EVIDENCE & VALIDATION (verbatim from the ⚠️ PRE-CALCULATED block — never recomputed)
 
@@ -79,7 +79,8 @@ SELF-SERVE (PLG) segment (SELF-SERVE ANGLE and Also fits only):
 - Combined limit: 8 named tools/capabilities across both angles (3 Enterprise + up to 5 self-serve Key Tools). The optional Also fits line may name 1-2 of its own toolkit's tools on top of that
 
 ### Segment Rules
-- ENTERPRISE ANGLE product must be one of: Enterprise AIO
+- Only recommend a product if the trend evidence and registry support the match. If the fit is weak or unclear, use productId "", empty capability or tool lists and empty Also fits fields. Keep that angle and its CTAs product-free and offer practical next steps. Never invent a claim or force a recommendation.
+- Any ENTERPRISE ANGLE product must be one of: Enterprise AIO
 - SELF-SERVE ANGLE products and tools must ALL be self-serve (PLG) — never an Enterprise-segment product, never Semrush One
 - Both angles are MANDATORY in every report. Never merge them, never omit one, never let a product cross segments
 - The SELF-SERVE ANGLE always opens with the literal line: *Affiliate-safe: this section references self-serve toolkits and tools only.*
@@ -280,8 +281,8 @@ https://docs.example.com/trends/1
 □ NO "TL;DR" label — the trend summary lives in WHAT HAPPENED
 □ WHY THIS MATTERS has an editorial intro paragraph + 3 pain point bullets
 □ HOW TO TALK ABOUT IT has ZERO product mentions or product names
-□ ENTERPRISE ANGLE present — product is one of: Enterprise AIO — one paragraph + exactly 3 Key Capabilities — linked to its own registry URL
-□ SELF-SERVE ANGLE (PLG) present — opens with the affiliate-safe line — one paragraph + 3-5 Key Tools — every product and tool self-serve — linked to its own registry URL
+□ ENTERPRISE ANGLE present — product-free when no match, otherwise product is one of: Enterprise AIO — one paragraph + exactly 3 Key Capabilities — linked to its own registry URL
+□ SELF-SERVE ANGLE (PLG) present — opens with the affiliate-safe line — product-free when no match, otherwise one paragraph + 3-5 Key Tools — every product and tool self-serve — linked to its own registry URL
 □ Look up each SELF-SERVE Key Tool in the Registry: it must appear in the headline toolkit's own table. Replace any that don't; a second toolkit may appear only on the Also fits line
 □ No product appears in both angles; combined named tools/capabilities across both angles ≤ 8 (Also fits tools not counted)
 □ Headlines/subheads/hooks: 5 each, product-agnostic (no product names)

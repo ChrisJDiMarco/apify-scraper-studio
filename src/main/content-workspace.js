@@ -32,9 +32,10 @@ const imageFormatSizes = require('../shared/image-format-sizes.json');
 const brandImages = () => require('../shared/brand-images');
 // Reports edited in the studio: Markdown → safe HTML for the edited copy's page.
 const { markdownToHtml, splitTitle } = require('./markdown-html');
+const { assetExcerpt } = require('../shared/asset-draft');
 // Prompt Library (SPEC-2 §A): saved prompt versions per workspace; each run keeps its own copy (input.prompts).
 const { createPromptStore } = require('./prompt-store');
-const { snapshotBlocks, REGISTRY: PROMPT_REGISTRY } = require('../shared/prompt-template');
+const { snapshotBlocks, defaultsFor, hashOf, REGISTRY: PROMPT_REGISTRY } = require('../shared/prompt-template');
 const promptLabModule = () => require('./prompt-lab');
 // The written channel assets that have their own task in Model routing (src/shared/ai-tasks.json).
 const KIT_TEXT_TASKS = new Set(require('../shared/ai-tasks.json').tasks.filter(task => task.group === 'assets').map(task => task.id));
@@ -219,7 +220,15 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const pictures = deliverableIds.some(id => kindOf(id) === 'image'); const video = isKit && deliverableIds.some(id => kindOf(id) === 'video');
     return ['assets.shared', ...new Set(deliverableIds.filter(isTextDeliverable).map(id => `assets.${customChannels.baseDeliverableId(id)}`)), ...(pictures || video ? ['pictures.direction'] : []), ...(pictures ? ['pictures.variations', ...(isKit ? ['pictures.kit-brief', 'pictures.kit-image'] : ['pictures.content-image'])] : []), ...(video ? ['video.brief', 'video.clip'] : []), ...(isKit ? ['system.repair'] : [])].filter(id => PROMPT_IDS.has(id));
   }
-  const promptSnapshot = (w, ids) => prompts.snapshot(w.id, w.editionId, ids);
+  function promptSnapshot(w, ids, editionId = w.editionId) {
+    if (editionId === w.editionId) return prompts.snapshot(w.id, editionId, ids);
+    // A separate program brand in a Semrush workspace uses general defaults. Neither the
+    // Semrush blocks nor this workspace's customizations should steer the other brand.
+    return Object.fromEntries(ids.map(promptId => {
+      const blocks = defaultsFor(promptId, editionId);
+      return [promptId, { version: 0, custom: false, hash: hashOf(blocks), blocks }];
+    }));
+  }
   const pickPrompts = (snapshot, ids) => Object.fromEntries(Object.entries(snapshot || {}).filter(([promptId]) => ids.includes(promptId)));
   // A run's channel knowledge, { channelKnowledge: { [deliverableId]: text } }, for the deliverables whose channel has notes.
   function channelKnowledgeInput(w, deliverableIds = []) {
@@ -582,8 +591,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     return /^workflow-[a-zA-Z0-9_-]{1,170}$/.test(link.id) && /^wfrun-[a-zA-Z0-9_-]{1,170}$/.test(link.runId) ? link : null;
   }
   // A research run's cost includes its report runs and a quick scan's trends report (ownCostUsd is its own).
+  const displayRun = require('./trend-sources').createTrendProjection((id, name) => read(runPath(safeId(id), name)));
   function publicRun(run) {
-    const value = withoutAsk(copy(run));
+    const value = withoutAsk(copy(displayRun(run)));
     if (run.type === 'research') {
       value.ownCostUsd = run.costUsd;
       for (const link of value.reportRunIds || []) delete link.budgetAttempt;
@@ -820,27 +830,41 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       // Research reports skip the generic content plan: the Golden Thread report builders own
       // their prompts, schemas and validation, and the toolkit is generated from the report.
       const deliverables = ['evidence-report', 'editorial-toolkit'].map(key => content.CONTENT_DELIVERABLES.find(d => d.id === key));
-      const docs = w.referenceDocs || [];
-      // Report runs write with the prompts their research run started with (its input.prompts); older runs have none.
-      let parentPrompts = null; if (payload.researchRunId) { try { parentPrompts = read(file(payload.researchRunId, 'input.json')).prompts || null; } catch (_) { parentPrompts = null; } }
-      const reportPrompts = pickPrompts(parentPrompts, REPORT_PROMPTS); const hasPrompts = Object.keys(reportPrompts).length > 0;
-      const brand = brandFor(w, payload.researchRunId ? programOfRun(payload.researchRunId) : '');
-      const input = { editionId: w.editionId, source, brandKnowledge: brand.brandKnowledge, productRegistry: brand.productRegistry, referenceDocs: brand.referenceDocs, enterpriseProducts: brand.enterpriseProducts, deliverableIds: deliverables.map(d => d.id), research: true, ...(hasPrompts ? { prompts: reportPrompts } : {}) };
-      const warnings = [...(!w.products?.length ? ['No product registry is loaded, so the toolkit’s Enterprise and self-serve angles will state the gap instead of naming products.'] : []), ...(!docs.some(doc => doc.kind === 'registry') && w.products?.length ? ['The toolkit uses the structured registry; add the registry document for the model’s full tool descriptions.'] : [])];
-      const run = { id: id('content'), workspaceId: w.id, type: 'content', title: source.title || 'Research report', sourceAssetId: undefined, researchRunId: payload.researchRunId, themeId: payload.themeId, ...createdBy, status: 'queued', stage: 'content', createdAt: stamp(), maxBudgetUsd: budget(payload.maxBudgetUsd ?? 5), reservedUsd: 0, costUsd: 0, receipts: [], warnings, ai: payload.ai || null, ...(hasPrompts ? { prompts: promptRecord(reportPrompts) } : {}), jobs: deliverables.map(d => ({ id: d.id, label: w.editionId === 'semrush' && d.id === 'evidence-report' ? 'Comprehensive trends report' : d.id === 'editorial-toolkit' ? 'Editorial toolkit brief' : d.label, kind: 'text', status: 'queued' })) };
+      const brand = parentReport?.brand || brandFor(w, payload.researchRunId ? programOfRun(payload.researchRunId) : '');
+      const { editionId, brandKnowledge, productRegistry, referenceDocs, enterpriseProducts } = brand;
+      // Use the scan's saved instructions, except for a legacy snapshot from a different edition.
+      let parentInput = null;
+      if (payload.researchRunId) {
+        try { parentInput = read(file(payload.researchRunId, 'input.json')); } catch (_) { /* Older runs can have no prompt snapshot. */ }
+      }
+      const reportPrompts = editionId === (parentInput?.editionId || w.editionId)
+        ? pickPrompts(parentInput?.prompts, REPORT_PROMPTS) : promptSnapshot(w, REPORT_PROMPTS, editionId);
+      const hasPrompts = Object.keys(reportPrompts).length > 0;
+      const input = { editionId, source, brandKnowledge, productRegistry, referenceDocs, enterpriseProducts, deliverableIds: deliverables.map(d => d.id), research: true, ...(hasPrompts ? { prompts: reportPrompts } : {}) };
+      const warnings = [];
+      if (editionId === 'semrush' && !referenceDocs.some(doc => doc.kind === 'registry')) {
+        warnings.push(productRegistry.length
+          ? 'The toolkit uses the structured registry; add the registry document for the model’s full tool descriptions.'
+          : 'No product registry is loaded, so the toolkit’s Enterprise and self-serve angles will state the gap instead of naming products.');
+      }
+      const run = { id: id('content'), workspaceId: w.id, type: 'content', title: source.title || 'Research report', sourceAssetId: undefined, researchRunId: payload.researchRunId, themeId: payload.themeId, ...createdBy, status: 'queued', stage: 'content', createdAt: stamp(), maxBudgetUsd: budget(payload.maxBudgetUsd ?? 5), reservedUsd: 0, costUsd: 0, receipts: [], warnings, ai: payload.ai || null, ...(hasPrompts ? { prompts: promptRecord(reportPrompts) } : {}), jobs: deliverables.map(d => ({ id: d.id, label: editionId === 'semrush' && d.id === 'evidence-report' ? 'Comprehensive trends report' : d.id === 'editorial-toolkit' ? 'Editorial toolkit brief' : d.label, kind: 'text', status: 'queued' })) };
       delete run.sourceAssetId;
       write(file(run.id, 'input.json'), input); state.contentRuns.unshift(run);
       if (parentReport) {
         const { parent, allocation } = parentReport;
+        if (parentReport.automatic) run.automaticEditorialReport = true;
         const link = { themeId: run.themeId, runId: run.id };
+        if (parent.toolkitOmissions) delete parent.toolkitOmissions[run.themeId];
         parent.reportRunIds = [...parent.reportRunIds.filter(entry => entry.themeId !== link.themeId), link];
         reserveReportAttempt(parent, link, run, allocation);
       } else save();
       return run;
     }
-    const snapshot = promptSnapshot(w, assetPromptIds((Array.isArray(payload.deliverableIds) ? payload.deliverableIds : []).filter(key => typeof key === 'string')));
+    const brand = brandFor(w, source.kind === 'report' && source.id ? programOfAsset(source.id) : '');
+    const writing = writingWorkspace(w, brand);
+    const snapshot = promptSnapshot(w, assetPromptIds((Array.isArray(payload.deliverableIds) ? payload.deliverableIds : []).filter(key => typeof key === 'string')), brand.editionId);
     const chosen = (Array.isArray(payload.deliverableIds) ? payload.deliverableIds : []).map(key => content.CONTENT_DELIVERABLES.find(d => d.id === key)).filter(Boolean);
-    const customOffered = new Set(kit().kitDeliverableIds(w.editionId));
+    const customOffered = new Set(kit().kitDeliverableIds(brand.editionId));
     if (chosen.some(d => (d.aliasOf || d.customType) && !customOffered.has(d.id))) throw new Error('Choose available asset types from this workspace.');
     if (chosen.some(d => d.kitOnly)) throw new Error('Short videos are made in a set of channel assets.');
     // Pictures keep the brand reference images in Settings when the run starts (a copy in the run folder), so a retry
@@ -848,9 +872,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const runId = id('content'); const pictures = chosen.filter(d => d.kind === 'image');
     let references = { summary: {}, roles: {} };
     try {
-      if (pictures.length) references = snapshotRunReferences({ id: runId }, w, pictures);
-      const brand = brandFor(w, source.kind === 'report' && source.id ? programOfAsset(source.id) : '');
-      const input = { editionId: w.editionId, source, brandKnowledge: brand.brandKnowledge, productRegistry: brand.productRegistry, deliverableIds: payload.deliverableIds, imageVariants: payload.imageVariants, prompts: snapshot, ...assetTypeInput(w, payload.deliverableIds), ...channelKnowledgeInput(w, payload.deliverableIds), ...(Object.keys(references.roles).length ? { references: references.roles } : {}) };
+      if (pictures.length) references = snapshotRunReferences({ id: runId }, writing, pictures);
+      const input = { editionId: brand.editionId, source, brandKnowledge: brand.brandKnowledge, productRegistry: brand.productRegistry, deliverableIds: payload.deliverableIds, imageVariants: payload.imageVariants, prompts: snapshot, ...assetTypeInput(w, payload.deliverableIds), ...channelKnowledgeInput(writing, payload.deliverableIds), ...(Object.keys(references.roles).length ? { references: references.roles } : {}) };
       const plan = content.buildContentPlan(input); const run = { id: runId, workspaceId: w.id, type: 'content', title: source.title || 'Content campaign', ...(source.kind === 'report' && source.id ? { sourceAssetId: source.id } : {}), ...createdBy, status: 'queued', stage: 'content', createdAt: stamp(), maxBudgetUsd: budget(payload.maxBudgetUsd ?? 5), reservedUsd: 0, costUsd: 0, receipts: [], warnings: plan.warnings, prompts: promptRecord(snapshot), ai: { version: 2, routing: routing.snapshot(['create.drafts', ...(pictures.length ? ['pictures.content-image'] : [])]) }, ...(Object.keys(references.summary).length ? { references: references.summary } : {}), jobs: plan.deliverables.map(d => ({ id: d.id, label: d.label, kind: d.kind, status: 'queued' })) };
       write(file(run.id, 'input.json'), input); state.contentRuns.unshift(run); save(); return run;
     } catch (error) { if (pictures.length) { try { fs.rmSync(path.join(root, 'runs', runId), { recursive: true, force: true }); } catch (_) { /* the error that stopped the run is the one to report */ } } throw error; }
@@ -911,7 +934,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     }));
   }
   function kitPlan(payload = {}) {
-    const w = workspace(payload.workspaceId); const picked = kitSource(payload.source);
+    const owner = workspace(payload.workspaceId); const picked = kitSource(payload.source);
+    const brand = brandFor(owner, picked.reportAssetId ? programOfAsset(picked.reportAssetId) : '');
+    const w = writingWorkspace(owner, brand);
     const imagesReady = picturesReady(); const videoReady = videosReady();
     const offered = kit().kitDeliverableIds(w.editionId); const kindOf = id => content.CONTENT_DELIVERABLES.find(d => d.id === id).kind;
     // A short video is never in the default set: it takes minutes and costs dollars, so someone ticks it on purpose.
@@ -925,10 +950,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     if (!videoReady && deliverableIds.some(id => kindOf(id) === 'video')) throw new Error('Connect fal.ai in Settings, AI connections to make videos, or leave the video out.');
     // One snapshot of every offered asset's prompts prices the plan and becomes the run's copy (only the chosen ones), so
     // the estimate someone approves is built from the same text the run writes with.
-    const promptsAll = promptSnapshot(w, assetPromptIds(offered, { kit: true }));
+    const promptsAll = promptSnapshot(owner, assetPromptIds(offered, { kit: true }), brand.editionId);
     // Notes a workflow's assets step adds for the writers (only when there are some, so other kits keep their exact input).
     const teamNotes = payload.teamNotes === undefined || payload.teamNotes === '' ? '' : require('../shared/workflow-core').notesText(payload.teamNotes, 'teamNotes');
-    const brand = brandFor(w, picked.source?.kind === 'report' && picked.source.id ? programOfAsset(picked.source.id) : '');
     const input = { editionId: w.editionId, source: picked.source, brandKnowledge: brand.brandKnowledge, productRegistry: brand.productRegistry, deliverableIds, imageVariants: 3, prompts: pickPrompts(promptsAll, assetPromptIds(deliverableIds, { kit: true })), ...(teamNotes ? { teamNotes } : {}), ...assetTypeInput(w, deliverableIds), ...channelKnowledgeInput(w, deliverableIds) };
     const plan = content.buildContentPlan(input);
     const ai = kitAiNow(w);
@@ -1069,7 +1093,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   }
   function saveTextAsset(run, deliverable, output) {
     const asset = { id: id('asset'), workspaceId: run.workspaceId, runId: run.id, deliverableId: deliverable.id, title: output.title, kind: 'text', channel: deliverable.channel, format: deliverable.extension || 'markdown', createdAt: stamp(), reviewStatus: 'draft' };
-    write(file(run.id, `${asset.id}.json`), output); fs.writeFileSync(file(run.id, `${asset.id}.md`), content.renderContentExport(output)); fs.writeFileSync(file(run.id, `${asset.id}.html`), content.renderContentExport(output, { format: 'html' })); state.assets.unshift(asset); assetChanged(asset, 'created'); return asset;
+    write(file(run.id, `${asset.id}.json`), output); fs.writeFileSync(file(run.id, `${asset.id}.md`), content.renderContentExport(output)); fs.writeFileSync(file(run.id, `${asset.id}.html`), content.renderContentExport(output, { format: 'html' })); state.assets.unshift(asset);
+    // Background editorial drafts stay local until someone explicitly edits or exports them.
+    if (!run.automaticEditorialReport) assetChanged(asset, 'created');
+    return asset;
   }
   const knownCost = receipt => Number.isFinite(receipt?.costUsd) && receipt.costUsd >= 0;
   const promptHash = (deliverable, index) => createHash('sha256').update(deliverable.variantPrompts?.[index] || deliverable.prompt || '').digest('hex');
@@ -1239,7 +1266,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           if (!run.kit) throw new Error('Short videos are made in a set of channel assets.');
           await performVideo(run, job, deliverable, input);
         } else {
-          const validate = raw => content.validateContentOutput(raw, { deliverable, source: input.source, productRegistry: input.productRegistry, editionId: input.editionId });
+          const validate = raw => content.validateContentOutput(raw, { deliverable, source: input.source, brandKnowledge: input.brandKnowledge, productRegistry: input.productRegistry, editionId: input.editionId });
           // A kit asset gets one repair attempt when its draft fails the checks, as research stages do.
           const task = runTask(run, run.kit ? kitTextTask(job.id) : 'create.drafts');
           const output = run.kit
@@ -1417,11 +1444,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   // Planning cost of one call with a resolved task's price (an OpenRouter model's live price, say).
   const priceOptions = (task) => (task?.price?.basis === 'tokens' && task.price.known ? { price: task.price, reasoning: task.price.reasoning !== false } : {});
   const estimateCall = ({ model, effort, task }, prompt, outputTokens) => research.callCost(model, effort, research.estimateTokens(prompt.length), outputTokens, priceOptions(task));
-  function editionFor(run) {
+  function editionFor(run, program) {
     const w = state.workspaces.find(row => row.id === run.workspaceId) || {};
     // A program with its own brand (D3) researches for that brand, without the workspace's taxonomy.
-    const own = ownBrandOf(run.programId);
-    return { editionId: w.editionId || 'general', brandName: own ? own.name : w.knowledge?.name || w.name || '', workspace: w, taxonomy: own ? null : w.taxonomy || null };
+    const own = program?.brand?.mode === 'own' ? program.brand : ownBrandOf(run.programId);
+    return { editionId: own ? 'general' : w.editionId || 'general', brandName: own ? own.name : w.knowledge?.name || w.name || '', workspace: w, taxonomy: own ? null : w.taxonomy || null };
   }
   // A program's own brand (research-program.js programBrand), or null when it uses the workspace's.
   function ownBrandOf(programId) {
@@ -1433,11 +1460,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   const programOfAsset = (assetId) => require('./program-scope').indexStudio({ researchRuns: state.researchRuns, contentRuns: state.contentRuns, assets: state.assets }).ofAsset(assetId);
   // What a report or channel asset is written with: the workspace's brand knowledge, products, reference documents and
   // Enterprise products, or, for a program with its own brand, that brand alone (no registry, documents or products).
-  function brandFor(w, programId) {
-    const own = ownBrandOf(programId);
-    if (!own) return { brandKnowledge: copy(w.knowledge), productRegistry: copy(w.products), referenceDocs: copy(w.referenceDocs || []), enterpriseProducts: copy(w.enterpriseProducts || (w.editionId === 'semrush' ? SEMRUSH_ENTERPRISE_PRODUCTS : [])) };
-    const knowledge = { editionId: w.editionId, name: own.name, audience: own.audience || '', positioning: own.positioning || '', voice: own.voice || '', forbiddenClaims: own.forbiddenClaims || '', editorialRules: own.editorialRules || '', version: 'program' };
-    return { brandKnowledge: knowledge, productRegistry: [], referenceDocs: [], enterpriseProducts: [], ownBrand: own };
+  function brandFor(w, programId, own = ownBrandOf(programId)) {
+    if (!own) return { editionId: w.editionId, brandKnowledge: copy(w.knowledge), productRegistry: copy(w.products), referenceDocs: copy(w.referenceDocs || []), enterpriseProducts: copy(w.enterpriseProducts || (w.editionId === 'semrush' ? SEMRUSH_ENTERPRISE_PRODUCTS : [])) };
+    const knowledge = { editionId: 'general', name: own.name, audience: own.audience || '', positioning: own.positioning || '', voice: own.voice || '', forbiddenClaims: own.forbiddenClaims || '', editorialRules: own.editorialRules || '', version: 'program' };
+    return { editionId: 'general', brandKnowledge: knowledge, productRegistry: [], referenceDocs: [], enterpriseProducts: [], ownBrand: own };
+  }
+  // Keep channel notes and image references from the workspace's brand out of another brand's drafts.
+  function writingWorkspace(owner, brand) {
+    return brand.ownBrand ? { ...owner, editionId: brand.editionId, channelKnowledge: {}, brandImages: [] } : owner;
   }
   function activeRepository(workspaceId) {
     return state.themes.filter(theme => theme.workspaceId === workspaceId && theme.status !== 'archived').sort((a, b) => String(b.lastDetectedAt || b.updatedAt || '').localeCompare(String(a.lastDetectedAt || a.updatedAt || ''))).slice(0, 150);
@@ -1474,6 +1504,20 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       finishBrowseableResearch(run);
       save();
       runEvent(run, surfaced.length ? 'trends-ready' : 'no-trends');
+      // Queue only recommendations from this discovery. The browseable scan and its schedule
+      // are complete even if a draft fails. Saving a link and budget hold precedes each AI call.
+      if (editorialTrends && !run.origin && !run.workflow && !workspace(run.workspaceId, false).marketDemo) {
+        for (const [index, theme] of surfaced.entries()) {
+          if (stopped.has(run.id) || shuttingDown || isDraining()) break;
+          try {
+            writeEditorialReport(run, theme.id, { program, items: evidence.items, remaining: surfaced.length - index });
+          } catch (error) {
+            run.toolkitOmissions ||= {};
+            run.toolkitOmissions[theme.id] = error.omission || 'unavailable';
+            run.warnings = [...new Set([...(run.warnings || []), `Could not start the toolkit for “${theme.name}”. ${safeError(error)}`])];
+          }
+        }
+      }
     };
     const checkNews = !quick || run.quickScan?.breakingNews === true;
     // A scan started from Ask AI says so in that conversation (scan-empty: nothing to read or found; scan-finished: trends
@@ -1534,7 +1578,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       save(); runEvent(run, 'no-trends'); return;
     }
     if (!discovery.batches.length) throw new Error('No evidence met the discovery engagement thresholds. Widen the date window or lower the thresholds and start a new run.');
-    const edition = editionFor(run); const settings = stageAi(run, 'discovery');
+    const edition = editionFor(run, program); const settings = stageAi(run, 'discovery');
+    if (edition.editionId !== (input.editionId || edition.workspace.editionId)) input.prompts = null;
     run.stage = 'discovery'; run.discoveryProgress = { completed: 0, total: discovery.batches.length }; save();
     const byBatch = new Map();
     // Lanes run per platform (X → LinkedIn → Reddit), 200 posts per batch, several batches at once.
@@ -1579,7 +1624,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       catch (error) { throw unusableStep(run, error, 'Theme synthesis', `All ${discovery.batches.length} discovery batches are saved and won't be paid for again.`); }
       write(synthesisCache, synthesized);
     }
-    let themes = synthesized.themes;
+    const citationPosts = new Map(evidence.items.map(post => [post.id, post]));
+    let themes = synthesized.themes.map(theme => ({ ...theme,
+      sourceGroups: require('./trend-sources').sourceGroups(theme, merged, citationPosts),
+    }));
     let previousEvidence = new Set();
     // n8n "Match Themes": compare against the active repository; a match keeps the tracked theme's
     // stable ID (so velocity accrues) and the cleaner of the two names. Quick scans skip it: they never join the repository.
@@ -1732,7 +1780,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       state.detections.push({ workspaceId: run.workspaceId, themeId: theme.id, runId: run.id, name: theme.name, detectedAt: now, origin });
       if (origin === 'quick-scan') continue;
       const previous = state.themes.find(row => row.workspaceId === run.workspaceId && row.id === theme.id);
-      const { candidateIds: _c, evidenceIds: _e, runId: _r, breakingNews: _news, ...fields } = theme;
+      const { sourceGroups: _groups, candidateIds: _c, evidenceIds: _e, runId: _r, breakingNews: _news, ...fields } = theme;
       const entry = { ...(previous || {}), ...fields, workspaceId: run.workspaceId, status: previous?.status === 'archived' && theme.editorial?.kind !== 'watch' ? 'active' : previous?.status || 'active', firstDetectedAt: previous?.firstDetectedAt || now, lastDetectedAt: now, detectionCount: theme.scoring.count, lastRunId: run.id, evidenceCount: theme.evidenceCount, updatedAt: now };
       state.themes = state.themes.filter(row => !(row.workspaceId === run.workspaceId && row.id === theme.id)); state.themes.push(entry);
     }
@@ -1890,7 +1938,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const input = read(file(run.id, 'input.json')); const program = runProgram(input); const evidence = read(file(run.id, 'evidence.json'));
     const { batches } = research.buildAssignmentBatches({ runId: run.id, items: evidence.items, batchSize: program.taggingBatchSize, batchSizes: program.taggingBatchSizes });
     // The tagging prompt's text travels with the edition fields into taggingPrompt (and its missing-posts retry).
-    const edition = { ...editionFor(run), blocks: snapshotBlocks(input.prompts, 'research.tagging') }; const settings = stageAi(run, 'tagging');
+    const edition = editionFor(run, program);
+    edition.blocks = edition.editionId === (input.editionId || edition.workspace.editionId) ? snapshotBlocks(input.prompts, 'research.tagging') : null; const settings = stageAi(run, 'tagging');
     run.stage = 'classification'; run.assignmentProgress = { completed: 0, total: batches.length }; save();
     const byBatch = new Map();
     await pool(batches, settings.concurrency, async batch => { check(run); byBatch.set(batch.id, (await classifyBatch(run, program, batch, settings, edition)).assignments); run.assignmentProgress.completed++; save(run); });
@@ -1931,7 +1980,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         continue;
       }
       if (!selection.coverage.matchedCount) { run.warnings = [...new Set([...(run.warnings || []), `No posts were tagged to “${theme.name}”, so its reports were skipped.`])]; continue; }
-      const estimate = reportEstimate(reportSettings, selection);
+      const estimate = reportEstimate(reportSettings, selection, toolkitTask);
       const allocation = unmetered ? 0 : unusedThemeShare(run, remainingThemes);
       if (!unmetered && allocation < Math.min(estimate, 1)) throw new Error(`Not enough AI budget remains for the paired reports (about $${estimate.toFixed(2)} each). Increase the run budget before retrying.`);
       const reportRun = startPairedReport(run, theme, selection, program, allocation);
@@ -1950,17 +1999,23 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const written = (run.reportRunIds || []).map(entry => ({ entry, child: state.contentRuns.find(r => r.id === entry.runId) })).filter(({ child }) => child?.status === 'succeeded');
     if (written.length) runEvent(run, 'reports-ready', { reports: written.map(({ entry, child }) => { const own = state.assets.filter(asset => asset.runId === child.id && asset.kind === 'text'); const asset = own.find(row => row.deliverableId === 'evidence-report') || own[0]; return asset ? { assetId: asset.id, title: asset.title, themeId: entry.themeId, themeName: (run.themes || []).find(theme => theme.id === entry.themeId)?.name || child.title || '', createdAt: asset.createdAt } : null; }).filter(Boolean) });
   }
-  function startPairedReport(run, theme, selection, program, allocation, by) {
+  function startPairedReport(run, theme, selection, program, allocation, by, automatic = false) {
     const w = workspace(run.workspaceId, false);
     const reportSettings = stageAi(run, 'reports'); const toolkitTask = runTask(run, 'reports.editorial-toolkit');
     const editorial = theme.editorial;
-    const payload = { ...(editorial ? { editorial } : {}), theme: { id: theme.id, name: theme.name, description: theme.description, matchingKeywords: theme.matchingKeywords, matchingCriteria: theme.matchingCriteria, negativeCriteria: theme.negativeCriteria, novelty: theme.novelty, taxonomyCategory: theme.taxonomyCategory }, selection, brandName: ownBrandOf(program.id) ? ownBrandOf(program.id).name : w.editionId === 'semrush' ? 'Semrush' : (w.knowledge?.name || w.name), analysisFocus: ownBrandOf(program.id) ? (program.query || ownBrandOf(program.id).audience || '') : w.editionId === 'semrush' ? 'SEO Trends' : (program.query || w.knowledge?.audience || ''), targetAudience: ownBrandOf(program.id) ? (ownBrandOf(program.id).audience || '') : w.editionId === 'semrush' ? 'SEO Professionals' : (w.knowledge?.audience || ''), ...(program.notes?.reports ? { notes: program.notes.reports } : {}) };
+    const brand = brandFor(w, program.id, program.brand?.mode === 'own' ? program.brand : undefined);
+    const semrush = brand.editionId === 'semrush';
+    const payload = { ...(editorial ? { editorial } : {}), theme: { id: theme.id, name: theme.name, description: theme.description, matchingKeywords: theme.matchingKeywords, matchingCriteria: theme.matchingCriteria, negativeCriteria: theme.negativeCriteria, novelty: theme.novelty, taxonomyCategory: theme.taxonomyCategory }, selection,
+      brandName: brand.brandKnowledge.name || (semrush ? 'Semrush' : w.name),
+      analysisFocus: program.query || (semrush ? 'SEO Trends' : brand.brandKnowledge.audience || ''),
+      targetAudience: brand.brandKnowledge.audience || (semrush ? 'SEO Professionals' : ''),
+      ...(program.notes?.reports ? { notes: program.notes.reports } : {}) };
     const source = { kind: 'research-theme', id: `${run.id}-${theme.id}`, title: theme.name, text: `${theme.name}: ${theme.description}`, evidence: selection.posts.map(post => ({ id: post.id, text: post.text, url: post.url, platform: post.platform, author: post.author, publishedAt: post.date || post.publishedAt || '' })), research: payload };
-    const reportRun = newContentRun({ source, maxBudgetUsd: Math.max(.01, allocation), researchRunId: run.id, themeId: theme.id, ai: { model: reportSettings.model, effort: reportSettings.effort, version: 2, routing: { 'reports.trends-report': reportSettings.task, 'reports.editorial-toolkit': toolkitTask } } }, w, by || run.createdBy || null, { parent: run, allocation });
+    const reportRun = newContentRun({ source, maxBudgetUsd: Math.max(.01, allocation), researchRunId: run.id, themeId: theme.id, ai: { model: reportSettings.model, effort: reportSettings.effort, version: 2, routing: { 'reports.trends-report': reportSettings.task, 'reports.editorial-toolkit': toolkitTask } } }, w, by || run.createdBy || null, { parent: run, allocation, automatic, brand });
     launchReportAttempt(run, run.reportRunIds.find(entry => entry.runId === reportRun.id), reportRun);
     return reportRun;
   }
-  function writeEditorialReport(run, themeId) {
+  function writeEditorialReport(run, themeId, automatic = null) {
     if (state.workspaces.find(row => row.id === run.workspaceId)?.marketDemo) throw new Error('Sample trends are for previewing the workflow.');
     if (run.type !== 'research' || run.decisions?.[themeId] !== 'approved') throw new Error('Reports are available for surfaced trends.');
     const theme = run.themes.find(row => row.id === themeId);
@@ -1969,41 +2024,58 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const link = findReportLink(run, themeId);
     const existing = reportChild(run, link);
     if (existing) return publicRun(existing);
-    const input = read(file(run.id, 'input.json'));
-    const items = read(file(run.id, 'evidence.json')).items || [];
+    const program = automatic?.program || runProgram(read(file(run.id, 'input.json')));
+    const items = automatic?.items || read(file(run.id, 'evidence.json')).items || [];
     const cited = new Set(theme.evidenceIds || []);
     const assignments = items.filter(item => cited.has(item.id)).map(item => ({
       itemId: item.id, themeId, status: 'accepted', reason: 'Cited in the saved trend evidence.',
     }));
     const selection = reports().selectThemeEvidence({ theme, items, assignments });
-    if (!selection.posts.length) throw new Error('This trend has no saved source evidence for a report.');
+    if (!selection.posts.length) throw Object.assign(new Error('This trend has no saved source evidence for a report.'), { omission: 'evidence' });
     const reportSettings = stageAi(run, 'reports');
-    const unmetered = reportSettings.task?.metered === false && runTask(run, 'reports.editorial-toolkit')?.metered === false;
-    const estimate = reportEstimate(reportSettings, selection);
-    const allocation = unmetered ? 0 : Math.min(unspentReportBudget(run), Math.max(.01, cents(estimate * 2)));
-    if (!unmetered && allocation < Math.min(estimate, 1)) throw new Error('The research run has too little AI budget left to write this report.');
-    return publicRun(startPairedReport(run, theme, selection, runProgram(input), allocation, who()));
+    const toolkitTask = runTask(run, 'reports.editorial-toolkit');
+    const unmetered = reportSettings.task?.metered === false && toolkitTask?.metered === false;
+    const estimate = reportEstimate(reportSettings, selection, toolkitTask);
+    // Split the remainder across this scan's recommendations. If a full set won't fit,
+    // prioritize the highest-ranked trends without borrowing from a different scan.
+    const minimum = Math.min(estimate, 1);
+    const share = automatic ? Math.max(Math.ceil(minimum * 100) / 100, unusedThemeShare(run, automatic.remaining)) : unspentReportBudget(run);
+    const allocation = unmetered ? 0 : Math.min(unspentReportBudget(run), share, Math.max(.01, cents(estimate * 2)));
+    if (!unmetered && allocation < minimum) throw Object.assign(new Error('The research run has too little AI budget left to write this report.'), { omission: 'budget' });
+    return publicRun(startPairedReport(run, theme, selection, program, allocation, automatic ? run.createdBy : who(), Boolean(automatic)));
   }
-  function reportEstimate(settings, selection) {
+  function reportEstimate(settings, selection, toolkitTask = settings.task) {
     const characters = (selection.posts || []).reduce((sum, post) => sum + String(post.text || '').length + 260, 0) + 12000;
-    return research.callCost(settings.model, settings.effort, research.estimateTokens(characters), STAGE_OUTPUT_TOKENS.report, priceOptions(settings.task)) + research.callCost(settings.model, settings.effort, 38000, STAGE_OUTPUT_TOKENS.toolkit, priceOptions(settings.task));
+    const report = settings.task?.metered === false ? 0 : research.callCost(settings.model, settings.effort, research.estimateTokens(characters), STAGE_OUTPUT_TOKENS.report, priceOptions(settings.task));
+    const toolkit = toolkitTask?.metered === false ? 0 : research.callCost(toolkitTask?.model || settings.model, toolkitTask?.effort || settings.effort, 38000, STAGE_OUTPUT_TOKENS.toolkit, priceOptions(toolkitTask));
+    return report + toolkit;
+  }
+  function reportBrandContext(input) {
+    // Older own-brand report inputs stored the workspace edition. Do not reintroduce its
+    // instructions on retry or when previewing the latest report in the Prompt Library.
+    const { brandKnowledge } = input;
+    const editionId = brandKnowledge?.version === 'program' ? 'general' : input.editionId;
+    return { editionId, brandKnowledge: brandKnowledge && { ...brandKnowledge, editionId } };
   }
   function pairedReportWork(run, input, job) {
     const { research: payload } = input.source; const lib = reports();
     const report = job.id === 'evidence-report';
     const taskId = report ? 'reports.trends-report' : 'reports.editorial-toolkit';
     const task = runTask(run, taskId); const settings = { model: task.model, effort: task.effort, task };
-    const blocks = snapshotBlocks(input.prompts, taskId);
+    const brand = reportBrandContext(input);
+    const common = { ...brand, theme: payload.theme, brandName: payload.brandName, analysisFocus: payload.analysisFocus,
+      targetAudience: payload.targetAudience, notes: payload.notes || '',
+      blocks: brand.editionId === input.editionId ? snapshotBlocks(input.prompts, taskId) : null };
     let request; let validate;
     if (report) {
-      request = lib.buildTrendReportRequest({ theme: payload.theme, selection: payload.selection, editionId: input.editionId, brandName: payload.brandName, analysisFocus: payload.analysisFocus, targetAudience: payload.targetAudience, editorial: payload.editorial, notes: payload.notes || '', blocks });
+      request = lib.buildTrendReportRequest({ ...common, selection: payload.selection, editorial: payload.editorial });
       validate = (raw, opts) => lib.validateTrendReport(raw, request.context, opts);
     } else {
       const reportJob = run.jobs.find(entry => entry.id === 'evidence-report');
       if (reportJob?.status !== 'succeeded' || !reportJob.assetId) throw new Error('The editorial toolkit is built from the trends report. Generate the report first.');
       const trendReport = read(file(run.id, `${reportJob.assetId}.json`));
       const registryDoc = (input.referenceDocs || []).find(doc => doc.kind === 'registry');
-      request = lib.buildToolkitRequest({ theme: payload.theme, trendReport, trendReportMarkdown: content.renderContentExport(trendReport), metrics: payload.selection.metrics, registryText: registryDoc?.text || '', products: input.productRegistry || [], referenceDocs: (input.referenceDocs || []).filter(doc => doc.kind !== 'registry'), enterpriseProducts: input.enterpriseProducts || [], editionId: input.editionId, brandName: payload.brandName, notes: payload.notes || '', blocks });
+      request = lib.buildToolkitRequest({ ...common, trendReport, trendReportMarkdown: content.renderContentExport(trendReport), metrics: payload.selection.metrics, registryText: registryDoc?.text || '', products: input.productRegistry || [], referenceDocs: (input.referenceDocs || []).filter(doc => doc.kind !== 'registry'), enterpriseProducts: input.enterpriseProducts || [] });
       validate = (raw, opts) => lib.validateToolkit(raw, request.context, opts).output;
     }
     const estimateUsd = estimateCall(settings, request.prompt, report ? STAGE_OUTPUT_TOKENS.report : STAGE_OUTPUT_TOKENS.toolkit);
@@ -2290,7 +2362,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     const taskIds = scan ? ['quickScans.discovery', 'quickScans.synthesis', 'quickScans.report'] : ['research.discovery', 'research.synthesis', 'research.matching', 'research.tagging', 'reports.trends-report', 'reports.editorial-toolkit'];
     const routed = routing.snapshot(taskIds, { program: validated });
     const stageTask = (stage) => routed[stageTaskId({ origin }, stage)] || (stage === 'reports' ? routed['reports.trends-report'] : routed[`research.${stage}`]);
-    const fullEstimate = research.estimateResearchCost(validated, { stages: Object.fromEntries(research.RESEARCH_STAGES.map((stage) => { const task = stageTask(stage); return [stage, task?.metered && task.model ? { model: task.model, effort: task.effort, ...(task.price?.known ? { price: task.price } : {}) } : null]; }).filter(([, entry]) => entry)) });
+    const editorial = editorialTrends && !origin && !workflow && !program.autoApproveThemes;
+    const fullEstimate = research.estimateResearchCost(validated, { editorial, toolkit: routed['reports.editorial-toolkit'], stages: Object.fromEntries(research.RESEARCH_STAGES.map((stage) => { const task = stageTask(stage); return [stage, task?.metered && task.model ? { model: task.model, effort: task.effort, ...(task.price?.known ? { price: task.price } : {}) } : null]; }).filter(([, entry]) => entry)) });
     // Before review only discovery → matching is spent; unattended runs need the whole estimate. A quick scan stops after
     // synthesis (and its short trends report), so only those are priced (and shown on the run).
     const beforeReview = Math.round((fullEstimate.stages.discovery + fullEstimate.stages.synthesis + (scan ? reportUsd : fullEstimate.stages.matching)) * 100) / 100;
@@ -2305,12 +2378,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       catch (error) { throw Object.assign(new Error(`${safeError(error)} Nothing was started.`), { field: error.field, status: 400 }); }
     }
     const run = { id: id('research'), workspaceId: program.workspaceId, type: 'research', collectionSource: datasetIds.length ? 'saved-datasets' : 'apify', title: scan && quickScan?.topic ? `Quick scan · ${quickScan.topic}` : program.name, programId: program.id, createdBy: { id: by.id, name: by.name }, status: 'queued', stage: 'collecting', createdAt: startedAt, maxBudgetUsd: program.budgets.aiUsd, reservedUsd: 0, costUsd: 0, receipts: [], themes: [], window, ai: { ...copy(validated.ai), ...(Object.values(routed).some((task) => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed }, estimate, warnings, ...(scheduledFor ? { scheduledFor } : {}), ...(origin ? { origin } : {}), ...(quickScan ? { quickScan: copy(quickScan) } : {}), ...(ask && !scan ? { ask: copy(ask) } : {}) };
-    if (editorialTrends && !origin && !workflow && !program.autoApproveThemes) run.editorialFlow = true;
+    if (editorial) run.editorialFlow = true;
     if (analysisWindow) run.analysisWindow = analysisWindow;
     // The prompts this run writes with, copied now so an edit made while it runs never changes it (a retry may opt in). A
     // quick scan stops after synthesis (and its trends report), so it keeps only those.
-    const promptCopy = promptSnapshot(workspace(program.workspaceId, false), scan ? ['research.discovery', 'research.synthesis', ...(quickScan?.report === true ? ['reports.quick-scan'] : []), 'system.repair'] : RESEARCH_PROMPTS); run.prompts = promptRecord(promptCopy);
-    write(file(run.id, 'input.json'), { program: { ...validated, workspaceId: program.workspaceId }, datasetIds: [...new Set(datasetIds)], prompts: promptCopy, ...(collectionCoverage ? { collectionCoverage } : {}) });
+    const editionId = editionFor(run, validated).editionId;
+    const promptCopy = promptSnapshot(workspace(program.workspaceId, false), scan ? ['research.discovery', 'research.synthesis', ...(quickScan?.report === true ? ['reports.quick-scan'] : []), 'system.repair'] : RESEARCH_PROMPTS, editionId); run.prompts = promptRecord(promptCopy);
+    write(file(run.id, 'input.json'), { editionId, program: { ...validated, workspaceId: program.workspaceId }, datasetIds: [...new Set(datasetIds)], prompts: promptCopy, ...(collectionCoverage ? { collectionCoverage } : {}) });
     if (scheduledFor) {
       // The occurrence and the queued run are committed together before launch can
       // reach a provider. A restart never silently replays an interrupted claim.
@@ -2438,8 +2512,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     }
     ids = ids.filter(promptId => PROMPT_IDS.has(promptId));
     if (!ids.length) return;
-    const fresh = promptSnapshot(w, ids);
-    write(target, { ...input, prompts: { ...(input.prompts || {}), ...fresh } });
+    const editionId = run.type === 'research' ? editionFor(run, input.program).editionId : input.brandKnowledge?.version === 'program' ? 'general' : input.editionId || w.editionId;
+    const fresh = promptSnapshot(w, ids, editionId);
+    write(target, { ...input, editionId, prompts: { ...(input.prompts || {}), ...fresh } });
     run.prompts = { ...(run.prompts || promptRecord(input.prompts)), ...promptRecord(fresh) }; save();
   }
   // "Latest run" samples for the Prompt Library preview and test: this workspace's newest saved data that the prompt reads,
@@ -2489,11 +2564,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       for (const run of newest(state.contentRuns.filter(row => row.workspaceId === w.id && row.researchRunId && !row.kit && /^[a-zA-Z0-9_-]{1,180}$/.test(row.id || '')))) {
         const input = readSafe(runPath(run.id, 'input.json')); const payload = input?.source?.research;
         if (!payload?.selection?.posts?.length || !payload.theme) continue;
-        if (promptId === 'reports.trends-report') return found({ reportPayload: payload }, `The ${count(payload.selection.posts.length, 'post', 'posts')} behind “${payload.theme.name || run.title}” (${day(run)})`);
+        const reportPayload = { ...payload, ...reportBrandContext(input) };
+        if (promptId === 'reports.trends-report') return found({ reportPayload }, `The ${count(payload.selection.posts.length, 'post', 'posts')} behind “${payload.theme.name || run.title}” (${day(run)})`);
         const job = (run.jobs || []).find(entry => entry.id === 'evidence-report' && entry.status === 'succeeded' && entry.assetId);
         const trendReport = job ? readSafe(runPath(run.id, `${job.assetId}.json`)) : null; if (!trendReport) continue;
         const registryDoc = (input.referenceDocs || []).find(doc => doc.kind === 'registry');
-        return found({ reportPayload: payload, themes: [payload.theme], trendReport, selection: payload.selection, registryText: registryDoc?.text || '', products: input.productRegistry || [], referenceDocs: input.referenceDocs || [], enterpriseProducts: input.enterpriseProducts || [] }, `The trends report for “${payload.theme.name || run.title}” (${day(run)})`);
+        return found({ reportPayload, themes: [payload.theme], trendReport, selection: payload.selection, registryText: registryDoc?.text || '', products: input.productRegistry || [], referenceDocs: input.referenceDocs || [], enterpriseProducts: input.enterpriseProducts || [] }, `The trends report for “${payload.theme.name || run.title}” (${day(run)})`);
       }
       return null;
     }
@@ -2620,7 +2696,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const snapshot = research.validateResearchProgram({ ...program, window, autoApproveThemes: false });
         const tasks = ['research.tagging', 'reports.trends-report', 'reports.editorial-toolkit'];
         const routed = routing.snapshot(tasks, { program: snapshot });
-        const promptCopy = promptSnapshot(workspace(program.workspaceId, false), RESEARCH_PROMPTS);
+        const editionId = editionFor({ workspaceId: program.workspaceId, programId: program.id }, snapshot).editionId;
+        const promptCopy = promptSnapshot(workspace(program.workspaceId, false), RESEARCH_PROMPTS, editionId);
         const theme = { id: themeId, name: update.title, description: source.description, evidenceCount: 1, evidenceIds: [evidenceId],
           platforms: [source.platform], matchingKeywords: [update.title], novelty: 'NEW TOPIC',
           scoring: intel.scoreTheme({ theme: { name: update.title, description: source.description, novelty: 'NEW TOPIC' } }), breakingNews: news };
@@ -2632,7 +2709,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           ...(editorialTrends ? { editorialFlow: true, decisions: { [themeId]: 'approved' }, decisionsBy: { [themeId]: { ...SYSTEM, at: detectedAt, automatic: true } } } : { decisions: {}, decisionsBy: {} }),
           ai: { ...copy(snapshot.ai), ...(Object.values(routed).some(task => task.route === 'codex') ? { route: 'codex' } : {}), version: 2, routing: routed },
           prompts: promptRecord(promptCopy) };
-        write(file(runId, 'input.json'), { program: { ...snapshot, workspaceId: program.workspaceId }, prompts: promptCopy, datasetIds: [] });
+        write(file(runId, 'input.json'), { editionId, program: { ...snapshot, workspaceId: program.workspaceId }, prompts: promptCopy, datasetIds: [] });
         write(file(runId, 'evidence.json'), { items: [{ ...source, id: evidenceId, runId }] });
         recordDetections(run, [theme]);
         state.researchRuns.unshift(run);
@@ -2790,7 +2867,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const w = workspace();
       const offered = new Set(kit().kitDeliverableIds(w.editionId));
       const deliverables = content.CONTENT_DELIVERABLES.filter(d => !d.kitOnly && (!(d.aliasOf || d.customType) || offered.has(d.id)));
-      return { editions: copy(content.CONTENT_EDITIONS), deliverables: copy(deliverables.map(d => d.customType ? { id: d.id, label: d.label, channel: d.channel, kind: d.kind, customType: true } : d)) };
+      return { editions: copy(content.CONTENT_EDITIONS), deliverables: copy(deliverables.map(d => d.customType ? { id: d.id, label: d.label, channel: d.channel, kind: d.kind, customType: true } : content.descriptorForEdition(d, w.editionId))) };
     },
     selectContentWorkspace(workspaceId) {
       if (policy.mode === 'single' && workspaceId !== mainId()) throw singleRefusal(`This studio has one workspace, ${policy.name}. Its data is the only data in this build.`);
@@ -3081,8 +3158,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return { products: w.products.length, enterprise: w.products.filter(product => product.segment === 'enterprise').map(product => product.name), selfServe: w.products.filter(product => product.segment === 'self-serve').map(product => product.name), warnings: parsed.warnings || [], state: publicState() };
     },
     // Cost preview for the program form: Apify worst case per lane and the AI estimate per stage.
-    estimateResearchProgram(payload = {}) {
+    estimateResearchProgram(payload = {}, { workflow = false } = {}) {
       const program = research.validateResearchProgram(payload);
+      const automaticToolkits = Boolean(editorialTrends && !workflow);
+      const editorial = automaticToolkits && !program.autoApproveThemes;
       const now = clock();
       const forecast = researchScheduleForecast(program.schedule, now);
       let recovery;
@@ -3111,11 +3190,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       } catch (error) { collection = { error: safeError(error) }; }
       // Each stage priced on what it would run on now (Model routing with this draft's own stage choices); a stage on a
       // connection that reports no cost (Codex) is named in uncappedTasks and priced at Claude list prices as a guide.
-      let routed = {}; try { routed = routing.snapshot(['research.discovery', 'research.synthesis', 'research.matching', 'research.tagging', 'reports.trends-report'], { program }); } catch (_) { routed = {}; }
+      let routed = {}; try { routed = routing.snapshot(['research.discovery', 'research.synthesis', 'research.matching', ...(editorial ? [] : ['research.tagging']), 'reports.trends-report', 'reports.editorial-toolkit'], { program }); } catch (_) { routed = {}; }
       const stageOf = (stage) => routed[stage === 'reports' ? 'reports.trends-report' : `research.${stage}`];
       const stages = Object.fromEntries(research.RESEARCH_STAGES.map((stage) => { const task = stageOf(stage); return [stage, task?.metered && task.model ? { model: task.model, effort: task.effort, ...(task.price?.known && task.price.basis === 'tokens' ? { price: task.price } : {}) } : null]; }).filter(([, entry]) => entry));
       const uncappedTasks = [...new Set(Object.values(routed).filter((task) => task && task.metered === false).map((task) => task.label))];
-      return { ai: research.estimateResearchCost(nextRun, { stages }), ...(forecast ? { forecast } : {}), ...(uncappedTasks.length ? { uncappedTasks } : {}), routes: Object.fromEntries(research.RESEARCH_STAGES.map((stage) => [stage, stageOf(stage) ? { route: stageOf(stage).route, routeLabel: stageOf(stage).routeLabel, model: stageOf(stage).model, modelLabel: stageOf(stage).modelLabel, effort: stageOf(stage).effort } : null])), collection: collection && !collection.error ? { worstCaseUsd: collection.worstCaseUsd, totalBudgetUsd: collection.totalBudgetUsd, jobCount: collection.jobCount, platforms: collection.platforms, window: collection.window, warnings: collection.warnings } : collection, models: research.RESEARCH_MODELS, effortLevels: research.EFFORT_LEVELS };
+      return { automaticToolkits, ai: research.estimateResearchCost(nextRun, { stages, editorial, toolkit: routed['reports.editorial-toolkit'] }), ...(forecast ? { forecast } : {}), ...(uncappedTasks.length ? { uncappedTasks } : {}), routes: Object.fromEntries(research.RESEARCH_STAGES.map((stage) => [stage, stageOf(stage) ? { route: stageOf(stage).route, routeLabel: stageOf(stage).routeLabel, model: stageOf(stage).model, modelLabel: stageOf(stage).modelLabel, effort: stageOf(stage).effort } : null])), collection: collection && !collection.error ? { worstCaseUsd: collection.worstCaseUsd, totalBudgetUsd: collection.totalBudgetUsd, jobCount: collection.jobCount, platforms: collection.platforms, window: collection.window, warnings: collection.warnings } : collection, models: research.RESEARCH_MODELS, effortLevels: research.EFFORT_LEVELS };
     },
     setThemeStatus({ themeId, status } = {}) {
       if (!['active', 'archived'].includes(status)) throw new Error('Choose active or archived.');
@@ -3217,7 +3296,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return { accepted: batch.posts.length, added: merged.size - saved.posts.length, skipped: batch.skipped, duplicates: batch.duplicates };
     },
     async readShareOfVoiceOverview(options) {
-      const range = voice.trackingWindow({ days: 30 }, '', clock());
+      const range = voice.trackingWindow({ days: options?.days === 7 ? 7 : 30 }, '', clock());
       const scope = callerPrograms();
       const programs = state.programs.filter((program) => program.workspaceId === currentWorkspaceId() && (!scope || scope.has(program.id)));
       const includeDefaultReport = options?.includeDefaultReport === true && programs.length === 1;
@@ -3227,9 +3306,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         try {
           const report = program.shareOfVoice?.enabled ? await api.readShareOfVoice(
             { programId: program.id, start: range.start, end: range.end },
-            { overview: !includeDefaultReport, aggregateOnly: true },
+            { aggregateOnly: true },
           ) : undefined;
-          rows.push(voice.indexRow(program, report));
+          rows.push({ ...voice.indexRow(program, report), refreshedAt: report?.refreshedAt || report?.importedAt,
+            series: report?.series?.map(day => day.posts ? day.brands[0] / day.posts : null),
+            previous: report?.comparison && { own: report.comparison.brandCounts[0], posts: report.comparison.postsCount } });
           if (includeDefaultReport && report) defaultReport = { programId: program.id, data: report };
         } catch { rows.push({ id: program.id, name: program.name, status: 'unavailable' }); }
       }
@@ -3673,7 +3754,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const selected = programId ? scopedProgram(programId).id : '';
       const programs = new Map(state.programs.filter(row => row.workspaceId === studio.id && (!scope || scope.has(row.id))
         && (!selected || row.id === selected)).map(program => [program.id, program]));
-      const researchRuns = state.researchRuns.filter(run => run.workspaceId === studio.id && programs.has(run.programId) && run.origin !== 'quick-scan');
+      const researchRuns = state.researchRuns.filter(run => run.workspaceId === studio.id && programs.has(run.programId) && run.origin !== 'quick-scan').map(displayRun);
       const runById = new Map(researchRuns.map(run => [run.id, run]));
       const socialRuns = researchRuns.filter(run => run.origin !== 'official-search' &&
         ['succeeded', 'awaiting-review', 'partial'].includes(run.status) && Date.parse(run.createdAt) > now - CONVERSATION_WINDOW)
@@ -3737,9 +3818,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         if (!theme) continue;
         eligible.add(theme.id);
         const target = { kind: 'trend', id: theme.id, runId: run.id, page: 'trends', tab: 'overview' };
+        const citationsForDisplay = theme.sourceGroups ? { sourceGroups: theme.sourceGroups } : {};
         visibleStory.set(JSON.stringify([run.programId, theme.id]), { target, trend: trend.name, detail: trend.change || trend.description });
         if (!result.lead && now - Date.parse(trend.readyAt) >= 0 && now - Date.parse(trend.readyAt) < 7 * 86400000) {
-          result.lead = { title: trend.name, detail: trend.change || trend.description, kind: 'recent', at: trend.readyAt, target, programId: run.programId, sourceCount: trend.evidenceCount };
+          result.lead = { ...citationsForDisplay, title: trend.name, detail: trend.change || trend.description, kind: 'recent', at: trend.readyAt, target, programId: run.programId, sourceCount: trend.evidenceCount };
         }
         const news = theme.breakingNews;
         const at = news?.officialUpdateId ? news.updatedAt || news.eventAt : news?.eventAt;
@@ -3747,7 +3829,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         const urgent = Boolean(news?.key && age >= 0 && age < 48 * 3600000 && !seenNews.some(earlier => sameBreakingStory(earlier, news)));
         if (urgent) {
           seenNews.push(news);
-          result.news.push({ key: news.key, title: news.headline || trend.name, detail: news.development || trend.description,
+          result.news.push({ ...citationsForDisplay, key: news.key, title: news.headline || trend.name, detail: news.development || trend.description,
             kind: news.officialUpdateId ? 'official' : 'breaking', at, target, programId: run.programId });
         }
         const latestScan = latestScans.get(run.programId)?.id === run.id;
@@ -3773,7 +3855,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
             : !run.editorialFlow ? 'recent' : ['development', 'resurfacing'].includes(theme.editorial?.kind) ? theme.editorial.kind : 'new';
           result.recommendations.push({
             target, kind, at: urgent ? at : run.createdAt, programId: run.programId, program: program.name,
+            ...(run.toolkitOmissions?.[theme.id] ? { toolkitOmission: run.toolkitOmissions[theme.id] } : {}),
             title: urgent ? news.headline || trend.name : trend.name,
+            ...citationsForDisplay,
             change: (urgent && news.development) || theme.editorial?.newInformation || theme.editorialJudgement?.change || trend.description,
             reason: theme.editorialJudgement?.reason || theme.editorial?.reason || (kind === 'recent'
               ? 'Recent research found supporting evidence for this trend, and the full report is ready to read.' : ''),
@@ -3925,27 +4009,14 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (preview !== true) return assetResult(asset);
       const result = { asset: copy(asset) };
       if (asset.kind === 'text') {
-        const buffer = Buffer.alloc(8192);
+        const limit = 8192;
+        const buffer = Buffer.alloc(limit + 1);
         const descriptor = fs.openSync(assetFile(asset, 'md'), 'r');
         try {
           const read = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
-          const markdown = buffer.toString('utf8', 0, read);
-          const sections = markdown.split(/^##\s+/m);
-          const body = [];
-          for (const section of sections.slice(1)) {
-            const end = section.indexOf('\n');
-            if (end < 0 || /^(?:Evidence register|Approved product links|Limitations)\s*$/i.test(section.slice(0, end))) break;
-            body.push(section.slice(end + 1));
-          }
-          const title = String(asset.title || '').trim().toLowerCase();
-          const linesOf = value => value.split(/\r?\n/)
-            .map(line => line.trim().replace(/^(?:[-*+]\s+|\d+\.\s+)/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, ''))
-            .filter(line => /^[\p{L}\p{N}][^|]*$/u.test(line) && !/^Sources?:\s/i.test(line)
-              && line.toLowerCase().replace(/(?: summary)?[.!?]*$/, '') !== title);
-          const content = linesOf(body.join('\n'));
-          const excerpt = [...new Set(content.length ? content : linesOf(sections[0]))]
-            .slice(0, 2).join(' ').slice(0, 320);
-          return { ...result, excerpt };
+          const partial = read > limit;
+          const markdown = new TextDecoder().decode(buffer.subarray(0, Math.min(read, limit)), { stream: partial });
+          return { ...result, excerpt: assetExcerpt(markdown, asset, partial) };
         } finally { fs.closeSync(descriptor); }
       }
       const filename = file(asset.runId, asset.kind === 'video' ? `${asset.id}.poster.png` : `${asset.id}.png`);
@@ -4104,6 +4175,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         total: dated.length, market, missingLinks, nextCursor: offset + 40 < dated.length ? offset + 40 : null,
         entries: dated.slice(offset, offset + 40).map(row => ({
           ...copy(row), reportingDay: results.publicationReportingDay(row.publishedAt),
+          checkpoints:results.CHECKPOINTS.map(point => ({ id:point.id, metrics:results.checkpointObservation(row,point)?.metrics || null })),
           canMeasure: !row.legacy && Boolean(linkedinAuthor(row)), benchmark: results.typicalResults(row, cohort),
           reminders: reminders.filter(item => item.publicationId === row.id),
         })),
@@ -4754,6 +4826,38 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   const reviewChanged = retireTrendReviewQueue();
   if (migrateSemrushBrandDefaults() || policyChanged || reviewChanged) write(stateFile, state);
   registerCustomChannels();
+  const cachePath = key => path.join(root, 'briefing-cache', key + '.json');
+  const cached = require('./briefing-cache').snapshots({
+    load: key => read(cachePath(key)),
+    save: (key, data) => { fs.mkdirSync(path.dirname(cachePath(key)), { recursive: true }); write(cachePath(key), data); },
+  });
+  for (const method of ['readMarketBriefing', 'readShareOfVoice']) {
+    const calculate = api[method];
+    api[method] = async (input = {}, options = {}) => {
+      const market = method === 'readMarketBriefing';
+      if (options.candidate || options.collectionSample || !input || typeof input !== 'object') return calculate(input, options);
+      const id = currentWorkspaceId();
+      const scope = callerPrograms();
+      const programId = input.programId;
+      const visible = row => row.workspaceId === id && (!programId || row.programId === programId) && (!scope || scope.has(row.programId));
+      const view = [method, id, callerRole(), [...callerCaps()].sort(), getCallerChannel(), scope && [...scope].sort(),
+        programId, Boolean(options.aggregateOnly), Boolean(options.overview), editorialTrends];
+      const studio = state.workspaces.find(row => row.id === id);
+      const version = [market ? 3 : 2, input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
+        state.programs.filter(p => visible({ workspaceId: p.workspaceId, programId: p.id })),
+        state.researchRuns.filter(visible).map(run => {
+          let evidence;
+          try { const stat = fs.statSync(path.join(root, 'runs', run.id, 'evidence.json')); evidence = [stat.size, stat.mtimeMs]; } catch { /* pending */ }
+          return [run.id, run.status, run.updatedAt, run.createdAt, evidence, run.collectionReceipt, market && [run.decisions, run.decisionsBy, run.archivedThemes, run.reportRunIds, run.editorialOutcome, run.toolkitOmissions]];
+        }),
+        researchDatasets(id).map(row => [row.id, row.createdAt, row.updatedAt, row.itemCount]),
+        visiblePublications('', programId).map(row => [row.id, row.revision, row.publishedAt, row.attachments]),
+        market && state.contentRuns.filter(row => row.workspaceId === id).map(row => [row.id, row.status, row.updatedAt]),
+        market && state.assets.filter(row => row.workspaceId === id).map(row => [row.id, row.title, row.edited]),
+        market && state.themes.filter(row => row.workspaceId === id).map(row => [row.id, row.name, row.status, row.updatedAt])];
+      return cached(view, version, clock().getTime(), () => calculate(input, options));
+    };
+  }
   return api;
 }
 module.exports = { createContentWorkspace };

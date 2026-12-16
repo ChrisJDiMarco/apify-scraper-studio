@@ -47,7 +47,7 @@ INPUT CANDIDATES:
       "the AI box answers it first"
     ],
     "evidence_count": 5,
-    "semrush_actionability": "A tool could show which pages lose clicks to AI answers.",
+    "actionability": "A tool could show which pages lose clicks to AI answers.",
     "platforms": [
       "Twitter",
       "LinkedIn",
@@ -64,7 +64,7 @@ INPUT CANDIDATES:
       "review summaries everywhere"
     ],
     "evidence_count": 1,
-    "semrush_actionability": "A tool could track local click changes after AI summaries appear.",
+    "actionability": "A tool could track local click changes after AI summaries appear.",
     "platforms": [
       "LinkedIn"
     ]

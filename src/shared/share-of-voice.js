@@ -156,6 +156,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
   let matching = 0;
   const byNewest = (a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id);
   const brandCounts = checks.map(() => 0);
+  let previousPosts = 0;
   const previousBrandCounts = checks.map(() => 0);
   const byDay = new Map(Array.from({ length: span + 1 }, (_, index) => [utcDay(Date.parse(start) + index * DAY), { posts: 0, brands: checks.map(() => 0) }]));
   const perPlatform = (make) => Object.fromEntries(PLATFORMS.map((source) => [source, make()]));
@@ -174,6 +175,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
     if (!topic.test(content)) continue;
     const matchedTopics = terms.flatMap((matches, index) => matches.test(content) ? [index] : []);
     if (date < start) {
+      previousPosts++;
       for (const index of matchedTopics) previousTopicCounts[index]++;
       for (let index = 0; index < checks.length; index++) if (checks[index].test(content)) previousBrandCounts[index]++;
       continue;
@@ -202,7 +204,7 @@ function trackingSummary(config, posts, query = {}, now = new Date(), dates = po
   const observed = PLATFORMS.filter((network) => observedDays[network].size > 0);
   const verified = comparisonCoverage?.(previous.start, end);
   const comparable = verified ?? (observed.length && observed.every((network) => observedDays[network].size === 2 * (span + 1)) ? observed : []);
-  const comparison = comparable.length ? { ...previous, platforms: comparable, brandCounts: previousBrandCounts, topicCounts: previousTopicCounts, ...(verified ? { coverage: 'verified' } : {}) } : null;
+  const comparison = comparable.length ? { ...previous, postsCount: previousPosts, platforms: comparable, brandCounts: previousBrandCounts, topicCounts: previousTopicCounts, ...(verified ? { coverage: 'verified' } : {}) } : null;
   const topicBrandCounts = topics.map(row => row.brands);
   return { start, end, ...dates, scannedPosts, postsCount, brandCounts, platformCounts, brandPlatformCounts,
     topics: topics.map(({ brands: _brands, ...row }) => row), topicBrandCounts, comparison,

@@ -147,3 +147,8 @@
 }
 
 .studio-frame .asset-catalog :is(.asset-catalog-views button, .asset-sort-heading, .asset-catalog-preview-button, .asset-catalog-title, .asset-catalog-trend):focus-visible { outline: 2px solid var(--s-focus); outline-offset: 2px; }
+
+.asset-generation-details > summary, .asset-editorial-notes > summary { width: fit-content; padding: 7px 0; cursor: pointer; color: var(--s-muted); font-size: 13px; font-weight: 600; }
+.asset-generation-details > summary:hover, .asset-editorial-notes > summary:hover { color: var(--s-soft-ink); }
+.asset-editorial-notes { margin-top: 24px; padding-top: 10px; border-top: 1px solid var(--s-line); }
+.asset-editorial-notes > summary { font-size: 15px; color: var(--s-ink); }

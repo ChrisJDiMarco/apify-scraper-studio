@@ -318,7 +318,7 @@ describe('Links and openers land on what they name', () => {
   it('a channel owner opening a report link gets that trend’s brief', async () => {
     window.history.replaceState(null, '', '/#/report/asset-aio-report-2');
     openStudio('channel');
-    expect(await screen.findByRole('dialog', { name: 'AI Overviews eat clicks' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'AI Overviews eat clicks' })).toBeInTheDocument();
     expect(screen.queryByText('Reports open from a trend’s brief on Trends.')).not.toBeInTheDocument();
   });
 

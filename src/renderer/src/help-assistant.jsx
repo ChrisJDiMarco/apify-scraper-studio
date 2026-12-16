@@ -10,6 +10,7 @@ import { AskThread } from './ask-thread.jsx';
 import { AskComposer, askCostLine, attachOptionsFrom } from './ask-composer.jsx';
 import { REF_LABEL, SLASH_COMMANDS, currentStudioDrag, dragHasFiles, dragHasStudioRef, parseSlash, readStudioRef, slashAction, slashCommandsFor } from './ask-slash.js';
 import { DEFAULT_STARTERS, smartStarters } from './ask-starters.js';
+import { supersededResearchFailure } from '../../shared/trend-board.js';
 import './help-assistant.css';
 import './ask-chat.css';
 import './ask-reply.css';
@@ -124,6 +125,7 @@ export function attentionStarters(state, can = () => true, trendBoard = null) {
       request: { kind: 'open-tab', label: 'Open Trends', target: 'trends' },
     });
   }
+  if (!can('retryStudioRun')) return out;
   const seen = new Set();
   for (const run of [...content].filter((row) => row.kit).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))) {
     if (seen.has(run.kit.sourceKey)) continue; seen.add(run.kit.sourceKey);
@@ -131,7 +133,11 @@ export function attentionStarters(state, can = () => true, trendBoard = null) {
     if (['partial', 'failed'].includes(run.status) && left) { out.push({ label: `${left} ${left === 1 ? 'asset' : 'assets'} in “${run.kit.sourceTitle}” need another try`, request: { kind: 'finish-assets', label: 'Finish them', target: run.kit.sourceTitle, folderKey: run.kit.sourceKey } }); break; }
   }
   const week = Date.now() - 7 * 86400000;
-  const failed = [...research, ...content.filter((row) => !row.kit)].filter((row) => ['failed', 'partial'].includes(row.status) && Date.parse(row.updatedAt || row.createdAt || '') >= week).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  const recentFailure = row => ['failed', 'partial'].includes(row.status) && Date.parse(row.updatedAt || row.createdAt || '') >= week;
+  const failed = [
+    ...research.filter(row => recentFailure(row) && !supersededResearchFailure(row, research)),
+    ...content.filter(row => !row.kit && recentFailure(row)),
+  ].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
   if (failed) out.push({ label: `“${failed.title}” didn’t finish. Try it again`, request: { kind: 'retry-run', label: 'Try again', target: failed.title, runId: failed.id } });
   return out.slice(0, 3);
 }

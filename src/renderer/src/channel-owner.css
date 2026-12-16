@@ -47,6 +47,24 @@
 .channel-make-status.done svg { color: var(--s-mint-ink); }
 .channel-make-status.problem svg { color: #b4471f; }
 .channel-make.is-live .studio-quiet { justify-self: start; }
+
+/* Keep the shared reader in the channel's scrolling main. The primary action sits beside
+   the title and the channel's answer follows the facts, or the open document. */
+.simple-shell.channel-brief { height: auto; }
+.channel-brief .trend-page-title .channel-make { max-width: min(100%, 320px); gap: 5px; overflow-wrap: anywhere; }
+.channel-brief .trend-page-title .studio-primary { min-height: 44px; padding-inline: 20px; }
+.channel-brief .trend-facts { min-width: 0; }
+.channel-brief .trend-facts .channel-answer { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.channel-brief .trend-facts dl + .channel-answer { margin-top: 16px; }
+.channel-brief .trend-facts .channel-answer:first-child { padding-top: 0; border-top: 0; }
+.channel-brief .channel-answer-label { font-size: 12px; letter-spacing: .4px; }
+.channel-brief .trend-facts .channel-answer-buttons button { min-height: 44px; padding-inline: 10px; }
+.channel-brief .trend-page-panel:not(.trend-overview) .channel-answer-buttons { grid-template-columns: repeat(2, minmax(0, max-content)); }
+@media (max-width: 600px) {
+  .channel-brief .trend-page-title { gap: 12px; }
+  .channel-brief .trend-page-title .channel-make { max-width: 100%; }
+  .channel-brief .trend-page-panel:not(.trend-overview) .channel-answer-buttons { grid-template-columns: minmax(0, 1fr); }
+}
 .studio-frame .channel-note { margin: 0; padding: 9px 12px; font-size: 12.5px; line-height: 1.45; color: var(--s-warn-ink); background: var(--s-warn); border-radius: 10px; }
 .studio-frame .channel-note.quiet { padding: 0; color: var(--s-muted); background: transparent; }
 .channel-progress { height: 8px; overflow: hidden; background: var(--s-card); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--s-line); }

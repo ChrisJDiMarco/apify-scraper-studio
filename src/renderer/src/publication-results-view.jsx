@@ -111,6 +111,7 @@ function PublicationDetail({ row, market, programs, api, viewer, reload, voice, 
     </section>
     <section className="results-subcard">
       <h3>Post performance</h3>
+      {row.checkpoints?.map(point => <p className="results-meta" key={point.id}><b>{checkpointLabel(point.id)}</b> · {point.metrics ? Object.entries(point.metrics).map(([key,value]) => number(value)+' '+(METRICS[key] || key).toLowerCase()).join(' · ') : 'No measurement in this window'}</p>)}
       {row.platform === 'linkedin' && row.distribution === 'organic' && <details className="results-more-fields">
         <summary>How benchmarks work</summary>
         <p className="results-meta">Golden Thread compares reactions and comments separately against organic LinkedIn posts from the same account and asset format. It considers the latest 30 posts from the preceding 120 days and needs at least 10 with a measurement between day 6 and day 8. A result is above typical when it beats the top of the middle-half range.</p>
@@ -252,7 +253,7 @@ const daysAgo = days => {
   return publicationReportingDay(then);
 };
 
-export function PublicationResultsView({ api, state, viewer, request = {}, onNavigate, onOpenTarget }) {
+export function PublicationResultsView({ voiceHome, voiceDashboard, api, state, viewer, request = {}, onNavigate, onOpenTarget }) {
   const studio = state.contentStudio || {};
   const programs = studio.programs || [];
   const edition = (studio.workspaces || []).find(item => item.id === studio.activeWorkspaceId)?.editionId;
@@ -270,7 +271,9 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
   const [planProblem, setPlanProblem] = useState('');
   const [planPending, setPlanPending] = useState('');
   const [showAllFollowUps, setShowAllFollowUps] = useState(false);
-  const upcoming = request.section === 'upcoming';
+  const conversation = voiceDashboard && request.section === 'conversation';
+  const overview = voiceHome && !request.section && !request.id && !request.planId;
+  const upcoming = request.section === 'upcoming' || Boolean(request.planId);
   const publicationId = request.id || '';
   const channel = isChannelBase(viewer);
   const allowRead = typeof api.readPublicationResults === 'function' && canCall(viewer, 'readPublicationResults');
@@ -333,7 +336,7 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
   const planRow = (plan, due) => {
     const candidates = assetsForPlan(plan);
     return <ResultRow key={plan.id} symbol={CalendarDays} title={plan.title}
-      detail={[(due ? 'Record publication' : plan.plannedFor ? 'Planned' : 'Follow-up'), channels.get(plan.channelId), date(plan.dueAt.slice(0, 10))].filter(Boolean).join(' · ')}>
+      detail={[(due ? 'Record publication' : plan.plannedFor ? 'Planned' : 'Follow-up'), channels.get(plan.channelId), date(plan.dueAt?.slice(0, 10) || plan.plannedFor)].filter(Boolean).join(' · ')}>
       <div className="results-row-actions">
         {canRecordPlan ? <button type="button" className="simple-quiet" {...writeProps(viewer)} onClick={() => openRecord(planOptions(plan))}>Record publication</button>
           : canRecord && candidates.length > 0
@@ -377,13 +380,23 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
         {canRecordPlan && !canRecord && !upcoming && commitments.length > 0 && <button type="button" className="simple-primary" onClick={() => go({ section: 'upcoming' })}><Plus size={17} aria-hidden="true" />Record publication</button>}
       </div>
       <nav aria-label="Results views" className="simple-segment results-tabs">
-        <button type="button" aria-current={!upcoming ? 'page' : undefined} onClick={() => go()}><ChartNoAxesCombined size={16} aria-hidden="true" />Published</button>
+        {voiceHome && <button type="button" aria-current={overview ? 'page' : undefined} onClick={() => go()}>Overview</button>}
+        <button type="button" aria-current={!overview && !conversation && !upcoming ? 'page' : undefined} onClick={() => go({ section: 'posts' })}><ChartNoAxesCombined size={16} aria-hidden="true" />{voiceHome ? 'Post performance' : 'Published'}</button>
+        {voiceDashboard && <button type="button" aria-current={conversation ? 'page' : undefined} onClick={() => go({ section: 'conversation' })}>Share of Conversation</button>}
         <button type="button" aria-current={upcoming ? 'page' : undefined} onClick={() => go({ section: 'upcoming' })}><CalendarDays size={16} aria-hidden="true" />Upcoming</button>
       </nav>
     </header>
     {notice && !publicationId && <p className="results-notice" role="status">{notice}</p>}
     {planProblem && <p className="results-error" role="alert">{planProblem}</p>}
-    {upcoming ? <>
+    {overview && <>{voiceHome}
+      {baseline.length > 0 && <section className="results-panel"><h2>Recent posts by channel</h2>
+        <p>Measured posts among the latest {baseline.length} publications</p>
+        {[...new Set(baseline.map(row => row.attachments[0]?.channelId))].map(id => {
+          const rows = baseline.filter(row => row.attachments[0]?.channelId === id);
+          return <p key={id || 'other'}><b>{channels.get(id) || 'Other'}</b> · {rows.length} published · {['day-1','day-7'].map(key => checkpointLabel(key)+' · '+rows.filter(row => row.checkpoints?.some(point => point.id === key && point.metrics)).length+' measured').join(' · ')}</p>;
+        })}</section>}
+      <p className="results-meta">Compare publication dates with changes in conversation. Timing alone cannot establish causation.</p></>}
+    {conversation ? voiceDashboard : upcoming ? <>
       {planList}
       <CalendarView state={state} viewer={viewer} api={api} mode={channel ? 'channel' : 'team'} embedded onOpenTarget={onOpenTarget} />
     </> : <>
@@ -453,7 +466,11 @@ export function PublicationResultsView({ api, state, viewer, request = {}, onNav
       onClose={() => { setRecord(null); if (request.planId) go({ section: 'upcoming' }); }} onBrowse={() => { setRecord(null); onOpenTarget({ kind: 'page', page: 'assets' }); }}
       onSaved={(id, message) => {
         if (formRecord.planId) setHandledPlans(previous => [...previous, formRecord.planId]);
-        reload(); openResult(id, false, message);
+        reload();
+        if (request.planId && formRecord.planId === request.planId) {
+          setNotice(message);
+          go({ section: 'upcoming' });
+        } else openResult(id, false, message);
       }} />}
   </main>;
 }

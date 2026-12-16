@@ -497,8 +497,8 @@ function mergeCandidates(candidates = []) {
   }
   return [...merged.values()].sort((a, b) => b.evidenceCount - a.evidenceCount || a.name.localeCompare(b.name));
 }
-function synthesisCandidate(candidate, ref = candidate.id) {
-  return { id: ref, name: candidate.name, summary: candidate.summary, primary_pain_point: candidate.painPoint, semantic_intent_signals: candidate.semanticIntentSignals, evidence_count: candidate.evidenceCount, semrush_actionability: candidate.actionability, platforms: candidate.platforms.map((p) => PLATFORM_LABELS[p] || p) };
+function synthesisCandidate(candidate, ref = candidate.id, semrush = false) {
+  return { id: ref, name: candidate.name, summary: candidate.summary, primary_pain_point: candidate.painPoint, semantic_intent_signals: candidate.semanticIntentSignals, evidence_count: candidate.evidenceCount, [semrush ? 'semrush_actionability' : 'actionability']: candidate.actionability, platforms: candidate.platforms.map((p) => PLATFORM_LABELS[p] || p) };
 }
 const EDITORIAL_THEMES_SCHEMA = (() => {
   const { maxItems: _quota, ...themes } = NEWS_THEMES_SCHEMA.properties.themes;
@@ -529,7 +529,8 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
       const candidateIds = [...new Set(cited.map(resolve).filter(Boolean))];
       droppedRefs += cited.filter((value) => !resolve(value)).length;
       if (!candidateIds.length) fail(`${at}.candidateIds`, `${at} ("${name.slice(0, 60)}") cited only candidate ids that were not supplied.`);
-      const description = lenientText(theme.description, 5000); const criteria = lenientText(theme.matchingCriteria, 3000);
+      // Legacy review uses a 5,000-character editable field. Editorial scans publish full prose.
+      const description = adaptive ? text(theme.description) : lenientText(theme.description, 5000); const criteria = lenientText(theme.matchingCriteria, 3000);
       if (!description && !criteria) fail(`${at}.description`, `${at}.description and matchingCriteria are both empty.`);
       // A link to a tracked theme the model invented is ignored: the theme is treated as new.
       let existingId = typeof theme.existingThemeId === 'string' ? text(theme.existingThemeId) : '';
@@ -543,7 +544,7 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
       const previous = previousMap.get(existingId);
       const judgement = adaptive && isObject(theme.editorialJudgement) ? {
         disposition: oneOf(theme.editorialJudgement.disposition, ['surface', 'review', 'watch', 'discard'], 'review'),
-        reason: lenientText(theme.editorialJudgement.reason, 400), change: lenientText(theme.editorialJudgement.change, 500),
+        reason: text(theme.editorialJudgement.reason), change: text(theme.editorialJudgement.change),
         risk: oneOf(theme.editorialJudgement.risk, ['none', 'unconfirmed', 'sensitive', 'duplicate'], 'unconfirmed'),
       } : null;
       byId.set(id, {
@@ -552,7 +553,7 @@ function validateThemes(output, { runId, candidates = [], previousThemes = [], m
         contentGap: oneOf(theme.contentGap, intel.TAXONOMY_ZONES, ''), gapRationale: lenientText(theme.gapRationale, 3000), recentTrend: oneOf(theme.recentTrend, intel.RECENT_TRENDS, ''),
         crossPlatform: theme.crossPlatform, totalEvidence: theme.totalEvidence,
         ...(isObject(theme.breakingNews) ? { breakingNews: {
-          headline: lenientText(theme.breakingNews.headline, 120), development: lenientText(theme.breakingNews.development, 320),
+          headline: lenientText(theme.breakingNews.headline, 120), development: text(theme.breakingNews.development),
           eventAt: lenientText(theme.breakingNews.eventAt, 40), evidenceIds: lenientList(theme.breakingNews.evidenceIds, 5, 160),
         } } : {}),
         aliases: [...new Set([...(previous?.aliases || []), ...(previous && previous.name !== name ? [previous.name] : [])])].slice(-50),
@@ -601,7 +602,7 @@ function validateThemeMatches(output, { themes = [], existing = [], requireCompl
       const finalName = previous ? intel.preferredThemeName({ proposed: nameSource === 'existing' ? previous.name : proposed, existing: previous.name, original: theme.name }) : intel.preferredThemeName({ proposed, original: theme.name });
       matches.set(themeId, { themeId, matchedExistingId: usable, existingName: previous?.name || '', finalName, nameSource: !previous ? (finalName === theme.name ? 'new' : 'rewritten') : finalName === previous.name ? 'existing' : finalName === theme.name ? 'new' : 'rewritten', reason: lenientText(entry.reason, 2000), ...(isObject(entry.editorial) ? { editorial: {
         kind: oneOf(entry.editorial.kind, ['new', 'watch', 'resurfacing', 'development', 'review'], 'review'),
-        reason: lenientText(entry.editorial.reason, 400), newInformation: lenientText(entry.editorial.newInformation, 500),
+        reason: text(entry.editorial.reason), newInformation: text(entry.editorial.newInformation),
         relatedThemeIds: lenientList(entry.editorial.relatedThemeIds, 3, 160).filter((id) => existingMap.has(id)),
         evidenceIds: lenientList(entry.editorial.evidenceIds, 12, 160).filter((id) => theme.evidenceIds?.includes(id)),
       } } : {}) });
@@ -762,7 +763,7 @@ function callCost(model, effort, inputTokens, outputTokens, { price: given = nul
 function estimateTokens(characters) { return Math.ceil(characters / 2.4) + 1000; }
 // `stages` (optional): the resolved { model, effort, price } per stage from Settings → Model routing and the program's own
 // choices (src/main/ai-routing.js); without it the program's models and efforts price at the catalog's Claude prices.
-function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resolved = null } = {}) {
+function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resolved = null, toolkit = null, editorial = false } = {}) {
   const program = validateResearchProgram(input);
   const enabled = program.sourceGroups.filter((group) => group.enabled);
   const planned = {};
@@ -790,12 +791,16 @@ function estimateResearchCost(input, { evidenceCounts, themeCount, stages: resol
   const discovery = cost('discovery', discoveryPosts * 460 + discoveryBatches * 1500, discoveryBatches * 3500);
   const synthesis = discoveryBatches ? cost('synthesis', Math.min(discoveryBatches * 10, 600) * 260 + 5000, 6000) : 0;
   const matching = discoveryBatches ? cost('matching', 6000, 2500) : 0;
-  const tagging = cost('tagging', taggingPosts * 330 + taggingBatches * 3000, taggingPosts * 110);
+  const tagging = editorial ? 0 : cost('tagging', taggingPosts * 330 + taggingBatches * 3000, taggingPosts * 110);
   const matchedPerTheme = Math.min(500, Math.ceil(taggingPosts * 0.6 / Math.max(1, themes)));
-  const reports = themes * (cost('reports', Math.min(240000, matchedPerTheme * 520 + 6000), 8000) + cost('reports', 38000, 5000));
+  // The toolkit can be routed separately from the evidence report.
+  const toolkitCost = toolkit?.metered && toolkit.model
+    ? callCost(toolkit.model, toolkit.effort, 38000, 5000, toolkit.price?.known && toolkit.price.basis === 'tokens' ? { price: toolkit.price, reasoning: toolkit.price.reasoning !== false } : {})
+    : cost('reports', 38000, 5000);
+  const reports = themes * (cost('reports', Math.min(240000, matchedPerTheme * 520 + 6000), 8000) + toolkitCost);
   const round = (value) => Math.round(value * 100) / 100;
   const stages = { discovery: round(discovery), synthesis: round(synthesis), matching: round(matching), tagging: round(tagging), reports: round(reports) };
-  return { posts: { ...planned, total }, batches: { discovery: discoveryBatches, tagging: taggingBatches }, stages, totalUsd: round(Object.values(stages).reduce((sum, value) => sum + value, 0)), models, effort, basis: 'List prices per million tokens; actual CLI-reported cost is recorded per call.' };
+  return { posts: { ...planned, total }, batches: { discovery: discoveryBatches, tagging: editorial ? 0 : taggingBatches }, stages, totalUsd: round(Object.values(stages).reduce((sum, value) => sum + value, 0)), models, effort, basis: 'List prices per million tokens; actual CLI-reported cost is recorded per call.' };
 }
 
 module.exports = { TEXT_ROUTES, validateResearchAi, MAX_EVIDENCE_ITEMS, PLATFORMS, PLATFORM_LABELS, PAIN_POINTS, URGENCY_SIGNALS, DEFAULT_THRESHOLDS, DEFAULT_RESEARCH_PROGRAM, DEFAULT_RESEARCH_AI, DEFAULT_TAGGING_BATCH_SIZES, DEFAULT_COLLECTION_SETTINGS, RESEARCH_STAGES, RESEARCH_MODELS, EFFORT_LEVELS, DISCOVERY_SCHEMA, THEMES_SCHEMA, NEWS_THEMES_SCHEMA, EDITORIAL_THEMES_SCHEMA, MATCHING_SCHEMA, RECURRING_MATCHING_SCHEMA, ASSIGNMENTS_SCHEMA, normalizeTarget, validateResearchProgram, resolveResearchWindow, researchMetrics, engagementScore, batchEngagementScore, prepareResearchEvidence, discoveryPost, taggingPost, postRef, themeRef, candidateRef, refLookup, buildDiscoveryBatches, buildAssignmentBatches, validateCandidates, mergeCandidates, synthesisCandidate, validateThemes, validateThemeMatches, validateAssignments, unclassifiedAssignments, applyAssignments, calculateThemeHistory, calculateThemePriority, aggregateEvidenceMetrics, buildThemeEvidenceSnapshot, validateExactQuotes, estimateResearchCost, callCost, estimateTokens, modelPrice };

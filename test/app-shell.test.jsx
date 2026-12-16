@@ -41,9 +41,38 @@ async function collect(command) {
 const navLabels = () => within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('button').filter((button) => !button.classList.contains('sb-stage-toggle')).map((button) => button.querySelector('.sb-text')?.textContent || button.textContent);
 
 describe('workspace navigation', () => {
+  it.each(['admin', 'channel'])('opens filtered Home conversations in All Opportunities for %s without reloading the briefing', async (role) => {
+    const now = Date.now();
+    const conversations = Array.from({ length: 7 }, (_, index) => ({
+      key: String(index), target: { kind: 'trend', id: 't' + (index % 4) }, trend: 'Trend ' + index % 4, text: 'An active post',
+      platform: index < 5 ? 'reddit' : 'x', at: new Date(now - 3000).toISOString(), expiresAt: new Date(now + 3600000).toISOString(),
+    }));
+    const state = {
+      ...emptyState(), viewer: { id: 'me', role, channelId: role === 'channel' ? 'blog' : null, prefs: {} },
+      contentStudio: { activeWorkspaceId: 'semrush', workspaces: [{ id: 'semrush', name: 'Market', editionId: 'semrush' }],
+        programs: [], capabilities: { editorialTrends: true }, channelView: { channel: { id: 'blog', name: 'Blog' }, trends: [] } },
+    };
+    window.apifyStudio = {
+      appMeta: async () => ({ version: 'test', runtime: 'web' }), state: async () => state, onStateChanged: () => () => {},
+      readShareOfVoice: vi.fn(), readShareOfVoiceOverview: async () => ({ total: 0, rows: [] }),
+      readMarketBriefing: vi.fn(async () => ({ news: [], conversations })),
+    };
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reddit' }));
+    const main = screen.getByRole('main');
+    main.scrollTo = vi.fn();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 opportunities' }));
+    expect(await screen.findByRole('tab', { name: 'All Opportunities' })).toHaveAttribute('aria-selected', 'true');
+    expect(main.scrollTo).toHaveBeenCalledWith({ top: 0 });
+    expect(screen.getByRole('tab', { name: 'All Opportunities' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Reddit' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('figure')).toHaveLength(5);
+    expect(window.apifyStudio.readMarketBriefing).toHaveBeenCalledTimes(1);
+  });
+
   it('lists Home, the pipeline and Settings in the compact sidebar', async () => {
     await openApp();
-    expect(navLabels()).toEqual(['Home', 'Trends', 'Assets', 'Calendar', 'Settings']);
+    expect(navLabels()).toEqual(['Home', 'Trends', 'Assets', 'Results', 'Settings']);
     expect(screen.getByRole('button', { name: /Open evidence library/ })).toBeVisible();
     expect(screen.queryByRole('radiogroup', { name: 'Layout' })).not.toBeInTheDocument();
     // Search and Ask AI moved from the top bar into the sidebar.
@@ -186,7 +215,7 @@ describe('Semrush studio shell', () => {
     expect(container.querySelector('.app-shell')).toHaveAttribute('data-edition', 'semrush');
     expect(screen.getByRole('img', { name: 'Semrush' })).toHaveAttribute('src', expect.stringContaining('semrush-2026-logo.svg'));
     expect(container.querySelector('.cs-hero-art')).not.toBeInTheDocument();
-    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Calendar', 'Workbench', 'Studio setup']);
+    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Results', 'Workbench', 'Studio setup']);
     expect(screen.queryByRole('navigation', { name: 'Content studio' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Workspace:/ })).toHaveLength(1);
     window.location.hash = '#/workbench/create';
@@ -256,7 +285,7 @@ describe('Simple mode', () => {
 
   it('opens in Simple mode by default with its pages, Settings, and Ask AI pinned above them', async () => {
     await openSimple();
-    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Calendar', 'Workbench', 'Studio setup']);
+    expect(navLabels()).toEqual(['Home', 'Research programs', 'Trends', 'Assets', 'Results', 'Workbench', 'Studio setup']);
     expect(screen.getByRole('button', { name: 'Ask AI' })).toHaveAttribute('data-spot', 'nav.ask');
     expect(nav('Trends')).toHaveAccessibleName('Trends, 1 needs your OK');
     expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByRole('group', { name: 'Research' })).not.toBeInTheDocument();

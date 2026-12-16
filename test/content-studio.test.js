@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import studio from '../src/shared/content-studio.js';
 const { CONTENT_DELIVERABLES, CONTENT_EDITIONS, MAX_SOURCE_CHARS, buildContentPlan, validateContentOutput, validateProductRegistry, validateBrandKnowledge, normalizeSource, renderContentExport } = studio;
 const source = { id: 'brief', title: 'Fixture research brief', text: 'A supplied practitioner source describes a reporting problem. No measured campaign results were supplied.', evidence: [{ id: 'post-1', text: 'We need clearer evidence in reporting.', platform: 'linkedin', author: 'Fixture author', url: 'https://example.com/post' }] };
-function draft(id, changes = {}) {
-  const descriptor = CONTENT_DELIVERABLES.find(value => value.id === id);
+function draft(id, changes = {}, editionId = 'general') {
+  const descriptor = studio.descriptorForEdition(CONTENT_DELIVERABLES.find(value => value.id === id), editionId);
   return { title: 'A useful research draft', summary: 'A proposal grounded in the supplied brief.', sections: descriptor.sections.map(rule => ({ id: rule.id, heading: rule.heading, body: rule.minItems ? '' : 'A proposed response requiring review.', items: Array.from({ length: rule.minItems || 0 }, (_, i) => ({ label: String(i + 1), text: 'Review the evidence', evidenceIds: ['brief'], productIds: [] })), evidenceIds: ['brief'], productIds: [] })), caveats: ['No independently verified product or performance claims are available.'], ...(id === 'pr' ? { journalists: [] } : {}), ...(id === 'evidence-report' ? { quotes: [] } : {}), ...changes };
 }
 const product = (id, name, segment, affiliateEligible = false) => ({ id, name, url: `https://example.com/${id}`, segment, affiliateEligible, capabilities: ['Supplied capability'], tools: [] });
@@ -108,11 +108,36 @@ describe('content studio portable contracts', () => {
     output = draft('ads'); output.sections[1].items[0].evidenceIds = ['invented'];
     expect(() => validate('ads', output)).toThrow('present');
   });
+  it('uses general toolkit defaults and keeps product and claim checks with a custom instruction', () => {
+    const id = 'editorial-toolkit';
+    const brandKnowledge = { name: 'Tempo', audience: 'Public libraries', forbiddenClaims: 'Never state guaranteed savings' };
+    const productRegistry = [product('report', 'Tempo Insights', 'general')];
+    const request = { source, deliverableIds: [id], brandKnowledge, productRegistry };
+    const plan = buildContentPlan(request).deliverables[0];
+    expect(plan.prompt).not.toMatch(/enterprise|affiliate|self-serve|PLG|Semrush/i);
+    expect(plan.prompt).toContain('Public libraries');
+    expect(plan.sections.map(entry => entry.id)).toContain('angles');
+    expect(plan.sections.map(entry => entry.id)).toContain('ctas');
+    const custom = buildContentPlan({ ...request, prompts: { 'assets.editorial-toolkit': { blocks: { instruction: 'Address librarians directly.' } } } }).deliverables[0];
+    expect(custom.prompt).toContain('Address librarians directly.');
+    expect(custom.prompt).toContain('only for a specific reader need supported by cited evidence');
+    const output = draft(id, { caveats: [] });
+    const angles = output.sections.find(section => section.id === 'angles');
+    angles.body = '';
+    expect(validate(id, output).approvedProducts).toEqual([]);
+    expect(renderContentExport(validate(id, output))).not.toContain('## Editorial angles');
+    angles.body = 'Tempo Insights creates weekly summaries.';
+    expect(() => validate(id, output, request)).toThrow('approved capability');
+    angles.body = 'Tempo Insights offers the supplied capability.';
+    expect(validate(id, output, request).approvedProducts[0].id).toBe('report');
+    output.summary = 'Guaranteed savings for your library.';
+    expect(() => validate(id, output, request)).toThrow('forbidden claim');
+  });
   it('enforces the toolkit five/five/five and two Enterprise/three PLG copy counts', () => {
-    const output = draft('editorial-toolkit');
+    const output = draft('editorial-toolkit', {}, 'semrush');
     for (const [id, count] of [['headlines', 5], ['subheads', 5], ['hooks', 5], ['enterprise_ctas', 2], ['plg_ctas', 3]]) expect(output.sections.find(value => value.id === id).items).toHaveLength(count);
     output.sections.find(value => value.id === 'hooks').items.pop();
-    expect(() => validate('editorial-toolkit', output)).toThrow('5');
+    expect(() => validate('editorial-toolkit', output, { editionId: 'semrush' })).toThrow('5');
   });
   it('prevents Enterprise product leakage into affiliate copy including top-level summary', () => {
     const output = draft('affiliate'); output.sections[0].body = 'Use Fixture Enterprise.'; output.sections[0].productIds = ['ent'];
@@ -223,6 +248,30 @@ describe('content studio portable contracts', () => {
     const html = renderContentExport(output, { format: 'html' });
     expect(html).toContain('<strong>[1] Fixture Trends Report</strong>');
     expect(html).toContain('Sources: [2], [1]');
+  });
+  it('separates production issues from generated scripts without changing evidence, directions or the saved output', () => {
+    const script = draft('backlinko', { summary: 'Compare referral sources. No source article was supplied.' });
+    script.sections[2].body = '[HOST] Open your Google Doc.\n[B-ROLL] Show the CTA.\nNo Google Doc was created.';
+    script.sections[3].items[0].text = 'The CTAs are placeholders. Check audience behavior.';
+    script.sections[4].body = 'Conflicting instructions: two different run times.\nTry the comparison.';
+    script.caveats.push('Editor: check the <intro> before recording.');
+    const output = validate('backlinko', script);
+    const before = structuredClone(output);
+    const markdown = renderContentExport(output);
+    const [body, notes] = markdown.split('## Editorial notes');
+    expect(body).toContain('Compare referral sources.');
+    expect(body).toContain('[HOST] Open your Google Doc.\n[B-ROLL] Show the CTA.');
+    expect(body).toContain('Check audience behavior.');
+    expect(body).toContain('Try the comparison.');
+    expect(body).toContain(script.caveats[0]);
+    for (const text of ['No source article was supplied.', 'No Google Doc was created.', 'The CTAs are placeholders.', 'Conflicting instructions: two different run times.', script.caveats[1]]) {
+      expect(body).not.toContain(text);
+      expect(notes).toContain(text);
+    }
+    const html = renderContentExport(output, { format: 'html' });
+    expect(html.split('<h2>Editorial notes</h2>')[1]).toContain('check the &lt;intro&gt;');
+    expect(output).toEqual(before);
+    expect(renderContentExport({ ...output, deliverableId: 'evidence-report' })).not.toContain('## Editorial notes');
   });
   it('exports static responsive HTML with escaped source text and no executable model markup', () => {
     const output = draft('landingpage', { title: '<script>alert(1)</script>' });
