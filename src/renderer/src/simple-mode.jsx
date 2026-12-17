@@ -546,7 +546,7 @@ function SimpleTrends({ reviewRequested = false, onOpenTracker, board, waiting, 
   const decided = (card) => <DecidedBy by={byOf(card)} decision={card.decision} channelName={(id) => channelLabel(channels, id)} className="simple-decided" />;
   const yes = (card, size) => card.editorialFlow ? <button type="button" className="simple-primary" {...writeProps(viewer, busy)} onClick={() => onDecide(card, 'approved')}>Surface trend</button> : <TrendYesButton card={card} channels={channels} className="simple-yes" size={size} spot="trends.yes" disabled={busy} onDecide={onDecide} onDecideWithNote={onDecideWithNote} />;
   const marketCard = ({ id, runId }) => (board.historyCards || board.cards).find(row => row.themeId === id && row.runId === runId);
-  const openMarketTrend = (target) => { const card = marketCard(target); if (card) onOpenTrend(card); };
+  const openMarketTrend = (target) => { const card = marketCard(target); if (card) { if (target.tab === 'toolkit') onOpenTrend(card, target.tab); else onOpenTrend(card); } };
   const switchLayout = (next) => { setOpportunityTrend(''); chooseLayout(next); };
   const openConversations = (id) => { setOpportunityTrend(id); chooseLayout('opportunities'); document.querySelector('.simple-main')?.scrollTo?.({ top: 0 }); };
   const pageActions = <>

@@ -89,7 +89,7 @@ function publicKitRun(run, channelId, editionId = 'general') {
 // cancelled before any report, shows nothing ready; an approved theme is ready when the report run its research run lists
 // first for it succeeded. Across runs a theme is ready if any of those succeeded, and the newest one supplies readyAt
 // (its newest report file) and the report assets.
-function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram = false } = {}) {
+function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram = false, perRun = false } = {}) {
   const contentRuns = new Map(list(contentStudio.contentRuns).map((run) => [run.id, run]));
   // Report files grouped by run once, so finding a theme's brief is a lookup, not a scan of every asset.
   const reportFiles = new Map();
@@ -119,7 +119,7 @@ function readyTrends(contentStudio = {}, { includeSurfaced = false, perProgram =
       const newestFile = [...files].sort(newestFirst('createdAt'))[0];
       const trendAt = original.breakingNews?.updatedAt || run.createdAt || '';
       const readyAt = surfaced ? trendAt : newestFile?.createdAt || report?.updatedAt || report?.createdAt || trendAt;
-      const key = perProgram ? JSON.stringify([run.programId, theme.id]) : theme.id;
+      const key = perRun ? JSON.stringify([run.id, theme.id]) : perProgram ? JSON.stringify([run.programId, theme.id]) : theme.id;
       const previous = ready.get(key);
       if (previous && !(time(readyAt) > time(previous.readyAt))) continue;
       const primary = files.find((asset) => asset.deliverableId === 'editorial-toolkit') || files.find((asset) => asset.deliverableId === 'evidence-report') || null;

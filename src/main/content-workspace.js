@@ -1729,6 +1729,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const seen = new Set();
       themes = admitted.filter(theme => { if (seen.has(theme.id)) return false; seen.add(theme.id); return true; });
       if (editorialWindow.cadence === 'daily') {
+        run.dailyEvidenceChecked = true;
         const picks = new Set(dailyPicks(themes, evidence.items, Date.parse(run.createdAt), program));
         for (const theme of themes) if (theme.disposition === 'surface' && !picks.has(theme)) theme.disposition = 'watch';
       }
@@ -3996,12 +3997,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         if (!run.editorialOutcome || run.origin === 'official-search' || !['succeeded', 'awaiting-review', 'partial'].includes(run.status)) continue;
         recordScan(run);
       }
-      const trends = require('./channel-view').readyTrends({
+      const scopedTrends = perRun => require('./channel-view').readyTrends({
         researchRuns, contentRuns: state.contentRuns, assets: state.assets, themes: state.themes.filter(theme => theme.workspaceId === studio.id),
-      }, { includeSurfaced: true, perProgram: true }).filter(trend => {
+      }, { includeSurfaced: true, perProgram: true, perRun }).filter(trend => {
         const run = runById.get(trend.researchRunId);
         return !run.archivedThemes?.[trend.themeId] && (!channel || !trend.decidedBy?.channels.length || trend.decidedBy.channels.includes(channel));
       });
+      const trends = scopedTrends(false);
       // Reports from before editorial discovery are still useful until a newer scan can supply its own outcome.
       for (const trend of trends) {
         const run = runById.get(trend.researchRunId);
@@ -4036,6 +4038,11 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const eligible = new Set();
       const scoreInputs = [];
       const scoredThemes = new Set();
+      const toolkitFor = trend => {
+        const ready = trend.reportAssets.some(asset => asset.deliverableId === 'editorial-toolkit');
+        return ready ? 'Full toolkit ready' : ['queued', 'running'].includes(trend.reportStatus) ? 'Preparing full toolkit'
+          : trend.reportStatus || trend.toolkitOmission ? 'Full toolkit needs attention' : 'Full toolkit pending';
+      };
       const visibleStory = new Map();
       for (const trend of trends) {
         const run = runById.get(trend.researchRunId);
@@ -4092,11 +4099,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           });
           const kind = urgent ? (news.officialUpdateId ? 'official' : 'breaking')
             : !run.editorialFlow ? 'recent' : ['development', 'resurfacing'].includes(theme.editorial?.kind) ? theme.editorial.kind : 'new';
-          const ready = trend.reportAssets.some(asset => asset.deliverableId === 'editorial-toolkit');
-          const toolkitStatus = ready ? 'Full toolkit ready' : ['queued', 'running'].includes(trend.reportStatus) ? 'Preparing full toolkit'
-            : trend.reportStatus || trend.toolkitOmission ? 'Full toolkit needs attention' : 'Full toolkit pending';
           result.recommendations.push({
-            toolkitStatus,
+            toolkitStatus: toolkitFor(trend),
             ...(coverage ? { conversationCoverage: coverage } : {}),
             target, kind, at: urgent ? at : run.createdAt, programId: run.programId, program: program.name,
             ...(run.toolkitOmissions?.[theme.id] ? { toolkitOmission: run.toolkitOmissions[theme.id] } : {}),
@@ -4113,6 +4117,47 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           scoredThemes.add(theme.id);
           scoreInputs.push({ program, theme, posts, target });
         }
+      }
+      // Keep individual scan appearances until the reader chooses dates. A later
+      // update must not replace the report that was available in an earlier week.
+      const pickKey = target => JSON.stringify([target.runId, target.id]);
+      const current = new Map(result.recommendations.map(row => [pickKey(row.target), row]));
+      result.recommendationHistory = [];
+      for (const trend of channel ? trends : scopedTrends(true)) {
+        const run = runById.get(trend.researchRunId);
+        const target = { kind: 'trend', id: trend.themeId, runId: run.id, page: 'trends', tab: 'overview' };
+        const live = current.get(pickKey(target));
+        const program = programs.get(run.programId);
+        const theme = (run.discoveredThemes?.length ? run.discoveredThemes : run.themes).find(item => item.id === trend.themeId);
+        if (!theme) continue;
+        const official = run.origin === 'official-search';
+        let at = run.createdAt;
+        if (official && trend.reportRunId) {
+          const report = state.contentRuns.find(item => item.id === trend.reportRunId);
+          at = report?.createdAt || at;
+        }
+        if (!live) {
+          if (official) {
+            if (!trend.reportRunId) continue;
+            // Announcement-only reports were possible before the social evidence check.
+            let posts;
+            try { posts = read(runPath(trend.reportRunId, 'input.json')).source?.research?.selection?.posts; }
+            catch (error) { if (error.code !== 'ENOENT') throw error; }
+            if (!posts?.some(post => reports().quotablePassage(post))) continue;
+          } else {
+            if (!run.editorialOutcome || theme.disposition !== 'surface') continue;
+            // Evaluate pre-upgrade picks at discovery time, never against today's 72h window.
+            if (run.scheduledFor && program.schedule?.frequency === 'daily' && !run.dailyEvidenceChecked &&
+              !dailyPicks([theme], postsFor(run, theme), Date.parse(at), program).length) continue;
+          }
+        }
+        const kind = official ? 'official' : theme.breakingNews ? 'breaking' : theme.editorial?.kind === 'development' ? 'development' : 'new';
+        const row = live || {
+          target, kind, programId: run.programId, program: program.name, title: theme.breakingNews?.headline || trend.name,
+          change: trend.change || trend.description, reason: theme.editorialJudgement?.reason || theme.editorial?.reason,
+          priority: theme.scoring?.priorityScore || 0, toolkitStatus: toolkitFor(trend), sourceGroups: theme.sourceGroups,
+        };
+        result.recommendationHistory.push({ ...row, at, sourceCount: trend.evidenceCount, historical: !live });
       }
       // The date a post was published is independent of when a trend next gets a report.
       // Use new observations of already-visible stories, plus legacy trends an editor has explicitly cleared.
@@ -5087,7 +5132,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const view = [method, id, callerRole(), [...callerCaps()].sort(), getCallerChannel(), scope && [...scope].sort(),
         programId, Boolean(options.aggregateOnly), Boolean(options.overview), editorialTrends];
       const studio = state.workspaces.find(row => row.id === id);
-      const version = [market ? 5 : 2, input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
+      const version = [market ? 6 : 2, input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
         state.programs.filter(p => visible({ workspaceId: p.workspaceId, programId: p.id })),
         state.researchRuns.filter(visible).map(run => {
           let evidence;
