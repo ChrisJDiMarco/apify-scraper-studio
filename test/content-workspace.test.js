@@ -164,7 +164,7 @@ describe('persistent content workspace orchestration', () => {
         }
         if (stageOf(request) === 'synthesis') {
           expect(request.prompt).toContain('Zero is a valid result.');
-          expect(request.prompt).not.toMatch(/exactly 6/i);
+          expect(request.prompt).not.toMatch(/exactly 6|aim for six|reach six/i);
           expect(request.schema.properties.themes).not.toHaveProperty('maxItems');
           output.themes = fixture.synthesisCandidates(request).map((candidate, index) => ({
             ...output.themes[0], name: `Search Workflow Change ${index + 1}`, candidateIds: [candidate.id], breakingNews: null,
@@ -815,10 +815,23 @@ it('pairs official updates with the right social evidence and backfills one full
   expect(h.calls[0].prompt).toContain('OFFICIAL GOOGLE ANNOUNCEMENT');
   expect(h.calls[0].prompt).toContain('watching the results');
   expect(h.calls[0].prompt).not.toContain('was last year');
+  const toolkit = next.publicState().assets.find(asset => asset.runId === h.calls[1].runId && asset.deliverableId === 'editorial-toolkit');
+  const draft = next.readStudioAsset({ assetId: toolkit.id });
+  expect(draft.markdown).toContain('## Verified quotes');
+  expect(draft.markdown).toContain('watching the results');
+  expect(draft.markdown).toContain(h.items[0].url);
+  expect(draft.markdown).not.toContain('was last year');
+  expect(next.driveDocument(toolkit.id).html).toContain('watching the results');
+  const json = path.join(h.root, 'runs', toolkit.runId, toolkit.id + '.json');
+  const original = JSON.parse(fs.readFileSync(json, 'utf8'));
+  delete original.sourceMaterial;
+  fs.writeFileSync(json, JSON.stringify(original));
+  expect(next.readStudioAsset({ assetId: toolkit.id }).markdown).toEqual(draft.markdown);
+  expect(JSON.parse(fs.readFileSync(json, 'utf8')).sourceMaterial).toBeUndefined();
   expect((await next.readMarketBriefing()).recommendations.find(row => row.kind === 'official').toolkitStatus).toBe('Full toolkit ready');
 });
 
-it('fills a sixth slot from active prior recommendations, backfills once, and honors a new watch decision', async () => {
+it('never fills vacancies or pays for old stories from a previous scan', async () => {
   const clock = () => new Date('2026-09-21T18:00:00Z');
   const h = harness({ editorialTrends: true, clock, runAI: (req, _, original) => surfaceOne(req, original) });
   await discover(h);
@@ -842,17 +855,41 @@ it('fills a sixth slot from active prior recommendations, backfills once, and ho
   fs.writeFileSync(file, JSON.stringify(state));
   const api = createContentWorkspace(h.deps);
   const result = await api.readMarketBriefing();
-  expect(result.recommendations).toHaveLength(6);
-  expect(result.recommendations[5]).toMatchObject({ kind: 'recent', target: { runId: old.id } });
+  expect(result.recommendations.map(row => row.target.runId)).toEqual(Array(5).fill(latest.id));
   h.calls.length = 0;
   api.startResearchScheduler();
   try {
-    await vi.waitFor(() => expect(h.calls.length).toBeGreaterThan(0));
     await api.waitForIdle();
-    expect(h.calls.map(stageOf)).toEqual(['trend-report', 'toolkit']);
+    expect(h.calls).toHaveLength(0);
   } finally { api.stopResearchScheduler(); }
-  latest.discoveredThemes = [...latest.themes, { ...old.themes[0], disposition: 'watch' }];
-  latest.updatedAt = clock().toISOString();
-  fs.writeFileSync(file, JSON.stringify(state));
-  expect((await createContentWorkspace(h.deps).readMarketBriefing()).recommendations).toHaveLength(5);
+});
+
+it('keeps an unsupported Google announcement in news without recommending or writing a paid draft', async () => {
+  const h = harness({ editorialTrends: true, clock: () => new Date('2026-09-21T18:00:00Z') });
+  const api = createContentWorkspace({ ...h.deps, readOfficialSearchUpdates: async () => [{
+    id: 'heo3hA3QQ3rnMjqxFW5z', title: 'September 2026 core update', phase: 'announced', issueKey: 'september-2026-core',
+    summary: 'Google preannounced an update.', eventAt: '2026-09-21T16:00:00Z', updatedAt: '2026-09-21T16:00:00Z',
+  }] });
+  api.saveResearchProgram(program({ officialSearchUpdates: true }));
+  await api.checkOfficialSearchUpdates();
+  api.startResearchScheduler();
+  try {
+    await api.waitForIdle();
+    expect(await api.readMarketBriefing()).toMatchObject({ recommendations: [], news: [{ kind: 'official' }] });
+    expect(h.calls).toHaveLength(0);
+  } finally { api.stopResearchScheduler(); }
+});
+
+it('requires attributable scraped evidence before recommending a daily story and drafting its toolkit', async () => {
+  let now = '2026-09-21T12:00:00Z';
+  const items = sourceRows(5).map(post => ({ ...post, author: 'sameAuthor' }));
+  const h = harness({ editorialTrends: true, clock: () => new Date(now), runAI: (req, _, original) => surfaceOne(req, original),
+    collect: async () => ({ items, receipt: { coverageComplete: true, paid: false } }) });
+  h.api.saveResearchProgram(program({ targetPerPlatform: 10, schedule: { frequency: 'daily', enabled: true, time: '09:00', timeZone: 'America/New_York', lookbackDays: 2 } }));
+  now = '2026-09-21T13:00:01Z';
+  h.api.checkDueResearchSchedules();
+  await h.api.waitForIdle();
+  expect(h.calls.find(req => stageOf(req) === 'synthesis').prompt).toContain('Never fill slots');
+  expect(h.calls.map(stageOf)).toEqual(['discovery', 'synthesis']);
+  expect((await h.api.readMarketBriefing()).recommendations).toEqual([]);
 });

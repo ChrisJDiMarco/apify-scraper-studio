@@ -48,7 +48,11 @@ function synthesisPrompt({ candidates, totalPosts, sources = {}, maxThemes = 6, 
     JSON.stringify(newsEvidence),
   ].join('\n') : '';
   const editorial = editorialWindow ? [
-    'EDITORIAL SELECTION. The cadence and coverage below set the comparison period. Aim for six distinct, evidence-backed recommendations. If fewer qualify, take a second look at the remaining candidates for overlooked developments or substantial renewed discussion. Keep all strong stories on busy days. Never pad the list, split a story, or lower the evidence standard to reach six.',
+    'EDITORIAL SELECTION. The cadence and coverage below set the comparison period. There is no quota. Separate discovery from recommendation. Keep tracking topics even when nothing important changed.',
+    ...(editorialWindow.cadence === 'daily' ? [
+      'Recommend only developments worth covering today. Usually one or two stories stand out. Zero is valid. More are welcome only when each independently merits coverage. Never fill slots.',
+      'Compare with the previous scan. Identify the new fact, why it changes a decision today, and which independent scraped posts substantiate it. Prefer firsthand sources with attributable passages. Routine chatter, recycled claims and increased volume alone belong on watch.',
+    ] : []),
     JSON.stringify(editorialWindow),
     'Distinguish a concrete change, substantial renewed discussion, and a routine mention. In a longer scan, consolidate each story’s milestones. On a quiet run return no new stories; return a recurring topic only when its fresh evidence is worth tracking.',
     'Include editorialJudgement for every returned theme. Set disposition to surface for a materially useful, supported story; review for ambiguity, possible duplicates, an unconfirmed claim, or sensitive allegations; watch for a known topic with routine new evidence; discard for irrelevant material.',

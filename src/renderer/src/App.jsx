@@ -1635,11 +1635,12 @@ function StudioApp({ api }) {
   const askImagesReady = Boolean(studioState.capabilities?.askImagesConfigured ?? studioState.capabilities?.imagesConfigured);
   const channelView = studioState.channelView;
   const marketEnabled = Boolean(!loading && studioState.capabilities?.editorialTrends && can('readMarketBriefing') && ['home', 'trends'].includes(voiceTab));
-  const marketRevision = mode === 'channel' ? list(channelView?.trends).map(row => [row.themeId, row.readyAt]).join('|')
-    : list(studioState.researchRuns).map(run => [run.id, run.updatedAt, run.decidedAt]).join('|');
+  const marketRevision = mode === 'channel' ? list(channelView?.trends).map(row => [row.themeId, row.readyAt, row.primaryReportId]).join('|')
+    : [...list(studioState.researchRuns).map(run => [run.id, run.updatedAt, run.decidedAt]),
+      ...list(studioState.contentRuns).filter(run => run.researchRunId).map(run => [run.id, run.status])].join('|');
   const marketRead = useMarketBriefing({ api, enabled: marketEnabled, persist: keepVoiceOnReload,
     scope: JSON.stringify([voiceScopeKey, roleEpoch, viewer.channelId, voicePrograms.map(p => p.id).sort()]),
-    revision: JSON.stringify([marketRevision,voicePrograms.map(p => [p.shareOfVoiceRevision,p.shareOfVoiceDataAt,p.publicationDataAt])]) });
+    revision: JSON.stringify([5,marketRevision,voicePrograms.map(p => [p.shareOfVoiceRevision,p.shareOfVoiceDataAt,p.publicationDataAt])]) });
   const [landing, setLanding] = useState(null);
   useEffect(() => {
     if (landing && voiceTab === 'trends') {
