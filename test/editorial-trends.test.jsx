@@ -94,3 +94,12 @@ it('links recommendations to the right evidence, hides an unavailable score, and
   rerender(feed());
   expect(screen.getByText('0/100')).toBeVisible();
 });
+
+it('explains official news before the next scan without implying zero interest', () => {
+  const row = { kind: 'official', title: 'January 2027 core update', target: { id: 'google' },
+    change: 'Announced today.', conversationCoverage: 'before', toolkitStatus: 'Preparing full toolkit' };
+  render(<RecommendedTrends briefing={{ data: { recommendations: [row] }, now: Date.now() }} canOpen={() => true} onOpen={vi.fn()} />);
+  expect(screen.getByText('Last scan predates the announcement')).toBeVisible();
+  expect(screen.getByText('Preparing full toolkit')).toBeVisible();
+  expect(screen.queryByText('0')).not.toBeInTheDocument();
+});
