@@ -103,3 +103,30 @@ it('explains official news before the next scan without implying zero interest',
   expect(screen.getByText('Preparing full toolkit')).toBeVisible();
   expect(screen.queryByText('0')).not.toBeInTheDocument();
 });
+
+it('ranks Tuesday’s picks after filtering by local date and opens the saved report for that appearance', () => {
+  const pick = (day, title, priority, id = title) => ({
+    title, priority, at: new Date(2026, 11, day, 0, 0).toISOString(), kind: 'new', sourceCount: 3,
+    target: { id, runId: String(day) }, programId: 'p', toolkitStatus: 'Full toolkit ready',
+  });
+  const recommendationHistory = [pick(9, 'Wednesday', 85), pick(8, 'Last Tuesday', 99), pick(15, 'Today’s news', 45),
+    pick(10, 'Earlier version', 95, 'repeat'), pick(13, 'Update', 60, 'repeat'), pick(12, 'Update', 50), pick(-20, 'Old', 100)];
+  const onOpen = vi.fn();
+  render(<RecommendedTrends briefing={{ now: +new Date(2026, 11, 15, 10), data: { recommendationHistory } }} canOpen={() => true} onOpen={onOpen} />);
+  const titles = () => screen.getAllByRole('article').map(node => node.getAttribute('aria-label'));
+  const choose = name => fireEvent.click(screen.getByRole('button', { name }));
+  expect(titles()).toEqual(['Wednesday', 'Update', 'Today’s news']);
+  choose('Today');
+  expect(titles()).toEqual(['Today’s news']);
+  choose('Last 30 days');
+  expect(titles()).toEqual(['Last Tuesday', 'Wednesday', 'Update', 'Today’s news']);
+  choose('Custom range');
+  fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-10' } });
+  expect(titles()).toEqual(['Earlier version', 'Wednesday']);
+  fireEvent.click(within(screen.getByRole('article', { name: 'Earlier version' })).getByText('Open toolkit'));
+  expect(onOpen).toHaveBeenCalledWith({ id: 'repeat', runId: '10', tab: 'toolkit' });
+  fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-12' } });
+  expect(screen.getByRole('status')).toHaveTextContent('Choose a start date');
+  choose('Last 7 days');
+  expect(titles()).toEqual(['Wednesday', 'Update', 'Today’s news']);
+});

@@ -829,6 +829,13 @@ it('pairs official updates with the right social evidence and backfills one full
   expect(next.readStudioAsset({ assetId: toolkit.id }).markdown).toEqual(draft.markdown);
   expect(JSON.parse(fs.readFileSync(json, 'utf8')).sourceMaterial).toBeUndefined();
   expect((await next.readMarketBriefing()).recommendations.find(row => row.kind === 'official').toolkitStatus).toBe('Full toolkit ready');
+  const later = createContentWorkspace({ ...h.deps, clock: () => new Date('2026-09-26T18:00:00Z') });
+  const weekly = await later.readMarketBriefing();
+  expect(weekly.recommendations.some(row => row.kind === 'official')).toBe(false);
+  expect(weekly.recommendationHistory.find(row => row.kind === 'official')).toMatchObject({
+    historical: true, target: official.target, toolkitStatus: 'Full toolkit ready',
+  });
+  expect(h.calls.map(stageOf)).toEqual(['trend-report', 'toolkit']);
 });
 
 it('never fills vacancies or pays for old stories from a previous scan', async () => {
@@ -856,6 +863,10 @@ it('never fills vacancies or pays for old stories from a previous scan', async (
   const api = createContentWorkspace(h.deps);
   const result = await api.readMarketBriefing();
   expect(result.recommendations.map(row => row.target.runId)).toEqual(Array(5).fill(latest.id));
+  expect(result.recommendationHistory).toHaveLength(6);
+  expect(result.recommendationHistory).toContainEqual(expect.objectContaining({
+    at: old.createdAt, historical: true, target: expect.objectContaining({ runId: old.id }),
+  }));
   h.calls.length = 0;
   api.startResearchScheduler();
   try {

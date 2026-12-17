@@ -75,3 +75,7 @@
 @media (max-width: 760px) { .recommended-pair { grid-template-columns: 1fr; gap: 6px; } }
 
 @media (max-width: 420px) { .trends-tabs svg { display: none; } }
+
+.recommended-pair[data-history] { grid-template-columns: minmax(0, 1fr); }
+.recommendation-period label { font-size: 13px; color: var(--s-muted); }
+.recommendation-period input { padding: 6px; color: var(--s-ink); background: var(--s-card); border: 1px solid var(--s-line); border-radius: 6px; font: inherit; }

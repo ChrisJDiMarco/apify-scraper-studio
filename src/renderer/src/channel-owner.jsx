@@ -623,7 +623,8 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const card = (row) => <TrendCard marketSignal={marketSignals.get(row.trend.themeId)} onOpenResults={onOpenResults} key={row.trend.themeId} row={row} api={api} channel={channel} viewer={viewer} publicationAssets={list(view?.assets).filter(asset => asset.themeId === row.trend.themeId)} imagesReady={imagesReady} run={runOf(row.trend)} pending={pending[row.trend.themeId]}
     onRead={() => setReading(row.trend)} onGenerate={() => generate(row.trend)} onAgain={() => again(row.trend)} onOpenAssets={() => onOpenAssets?.(row.trend.themeId)}
     onStop={() => stop(row.trend)} onFinish={() => finish(row.trend)} onAnswer={(next, options) => answer(row, next, options)} />;
-  const openMarketTrend = ({ id }) => { const trend = trends.find(row => row.themeId === id); if (trend) setReading(trend); };
+  const marketTrend = ({ id, runId }) => trends.find(row => row.themeId === id && (!runId || row.researchRunId === runId));
+  const openMarketTrend = target => { const trend = marketTrend(target); if (trend) setReading({ ...trend, initialTab: target.tab }); };
   const showWelcome = !onboarding && !viewer.prefs?.welcomedAt && !preview && !welcomed;
   const openConversations = id => { setOpportunityTrend(id); setLayout('opportunities'); document.querySelector('.channel-main')?.scrollTo?.({ top: 0 }); };
   const channelCards = rows.filter(row => shown === 'all' || inFilter(row)).map(({ trend, answer }) => ({
@@ -661,7 +662,7 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
         {[['board', 'Board', SquareKanban], ['list', 'List', LayoutList]].map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}
       </div></div>}
 
-    {layout === 'recommended' && <RecommendedTrends briefing={marketBriefing} canOpen={({ id }) => trends.some(row => row.themeId === id)}
+    {layout === 'recommended' && <RecommendedTrends briefing={marketBriefing} canOpen={marketTrend}
       onOpen={openMarketTrend} onAll={() => { setFilter('all'); setLayout('list'); }} onConversations={openConversations} />}
     {marketBriefing && layout === 'list' && <EditorialTrends cards={channelCards} marketBriefing={marketBriefing} onOpenResults={onOpenResults}
       onOpen={(card, initialTab) => setReading({ ...card.rawTrend, initialTab })} onConversations={openConversations}

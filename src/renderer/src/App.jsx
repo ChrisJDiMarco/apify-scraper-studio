@@ -1636,7 +1636,8 @@ function StudioApp({ api }) {
       ...list(studioState.contentRuns).filter(run => run.researchRunId).map(run => [run.id, run.status])].join('|');
   const marketRead = useMarketBriefing({ api, enabled: marketEnabled, persist: keepVoiceOnReload,
     scope: JSON.stringify([voiceScopeKey, roleEpoch, viewer.channelId, voicePrograms.map(p => p.id).sort()]),
-    revision: JSON.stringify([5,marketRevision,voicePrograms.map(p => [p.shareOfVoiceRevision,p.shareOfVoiceDataAt,p.publicationDataAt])]) });
+    revision: JSON.stringify([6,marketRevision,voicePrograms.map(p => [p.shareOfVoiceRevision,p.shareOfVoiceDataAt,p.publicationDataAt])]) });
+  const [recommendationRange, setRecommendationRange] = useState(null);
   const [landing, setLanding] = useState(null);
   useEffect(() => {
     if (landing && voiceTab === 'trends') {
@@ -1647,7 +1648,7 @@ function StudioApp({ api }) {
     if (voiceTab !== 'home') setLanding(null);
   }, [voiceTab, landing]);
   const viewResults = (section = '') => openRoute({ kind: 'page', page: 'calendar', section });
-  const marketBriefing = marketRead && { ...marketRead, landing, all: (platform, trend) => {
+  const marketBriefing = marketRead && { ...marketRead, landing, recommendationRange, setRecommendationRange, all: (platform, trend) => {
     setLanding({ platform, trend });
     if (mode === 'channel') goChannel('trends');
     else goSimple('trends');
