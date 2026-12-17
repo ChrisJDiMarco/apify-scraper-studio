@@ -785,3 +785,74 @@ it('delivers the original verified links and complete prose to recommendations, 
   expect(briefing.recommendations[0]).toMatchObject({ change: fullText, sourceGroups: expected });
   expect(JSON.parse(fs.readFileSync(stateFile, 'utf8')).researchRuns[0].themes[0].editorial.newInformation).toBe(fullText.slice(0, 500));
 });
+
+it('pairs official updates with the right social evidence and backfills one full draft exactly once', async () => {
+  const clock = () => new Date('2026-09-21T18:00:00Z');
+  const h = harness({ editorialTrends: true, clock, runAI: (req, _, original) => surfaceOne(req, original) });
+  h.items[0].text = 'September 2026 core update is rolling out, watching the results.';
+  h.items[1].text = 'September broad core update coverage for search teams.';
+  h.items[2].text = 'September 2025 core update was last year.';
+  h.items[3].text = 'September 2026 spam update is a separate event.';
+  await discover(h, { officialSearchUpdates: true });
+  const id = 'heo3hA3QQ3rnMjqxFW5z';
+  const update = { id, title: 'September 2026 core update', phase: 'started', issueKey: 'september-2026-core',
+    summary: 'Google released the September 2026 core update.', eventAt: '2026-09-21T16:00:00Z', updatedAt: '2026-09-21T16:00:00Z' };
+  const api = createContentWorkspace({ ...h.deps, readOfficialSearchUpdates: async () => [update] });
+  await api.checkOfficialSearchUpdates();
+  const briefing = await api.readMarketBriefing();
+  const official = briefing.recommendations.find(row => row.kind === 'official');
+  expect(official).toMatchObject({ conversationCoverage: 'sampled', toolkitStatus: 'Full toolkit pending' });
+  expect(briefing.conversations.filter(post => post.target.id === official.target.id).map(post => post.url).sort()).toEqual(h.items.slice(0, 2).map(item => item.url));
+  h.calls.length = 0;
+  api.startResearchScheduler();
+  api.stopResearchScheduler();
+  await api.waitForIdle();
+  const next = createContentWorkspace(h.deps);
+  next.startResearchScheduler();
+  next.stopResearchScheduler();
+  await next.waitForIdle();
+  expect(h.calls.map(stageOf)).toEqual(['trend-report', 'toolkit']);
+  expect(h.calls[0].prompt).toContain('OFFICIAL GOOGLE ANNOUNCEMENT');
+  expect(h.calls[0].prompt).toContain('watching the results');
+  expect(h.calls[0].prompt).not.toContain('was last year');
+  expect((await next.readMarketBriefing()).recommendations.find(row => row.kind === 'official').toolkitStatus).toBe('Full toolkit ready');
+});
+
+it('fills a sixth slot from active prior recommendations, backfills once, and honors a new watch decision', async () => {
+  const clock = () => new Date('2026-09-21T18:00:00Z');
+  const h = harness({ editorialTrends: true, clock, runAI: (req, _, original) => surfaceOne(req, original) });
+  await discover(h);
+  const file = path.join(h.root, 'state.json');
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const [old] = state.researchRuns;
+  const latest = structuredClone(old);
+  old.createdAt = '2026-09-20T17:00:00Z';
+  old.reportRunIds = [];
+  old.reservedUsd = 0;
+  state.contentRuns = [];
+  state.assets = [];
+  latest.id = 'research-today';
+  latest.reportRunIds = [];
+  latest.themes = Array.from({ length: 5 }, (_, i) => ({ ...old.themes[0], id: 'theme-now-' + i, name: 'New story ' + i, evidenceIds: [] }));
+  latest.discoveredThemes = latest.themes;
+  latest.editorialOutcome.surfaced = 5;
+  latest.decisions = Object.fromEntries(latest.themes.map(theme => [theme.id, 'approved']));
+  latest.toolkitOmissions = Object.fromEntries(latest.themes.map(theme => [theme.id, 'budget']));
+  state.researchRuns.unshift(latest);
+  fs.writeFileSync(file, JSON.stringify(state));
+  const api = createContentWorkspace(h.deps);
+  const result = await api.readMarketBriefing();
+  expect(result.recommendations).toHaveLength(6);
+  expect(result.recommendations[5]).toMatchObject({ kind: 'recent', target: { runId: old.id } });
+  h.calls.length = 0;
+  api.startResearchScheduler();
+  try {
+    await vi.waitFor(() => expect(h.calls.length).toBeGreaterThan(0));
+    await api.waitForIdle();
+    expect(h.calls.map(stageOf)).toEqual(['trend-report', 'toolkit']);
+  } finally { api.stopResearchScheduler(); }
+  latest.discoveredThemes = [...latest.themes, { ...old.themes[0], disposition: 'watch' }];
+  latest.updatedAt = clock().toISOString();
+  fs.writeFileSync(file, JSON.stringify(state));
+  expect((await createContentWorkspace(h.deps).readMarketBriefing()).recommendations).toHaveLength(5);
+});

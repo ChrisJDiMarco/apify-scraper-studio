@@ -48,7 +48,7 @@ function synthesisPrompt({ candidates, totalPosts, sources = {}, maxThemes = 6, 
     JSON.stringify(newsEvidence),
   ].join('\n') : '';
   const editorial = editorialWindow ? [
-    'EDITORIAL SELECTION. The cadence and coverage below set the comparison period. They do not prescribe a number of trends.',
+    'EDITORIAL SELECTION. The cadence and coverage below set the comparison period. Aim for six distinct, evidence-backed recommendations. If fewer qualify, take a second look at the remaining candidates for overlooked developments or substantial renewed discussion. Keep all strong stories on busy days. Never pad the list, split a story, or lower the evidence standard to reach six.',
     JSON.stringify(editorialWindow),
     'Distinguish a concrete change, substantial renewed discussion, and a routine mention. In a longer scan, consolidate each story’s milestones. On a quiet run return no new stories; return a recurring topic only when its fresh evidence is worth tracking.',
     'Include editorialJudgement for every returned theme. Set disposition to surface for a materially useful, supported story; review for ambiguity, possible duplicates, an unconfirmed claim, or sensitive allegations; watch for a known topic with routine new evidence; discard for irrelevant material.',

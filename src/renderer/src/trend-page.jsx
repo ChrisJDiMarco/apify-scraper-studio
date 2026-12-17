@@ -37,6 +37,7 @@ export const tabOfDoc = (asset) => (asset?.deliverableId === 'editorial-toolkit'
 // supply a short, source-based toolkit without inventing a saved asset or a product claim.
 function StarterToolkit({ card, api }) {
   const official = card.breakingNews?.officialUpdateId;
+  const upcoming = official && /preannounc|pre-announc|^announced/i.test(card.description || '');
   const source = card.breakingNews?.sources?.[0]?.url;
   const notes = trendNotes(card.description);
   const takeaway = notes.find(note => note.title === 'What to do with it')?.text;
@@ -48,7 +49,10 @@ function StarterToolkit({ card, api }) {
     <h2>Opening line</h2>
     <p>{notes[0]?.text || card.name}</p>
     <h2>How to cover it</h2>
-    {official ? <>
+    {upcoming ? <>
+      <p>Lead with what Google announced and when it expects the update to start. Wait for rollout data before attributing traffic changes to it.</p>
+      {source && <MarkdownLink href={source} onOpenSourceUrl={api.openSourceUrl}>View Google’s announcement</MarkdownLink>}
+    </> : official ? <>
       <p>Lead with the rollout status and the date Google reported it. Show readers how to compare affected pages with a similar group that stayed steady.</p>
       <p>A traffic change can coincide with a rollout for many reasons. Keep site-specific results separate from Google’s announcement.</p>
       {source && <MarkdownLink href={source} onOpenSourceUrl={api.openSourceUrl}>View Google’s announcement</MarkdownLink>}
@@ -57,7 +61,7 @@ function StarterToolkit({ card, api }) {
       <p>{limit || 'Check the original sources before quoting anyone or making a wider claim.'}</p>
     </>}
     <h2>Question for readers</h2>
-    <p>{official ? 'Which pages changed during the rollout, and which stayed steady?' : 'Have you seen the same pattern? What evidence helped you confirm it?'}</p>
+    <p>{upcoming ? 'Which pages will you monitor when the update starts?' : official ? 'Which pages changed during the rollout, and which stayed steady?' : 'Have you seen the same pattern? What evidence helped you confirm it?'}</p>
   </div></article>;
 }
 
@@ -226,10 +230,10 @@ export function TrendPage({ card, runs = [], stage, tab = 'overview', onTab, onR
             </div> : <p className="trend-overview-none">{explainMissing('toolkit')}</p>}
           </section>
           {uses && <section aria-labelledby="trend-uses-title">
-            <h2 id="trend-uses-title">Channels using it</h2>
+            <h2 id="trend-uses-title">Internal teams using this trend</h2>
             {uses.length ? <ul className="trend-uses">{uses.map((use) => <li key={use.channelId}><span><Megaphone size={15} aria-hidden="true" />{use.name}</span>
               {use.link ? <a href={use.link} target="_blank" rel="noreferrer" onClick={(event) => { if (api.openSourceUrl) { event.preventDefault(); api.openSourceUrl(use.link); } }}>Open link<ExternalLink size={13} aria-hidden="true" /></a> : <small>No link yet</small>}</li>)}</ul>
-              : <p className="trend-overview-none">No channel has said it’s using this trend yet.</p>}
+              : <p className="trend-overview-none">No internal teams have selected this trend yet. This tracks our own coverage plans.</p>}
           </section>}
       </div>}
       {shown === 'toolkit' && starter && <StarterToolkit card={card} api={api} />}

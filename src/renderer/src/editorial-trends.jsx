@@ -53,11 +53,11 @@ function activeConversations(briefing, programId) {
   return byTrend;
 }
 
-function TrendPair({ children, post, briefing, urgent, title }) {
+function TrendPair({ children, post, briefing, urgent, title, coverage }) {
   return <li className="recommended-pair">
     <article className="recommended-item" aria-label={title} data-urgent={urgent || undefined}>{children}</article>
     {post ? <ConversationCard post={post} now={briefing.now} sample={briefing.data.sample} as="aside" join paired />
-      : <aside className="market-empty" aria-label={`Opportunities for ${title}`}><MessagesSquare size={17} aria-hidden="true" /><div><strong>{briefing?.error ? 'Opportunities unavailable' : briefing && !briefing.data ? 'Checking for conversations…' : 'No active conversation'}</strong><p>Recent posts that match this trend appear here.</p></div></aside>}
+      : <aside className="market-empty" aria-label={`Opportunities for ${title}`}><MessagesSquare size={17} aria-hidden="true" /><div><strong>{briefing?.error ? 'Opportunities unavailable' : briefing && !briefing.data ? 'Checking for conversations…' : coverage === 'before' ? 'Awaiting the next scan' : coverage === 'unavailable' ? 'Awaiting social coverage' : coverage === 'partial' ? 'Coverage incomplete' : 'No matching recent posts'}</strong><p>{coverage ? 'Google’s announcement is the primary source. Social posts appear separately when collected.' : 'Recent posts that match this trend appear here.'}</p></div></aside>}
   </li>;
 }
 
@@ -90,16 +90,18 @@ export function RecommendedTrends({ briefing, programId, canOpen, onOpen, onAll,
         const score = rank.get(row.target.id);
         const urgent = row.kind === 'official' || row.kind === 'breaking';
         const measured = Number.isFinite(score?.score);
-        const fallback = (measured && score.reason) || (urgent ? 'New evidence supports a time-sensitive update.' : 'Recent research found supporting evidence.');
-        return <TrendPair key={`${row.programId}:${row.target.id}`} post={post} briefing={briefing} urgent={urgent} title={row.title}>
+        const fallback = row.kind === 'official' ? 'Google updated its Search Status Dashboard. This recommendation is based on the announcement, independent of social activity.' : (measured && score.reason) || (urgent ? 'New evidence supports a time-sensitive update.' : 'Recent research found supporting evidence.');
+        return <TrendPair key={`${row.programId}:${row.target.id}`} post={post} briefing={briefing} urgent={urgent} title={row.title} coverage={row.conversationCoverage}>
             <div className="recommended-meta"><strong>{RECOMMENDATION_LABELS[row.kind]}</strong>{!programId && <span>{row.program}</span>}</div>
             <h3><button type="button" className="trends-story-title" onClick={() => onOpen(row.target)}>{row.title}</button></h3>
             <TrendPreview detail={row.change} limit={155} sourceGroups={row.sourceGroups} reason={row.reason} fallback={fallback} />
             <div className="recommended-signals">
               {measured && <span title={score.reason}><strong>{score.score}/100</strong><span>Opportunity score</span></span>}
-              {posts.length && onConversations ? <button type="button" onClick={() => onConversations(row.target.id)}><strong>{number(posts.length)}</strong><span>Active {posts.length === 1 ? 'conversation' : 'conversations'}<small>Past 72 hours</small></span></button>
+              {!posts.length && row.conversationCoverage ? <span>{row.conversationCoverage === 'before' ? 'Last scan predates the announcement' : row.conversationCoverage === 'unavailable' ? 'Social activity unavailable' : row.conversationCoverage === 'partial' ? 'Partial social coverage' : 'No matching posts in the past 72 hours'}</span>
+                : posts.length && onConversations ? <button type="button" onClick={() => onConversations(row.target.id)}><strong>{number(posts.length)}</strong><span>Active {posts.length === 1 ? 'conversation' : 'conversations'}<small>Past 72 hours</small></span></button>
                 : <span><strong>{number(posts.length)}</strong><span>Active conversations<small>Past 72 hours</small></span></span>}
             </div>
+            {row.toolkitStatus && <small>{row.toolkitStatus}</small>}
             <div className="recommended-actions">
               <button type="button" className="market-text-button" onClick={() => onOpen(row.target)}>View trend <ArrowRight size={14} aria-hidden="true" /></button>
               {row.evidence && row.evidence.url !== post?.url && <a className="market-text-button" href={row.evidence.url} target="_blank" rel="noopener noreferrer">

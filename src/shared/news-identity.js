@@ -42,3 +42,16 @@ export function matchingOfficialUpdate(news, updates = []) {
     return close || sourceLinks.includes(officialIncidentUrl(update.id));
   }) || null;
 }
+
+// A yearless reference is only unambiguous close to the named month.
+export function mentionsGoogleUpdate(post, title) {
+  const key = googleUpdateKey(title);
+  if (!key) return false;
+  const [month, year, ...kind] = key.split('-');
+  const body = headlineKey([post.title, post.text].filter(Boolean).join(' '));
+  const date = new Date(post.publishedAt);
+  const offset = (date.getUTCFullYear() - Number(year)) * 12 + date.getUTCMonth() - MONTHS.split('|').indexOf(month);
+  const yearPattern = Math.abs(offset) <= 1 ? '(?: ' + year + ')?' : ' ' + year;
+  const type = kind[0] === 'core' ? '(?:broad )?core' : kind.join(' ');
+  return new RegExp('\\b(?:' + month + '|' + month.slice(0, 3) + ')' + yearPattern + ' ' + type + ' update\\b').test(body);
+}
