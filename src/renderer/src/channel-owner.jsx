@@ -625,7 +625,8 @@ export function ChannelTrends({ api, view, viewer = {}, busy = false, action, im
   const card = (row) => <TrendCard marketSignal={marketSignals.get(row.trend.themeId)} onOpenResults={onOpenResults} key={row.trend.themeId} row={row} api={api} channel={channel} viewer={viewer} publicationAssets={list(view?.assets).filter(asset => asset.themeId === row.trend.themeId)} imagesReady={imagesReady} run={runOf(row.trend)} pending={pending[row.trend.themeId]}
     onRead={() => setReading(row.trend)} onGenerate={() => generate(row.trend)} onAgain={() => again(row.trend)} onOpenAssets={() => onOpenAssets?.(row.trend.themeId)}
     onStop={() => stop(row.trend)} onFinish={() => finish(row.trend)} onAnswer={(next, options) => answer(row, next, options)} />;
-  const marketTrend = ({ id, runId }) => trends.find(row => row.themeId === id && (!runId || row.researchRunId === runId));
+  const marketTrend = ({ id, runId }) => trends.find(row => row.themeId === id &&
+    (!runId || row.researchRunId === runId || (!row.researchRunId && !marketBriefing?.data?.recommendationHistory)));
   const openMarketTrend = target => { const trend = marketTrend(target); if (trend) setReading({ ...trend, initialTab: target.tab }); };
   const showWelcome = !onboarding && !viewer.prefs?.welcomedAt && !preview && !welcomed;
   const openConversations = id => { setOpportunityTrend(id); setLayout('opportunities'); document.querySelector('.channel-main')?.scrollTo?.({ top: 0 }); };
