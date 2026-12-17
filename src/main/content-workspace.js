@@ -567,6 +567,30 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     try { hooks.onAssetChanged({ assetId: asset.id, workspaceId: asset.workspaceId, reason }); } catch (_) { /* the next save or Copy existing reports catches up */ }
   }
   const MAX_VIDEO_RESULT_BYTES = 60 * 1024 * 1024;
+  function reportOutput(asset) {
+    const output = read(file(asset.runId, `${asset.id}.json`));
+    if (asset.deliverableId !== 'editorial-toolkit' || output.layout !== reports().TOOLKIT_LAYOUT) return output;
+    if (output.sourceMaterial && !output.sourceMaterial.evidenceLinks?.every(post => post.platform === 'google')) return output;
+    const paired = state.assets.find(row => row.workspaceId === asset.workspaceId && row.runId === asset.runId && row.deliverableId === 'evidence-report');
+    if (!paired) return output;
+    const posts = read(file(asset.runId, 'input.json')).source?.research?.selection?.posts;
+    if (!posts?.length || !fs.existsSync(file(asset.runId, `${paired.id}.json`))) return output;
+    const report = read(file(asset.runId, `${paired.id}.json`));
+    // Earlier Google-only drafts can acquire discussion in a later scan.
+    // Keep it explicitly separate from what the original report measured.
+    if (posts.every(post => post.platform === 'google')) {
+      const child = state.contentRuns.find(row => row.id === asset.runId && row.workspaceId === asset.workspaceId);
+      const run = state.researchRuns.find(row => row.id === child?.researchRunId && row.workspaceId === asset.workspaceId && row.origin === 'official-search');
+      const program = run && state.programs.find(row => row.id === run.programId && row.workspaceId === run.workspaceId);
+      if (program && run.themes[0] && !run.archivedThemes?.[child.themeId]) {
+        const { matches } = officialDiscussion(run, run.themes[0].name, program, clock().getTime(), savedSocialItems);
+        if (matches.length) return { ...output, sourceMaterial: {
+          ...reports().toolkitEvidence(report, [...posts, ...matches.slice(0, 40).map(match => match.item)]), later: true,
+        } };
+      }
+    }
+    return { ...output, sourceMaterial: reports().toolkitEvidence(report, posts) };
+  }
   function assetResult(asset) {
     if (asset.kind === 'video') {
       // The clip travels as base64 to the page (a Blob URL there); a very long one is opened from the file instead.
@@ -577,7 +601,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       return { asset: copy(asset), video: { mime: 'video/mp4', bytes, base64: fs.readFileSync(mp4).toString('base64') }, ...extra };
     }
     if (asset.kind !== 'text') return { asset: copy(asset), imageDataUrl: `data:image/png;base64,${fs.readFileSync(file(asset.runId, `${asset.id}.png`)).toString('base64')}` };
-    const output = read(file(asset.runId, `${asset.id}.json`)); const original = read(file(asset.runId, 'input.json')).source;
+    const output = reportOutput(asset); const original = read(file(asset.runId, 'input.json')).source;
     const generated = content.renderContentExport(output); const edits = assetFile(asset, 'md') === editedFile(asset, 'md');
     return { asset: copy(asset), output, markdown: edits ? fs.readFileSync(editedFile(asset, 'md'), 'utf8') : generated, ...(edits ? { originalMarkdown: generated } : {}), edited: edits ? editedOf(asset) : null, evidence: content.normalizeSource(original).evidence, aggregateMetrics: original.aggregateMetrics };
   }
@@ -1479,6 +1503,20 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   // Runs started before a program field existed still get every default (n8n batch sizes, models…).
   const runProgram = input => ({ ...research.validateResearchProgram(input.program), workspaceId: input.program.workspaceId });
   const withRaw = (items, rawItems) => (Array.isArray(rawItems) && rawItems.length === items.length ? items.map((item, index) => (item.raw || !rawItems[index] ? item : { ...item, raw: rawItems[index] })) : items);
+  // Daily leads require a new development and attributable, directly linked posts.
+  // A rise in volume alone stays in history. No minimum or maximum story count.
+  function dailyPicks(themes, items, now, program) {
+    const brand = program.shareOfVoice?.brands?.[0];
+    const names = [brand?.name || program.brand?.name, ...(brand?.aliases || [])];
+    const byId = new Map(items.map(item => [item.id, item]));
+    return themes.filter(theme => {
+      if (theme.editorial?.kind === 'resurfacing' && !theme.breakingNews) return false;
+      const posts = (theme.evidenceIds || []).map(id => byId.get(id)).filter(Boolean);
+      const social = freshConversations(posts, now, names);
+      return new Set(social.map(post => post.by.trim().toLowerCase()).filter(Boolean)).size >= 2 &&
+        posts.some(item => reports().quotablePassage(item) && freshConversations([item], now, names).length);
+    });
+  }
   async function performDiscovery(run) {
     const input = read(file(run.id, 'input.json')); const program = runProgram(input);
     // A quick scan stops after synthesis: status 'succeeded', stage 'scan-complete', themes only in discoveredThemes.
@@ -1682,6 +1720,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         .sort((a, b) => rank[a.disposition] - rank[b.disposition] || b.scoring.priorityScore - a.scoring.priorityScore);
       const seen = new Set();
       themes = admitted.filter(theme => { if (seen.has(theme.id)) return false; seen.add(theme.id); return true; });
+      if (editorialWindow.cadence === 'daily') {
+        const picks = new Set(dailyPicks(themes, evidence.items, Date.parse(run.createdAt), program));
+        for (const theme of themes) if (theme.disposition === 'surface' && !picks.has(theme)) theme.disposition = 'watch';
+      }
       recordDetections(run, themes);
       return settleEditorial(themes);
     }
@@ -2042,12 +2084,13 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       for (const item of items) {
         if (excluded.has(item.id) || !mentionsGoogleUpdate(item, title)) continue;
         const [post] = freshConversations([item], now, names);
-        if (!post || seen.has(post.key)) continue;
+        if (!post?.by.trim() || seen.has(post.key)) continue;
         seen.add(post.key);
         matches.push({ item, post });
       }
     }
-    return { matches, scanned, incomplete };
+    const quotable = matches.slice(0, 40).some(({ item }) => reports().quotablePassage(item));
+    return { matches, scanned, incomplete, quotable };
   }
   function savedSocialItems(scan) {
     try { return read(runPath(scan.id, 'evidence.json')).items || []; }
@@ -2118,7 +2161,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const trendReport = read(file(run.id, `${reportJob.assetId}.json`));
       const registryDoc = (input.referenceDocs || []).find(doc => doc.kind === 'registry');
       request = lib.buildToolkitRequest({ ...common, trendReport, trendReportMarkdown: content.renderContentExport(trendReport), metrics: payload.selection.metrics, registryText: registryDoc?.text || '', products: input.productRegistry || [], referenceDocs: (input.referenceDocs || []).filter(doc => doc.kind !== 'registry'), enterpriseProducts: input.enterpriseProducts || [] });
-      validate = (raw, opts) => lib.validateToolkit(raw, request.context, opts).output;
+      validate = (raw, opts) => ({ ...lib.validateToolkit(raw, request.context, opts).output,
+        sourceMaterial: lib.toolkitEvidence(trendReport, payload.selection.posts) });
     }
     const estimateUsd = estimateCall(settings, request.prompt, report ? STAGE_OUTPUT_TOKENS.report : STAGE_OUTPUT_TOKENS.toolkit);
     const message = `Writing the ${report ? 'trends report' : 'editorial toolkit'} · ${payload.theme.name}`;
@@ -2360,8 +2404,8 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
           const url = sibling ? firstDoc(sibling) : '';
           // An edited toolkit keeps its edited page; the link to the trends doc goes at the end instead of being rendered in.
           if (assetFile(asset, 'html') === editedFile(asset, 'html')) return deliveryAsset(asset, url ? withTrendsLink(fs.readFileSync(editedFile(asset, 'html'), 'utf8'), url) : undefined);
-          const output = read(file(asset.runId, `${asset.id}.json`));
-          return deliveryAsset(asset, url ? content.renderContentExport({ ...output, trendsDocUrl: url }, { format: 'html' }) : undefined);
+          const output = reportOutput(asset);
+          return deliveryAsset(asset, content.renderContentExport({ ...output, trendsDocUrl: url }, { format: 'html' }));
         }));
       }
       run.deliveryMessage = receipt.status; save(); return receipt;
@@ -2790,19 +2834,18 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
   }
   // Catch up only current recommendations. One new draft per tick, with
   // persisted report links and omissions preventing retries on every restart.
-  const checkedReserves = new Map();
-  async function prepareMissingToolkit() {
+  function prepareMissingToolkit() {
     if (!editorialTrends || shuttingDown || isDraining()) return;
     const now = clock().getTime();
-    const latest = new Map();
-    const prior = [];
+    const latest = new Set();
     for (const run of [...state.researchRuns].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))) {
       if (!run.editorialFlow || run.workflow || run.status !== 'succeeded' || isArchived(run.workspaceId)) continue;
       const official = run.origin === 'official-search';
       if (run.origin && !official) continue;
       if (!official) {
-        if (!run.editorialOutcome) continue;
-        if (!latest.has(run.programId)) latest.set(run.programId, run.id);
+        const key = JSON.stringify([run.workspaceId, run.programId]);
+        if (!run.editorialOutcome || latest.has(key)) continue;
+        latest.add(key);
       }
       const at = official ? run.discoveredThemes?.[0]?.breakingNews?.updatedAt : run.createdAt;
       if (!(now - Date.parse(at) >= 0 && now - Date.parse(at) < 48 * 3600000)) continue;
@@ -2812,28 +2855,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         !run.toolkitOmissions?.[theme.id] && !run.reportRunIds?.some(link => link.themeId === theme.id) &&
         !state.contentRuns.some(child => child.researchRunId === run.id && child.themeId === theme.id));
       if (!missing.length || active.has(run.id)) continue;
-      if (!official && latest.get(run.programId) !== run.id) {
-        prior.push(run);
-        continue;
-      }
-      queueMissing(run, missing);
+      if (official && !officialDiscussion(run, missing[0].name, program, now, savedSocialItems).quotable) continue;
+      const daily = run.scheduledFor && program.schedule?.frequency === 'daily';
+      const eligible = !official && daily ? dailyPicks(missing, savedSocialItems(run), now, program) : missing;
+      if (!eligible.length) continue;
+      queueMissing(run, eligible);
       return;
-    }
-    // Reuse the same shortlist for prior scans. Do not spend on candidates
-    // that did not actually fill a vacancy.
-    for (const run of prior) {
-      const key = latest.get(run.programId) + ':' + Math.floor(now / 3600000);
-      if (checkedReserves.get(run.programId) === key) continue;
-      const briefing = await workspaceContext.run(run.workspaceId, () => api.readMarketBriefing({ programId: run.programId }));
-      if (!researchScheduleTimer || shuttingDown || isDraining()) return;
-      for (const candidate of prior.filter(row => row.programId === run.programId)) {
-        const missing = candidate.themes.filter(theme => candidate.decisions?.[theme.id] === 'approved' && briefing.recommendations.some(row =>
-          row.target.runId === candidate.id && row.target.id === theme.id) &&
-          !candidate.reportRunIds?.some(link => link.themeId === theme.id) &&
-          !candidate.toolkitOmissions?.[theme.id] && !candidate.archivedThemes?.[theme.id]);
-        if (missing.length) { queueMissing(candidate, missing); return; }
-      }
-      checkedReserves.set(run.programId, key);
     }
   }
   function queueMissing(run, missing) {
@@ -2851,7 +2878,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
     stopResearchScheduler();
     const tick = () => {
       void checkOfficialSearchUpdates();
-      prepareMissingToolkit().catch(error => console.error('Toolkit scheduling failed:', safeError(error)));
+      try { prepareMissingToolkit(); } catch (error) { console.error('Toolkit scheduling failed:', safeError(error)); }
       if (audiencePlatformFetch && !shuttingDown && !isDraining()) audiencePlatforms?.refresh().catch(() => {});
       try { refreshMarketDemo(); return checkDueResearchSchedules(); }
       // One failed tick (a save that threw on a full disk, say) must not end scheduled research until the next restart:
@@ -3912,7 +3939,6 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         return (theme.evidenceIds || []).map(id => index.get(id)).filter(Boolean);
       };
       const conversations = new Map();
-      const reserves = [];
       const seenNews = [];
       const eligible = new Set();
       const scoreInputs = [];
@@ -3944,9 +3970,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
         if (!recentSocial && !recommended) continue;
         const posts = postsFor(run, theme);
         const program = programs.get(run.programId);
-        let coverage;
+        let coverage, hasDiscussion;
         if (run.origin === 'official-search') {
           const discussion = officialDiscussion(run, theme.name, program, now, scan => [...evidenceFor(scan).values()], channel);
+          hasDiscussion = discussion.quotable;
           const afterUpdate = socialRuns.some(scan => scan.programId === run.programId && Date.parse(scan.createdAt) >= Date.parse(at));
           coverage = !discussion.scanned ? 'unavailable' : !afterUpdate ? 'before' : discussion.incomplete ? 'partial' : 'sampled';
           for (const { post } of discussion.matches) {
@@ -3954,13 +3981,10 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
               brand: program.shareOfVoice?.brands?.[0]?.name || program.brand?.name || studio.knowledge?.name || '', programId: run.programId });
           }
         }
-        // Never override a watch decision in the current scan.
-        const latest = latestScans.get(run.programId);
-        const reserve = !recommended && recentSocial && run.editorialFlow && !news && theme.disposition === 'surface' &&
-          latest?.editorialOutcome?.surfaced > 0 && !latest.discoveredThemes?.some(other => other.id === theme.id) &&
-          !run.origin && !run.workflow && run.status === 'succeeded' &&
-          (now - Date.parse(run.createdAt) < 48 * 3600000 || trend.reportAssets.some(asset => asset.deliverableId === 'editorial-toolkit'));
-        if (recommended || reserve) {
+        const daily = run.scheduledFor && program.schedule?.frequency === 'daily';
+        const supported = run.origin === 'official-search' ? hasDiscussion
+          : !daily || !run.editorialFlow || dailyPicks([theme], posts, now, program).length > 0;
+        if (recommended && supported) {
           const citations = new Set(theme.editorial?.evidenceIds || []);
           const samplesLast = Number.MAX_SAFE_INTEGER;
           const exampleOrder = source => publicExampleFor?.(source.url)?.order ?? samplesLast;
@@ -3973,12 +3997,12 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
             try { const url = new URL(source.url); return url.protocol === 'https:' && !url.username && !url.password; }
             catch (_) { return false; }
           });
-          const kind = reserve ? 'recent' : urgent ? (news.officialUpdateId ? 'official' : 'breaking')
+          const kind = urgent ? (news.officialUpdateId ? 'official' : 'breaking')
             : !run.editorialFlow ? 'recent' : ['development', 'resurfacing'].includes(theme.editorial?.kind) ? theme.editorial.kind : 'new';
           const ready = trend.reportAssets.some(asset => asset.deliverableId === 'editorial-toolkit');
           const toolkitStatus = ready ? 'Full toolkit ready' : ['queued', 'running'].includes(trend.reportStatus) ? 'Preparing full toolkit'
             : trend.reportStatus || trend.toolkitOmission ? 'Full toolkit needs attention' : 'Full toolkit pending';
-          (reserve ? reserves : result.recommendations).push({
+          result.recommendations.push({
             toolkitStatus,
             ...(coverage ? { conversationCoverage: coverage } : {}),
             target, kind, at: urgent ? at : run.createdAt, programId: run.programId, program: program.name,
@@ -3986,7 +4010,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
             title: urgent ? news.headline || trend.name : trend.name,
             ...citationsForDisplay,
             change: (urgent && news.development) || theme.editorial?.newInformation || theme.editorialJudgement?.change || trend.description,
-            reason: theme.editorialJudgement?.reason || theme.editorial?.reason || (reserve ? 'At least two authors discussed this previously recommended story in the past 72 hours.' : kind === 'recent'
+            reason: theme.editorialJudgement?.reason || theme.editorial?.reason || (kind === 'recent'
               ? 'Recent research found supporting evidence for this trend, and the full report is ready to read.' : ''),
             evidence: source ? { url: source.url, platform: source.platform } : null,
             priority: theme.scoring?.priorityScore || 0,
@@ -4020,13 +4044,6 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
               ...(publicExample ? { publicExample } : {}) });
           }
         }
-      }
-      for (const row of reserves.sort((a, b) => b.priority - a.priority || Date.parse(b.at) - Date.parse(a.at))) {
-        const current = result.recommendations.filter(item => item.programId === row.programId);
-        if (current.length >= 6 || current.some(item => item.title.toLowerCase() === row.title.toLowerCase())) continue;
-        const authors = new Set([...conversations.values()].filter(post => post.programId === row.programId && post.target.id === row.target.id)
-          .map(post => post.by.trim().toLowerCase()).filter(Boolean));
-        if (authors.size >= 2) result.recommendations.push(row);
       }
       result.news.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
       const recommendationOrder = { official: 0, breaking: 0, development: 1, resurfacing: 2, new: 2, recent: 3 };
@@ -4518,9 +4535,9 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       if (asset.kind === 'image') return { asset: copy(asset), png: fs.readFileSync(file(asset.runId, `${safeId(asset.id)}.png`)) };
       if (asset.kind !== 'text') return null;
       const url = /^https:\/\/docs\.google\.com\//.test(trendsDocUrl) ? trendsDocUrl : '';
-      if (url && asset.deliverableId === 'editorial-toolkit') {
+      if (asset.deliverableId === 'editorial-toolkit' && (url || !asset.edited)) {
         if (assetFile(asset, 'html') === editedFile(asset, 'html')) return { asset: copy(asset), html: withTrendsLink(fs.readFileSync(editedFile(asset, 'html'), 'utf8'), url) };
-        return { asset: copy(asset), html: content.renderContentExport({ ...read(file(asset.runId, `${asset.id}.json`)), trendsDocUrl: url }, { format: 'html' }) };
+        return { asset: copy(asset), html: content.renderContentExport({ ...reportOutput(asset), trendsDocUrl: url }, { format: 'html' }) };
       }
       return { asset: copy(asset), html: fs.readFileSync(assetFile(asset, 'html'), 'utf8') };
     },
@@ -4977,7 +4994,7 @@ function createContentWorkspace({ root, runAI, collect, getDatasets = () => [], 
       const view = [method, id, callerRole(), [...callerCaps()].sort(), getCallerChannel(), scope && [...scope].sort(),
         programId, Boolean(options.aggregateOnly), Boolean(options.overview), editorialTrends];
       const studio = state.workspaces.find(row => row.id === id);
-      const version = [market ? 4 : 2, input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
+      const version = [market ? 5 : 2, input, studio?.knowledge?.name, studio?.editionId, studio?.marketDemo, studio?.updatedAt,
         state.programs.filter(p => visible({ workspaceId: p.workspaceId, programId: p.id })),
         state.researchRuns.filter(visible).map(run => {
           let evidence;

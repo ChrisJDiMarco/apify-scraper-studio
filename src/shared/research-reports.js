@@ -1086,6 +1086,68 @@ function validateToolkit(raw, context = {}, { final = false } = {}) {
 
 // ── Editorial toolkit export ──────────────────────────────────────────────────────────────────────
 function toolkitCheckLine(check) { if (!check || check.status !== 'flag') return ''; const tools = Array.isArray(check.misaligned) && check.misaligned.length ? ` Tools: ${check.misaligned.join(', ')}.` : ''; return `${TOOLKIT_CHECK_PREFIX} ${oneLine(check.reason)}${tools}`; }
+// Both new and previously saved toolkits use their own paired source snapshot.
+// Never accept a model-supplied attribution or URL in place of the original.
+function quotablePassage(post) {
+  if (!['x', 'linkedin'].includes(post.platform) || !clean(post.author || post.authorName) || !safeUrl(post.url)) return '';
+  const text = compact(post.text);
+  const passage = text.match(/^.{24,360}?(?:[.!?](?=\s|$)|$)/u)?.[0];
+  if (!passage || (post.truncated && passage.length === text.length) || N8N_BANNED.test(passage) || SEMRUSH_ONE.test(passage)) return '';
+  return passage;
+}
+
+function toolkitEvidence(report, posts = []) {
+  const sources = new Map(posts.filter(post => safeUrl(post.url)).map(post => [post.id, post]));
+  const quotes = [];
+  const seen = new Set();
+  function addQuote(post, passage) {
+    if (!post || !['x', 'linkedin'].includes(post.platform) || !(post.author || post.authorName)) return;
+    const found = findQuote(post.text, quoteParts(passage).core);
+    if (!found || seen.has(found.key) || N8N_BANNED.test(found.text) || SEMRUSH_ONE.test(found.text)) return;
+    seen.add(found.key);
+    quotes.push({ text: found.text, evidenceId: post.id, platform: post.platform, url: post.url,
+      author: post.author || post.authorName, date: post.date || dateOnly(post.publishedAt) });
+  }
+  for (const quote of report.quotes || []) addQuote(sources.get(quote.evidenceId), quote.text);
+  // If validation dropped every proposed quote, show actual opening passages
+  // from the saved posts. Do not stitch fragments or quote Reddit.
+  if (!quotes.length) {
+    for (const post of sources.values()) {
+      const passage = quotablePassage(post);
+      if (passage) addQuote(post, passage);
+      if (quotes.length >= 3) break;
+    }
+  }
+  const descriptions = new Map((report.evidenceLinks || []).map(entry => [entry.evidenceId, entry.description]));
+  const evidenceLinks = [...sources.values()].map(post => ({
+    evidenceId: post.id, platform: post.platform, url: post.url, author: post.author || post.authorName,
+    date: post.date || dateOnly(post.publishedAt), description: descriptions.get(post.id) || '',
+  }));
+  const google = posts.find(post => post.platform === 'google');
+  const social = posts.filter(post => post.platform !== 'google');
+  const earlier = google && social.length && social.every(post => Date.parse(post.publishedAt) < Date.parse(google.publishedAt));
+  return { quotes, evidenceLinks, ...(earlier ? { earlier: true } : {}) };
+}
+
+function toolkitSources(evidence, format) {
+  if (!evidence) return '';
+  const attribution = post => [authorLabel(post), PLATFORM_LABELS[post.platform] || post.platform, post.date].filter(Boolean).join(' · ');
+  const quotes = evidence.quotes.filter(post => safeUrl(post.url));
+  const sources = evidence.evidenceLinks.filter(post => safeUrl(post.url));
+  const none = 'No verified X or LinkedIn quote is available in this sample.';
+  const context = evidence.later ? 'These posts were collected after the original draft. The analysis and metrics reflect the original sample.' : evidence.earlier ? 'These posts precede the Google dashboard update. They document earlier discussion.' : '';
+  if (format === 'html') {
+    return '<section><h2>Verified quotes</h2>' + (context ? `<p>${context}</p>` : '') + (quotes.map(post =>
+      `<blockquote><p>“${escapeHtml(post.text)}”</p><p>${link(post.url, attribution(post))}</p></blockquote>`).join('') || `<p>${none}</p>`) +
+      '<h2>Original sources</h2><ul>' + sources.map(post =>
+        `<li>${link(post.url, attribution(post))}${post.description ? ' — ' + escapeHtml(post.description) : ''}</li>`).join('') + '</ul></section>';
+  }
+  const literal = value => oneLine(value).replace(/[\\`*_[\]<>~|]/g, '\\$&');
+  const source = post => `[${literal(attribution(post))}](<${safeUrl(post.url)}>)`;
+  return ['## Verified quotes', context, quotes.map(post => `> “${literal(post.text)}”\n>\n> ${source(post)}`).join('\n\n') || none,
+    '## Original sources', sources.map(post => `- ${source(post)}${post.description ? ' — ' + literal(post.description) : ''}`).join('\n')].filter(Boolean).join('\n\n');
+}
+
 function renderToolkit(output, options = {}) {
   object(output, 'output'); const format = formatOption(options);
   const array = value => (Array.isArray(value) ? value : []); const pair = (label, text) => [oneLine(label), oneLine(text)];
@@ -1099,10 +1161,11 @@ function renderToolkit(output, options = {}) {
   const evidenceIntro = general ? 'Across the matched posts' : 'Across our influencer database:';
   const ctaLines = general ? array(ctas).map(oneLine) : [...array(ctas.enterprise).map(entry => `[ENT] ${oneLine(entry)}`), ...array(ctas.plg).map(entry => `[PLG] ${oneLine(entry)}`)];
   const evidenceLink = 'Full evidence, quotes, and source links';
+  const sources = toolkitSources(output.sourceMaterial, format);
   if (format === 'markdown') {
     const bullets = values => values.map(([label, text]) => `- **${label}:** ${text}`).join('\n');
     const plain = values => array(values).map(entry => `- ${oneLine(entry)}`).join('\n');
-    const parts = [flag, `# ${title}`, '## WHAT HAPPENED', mdParagraphs(output.whatHappened),
+    const parts = [flag, `# ${title}`, '## WHAT HAPPENED', mdParagraphs(output.whatHappened), sources,
       `## ${whyHeading}`, mdParagraphs(output.whyMatters?.intro), bullets(array(output.whyMatters?.painPoints).map(entry => pair(entry.label, entry.text))),
       '## HOW TO TALK ABOUT IT', mdParagraphs(output.howToTalk?.intro), bullets(array(output.howToTalk?.talkingPoints).map(entry => pair(entry.label, entry.text))),
       ...(general ? output.audienceAngles.flatMap(angle => [
@@ -1115,7 +1178,7 @@ function renderToolkit(output, options = {}) {
       also ? `**Also fits:** ${oneLine(also.productName)} — ${clean(also.productUrl)} — ${oneLine(also.text)}` : '',
       ]),
       '## POTENTIAL HEADLINES & HOOKS', '### Headlines', plain(output.headlines), '### Subheads', plain(output.subheads), '### Hooks', plain(output.hooks), '### CTAs', ctaLines.map(entry => `- ${entry}`).join('\n'),
-      '## EVIDENCE & VALIDATION', evidenceIntro, metrics ? metrics.join('\n') : 'Aggregate metrics were not supplied.', docUrl ? `[${evidenceLink}.](${docUrl})` : `${evidenceLink} are in the paired trends report.`,
+      '## EVIDENCE & VALIDATION', evidenceIntro, metrics ? metrics.join('\n') : 'Aggregate metrics were not supplied.', docUrl ? `[${evidenceLink}.](${docUrl})` : sources ? '' : `${evidenceLink} are in the paired trends report.`,
       ...(array(output.caveats).length ? ['---', `**Editor notes:**\n${plain(output.caveats)}`] : [])];
     return `${parts.filter(part => part !== '').join('\n\n')}\n`;
   }
@@ -1125,7 +1188,7 @@ function renderToolkit(output, options = {}) {
   const metricHtml = line => escapeHtml(line.replace(/^- /, '')).replace(/^\*\*(.+?)\*\*/, '<strong>$1</strong>');
   const body = [
     flag ? `<p class="flag">${escapeHtml(flag)}</p>` : '',
-    `<section><h2>WHAT HAPPENED</h2>${paragraphs(output.whatHappened)}</section>`,
+    `<section><h2>WHAT HAPPENED</h2>${paragraphs(output.whatHappened)}</section>`, sources,
     `<section><h2>${whyHeading}</h2>${paragraphs(output.whyMatters?.intro)}${bullets(array(output.whyMatters?.painPoints).map(entry => pair(entry.label, entry.text)))}</section>`,
     `<section><h2>HOW TO TALK ABOUT IT</h2>${paragraphs(output.howToTalk?.intro)}${bullets(array(output.howToTalk?.talkingPoints).map(entry => pair(entry.label, entry.text)))}</section>`,
     ...(general ? output.audienceAngles.map(angle => `<section><h2>${escapeHtml(oneLine(angle.audience))}</h2>${paragraphs(angle.paragraph)}${angle.productName ? `<p><strong>${link(angle.productUrl, angle.productName)}</strong> — ${escapeHtml(angle.capability)}</p>` : ''}${angle.evidence ? `<blockquote>${escapeHtml(angle.evidence)}</blockquote>` : ''}</section>`) : [
@@ -1133,7 +1196,7 @@ function renderToolkit(output, options = {}) {
     `<section><h2>SELF-SERVE ANGLE (PLG)</h2><p><em>${escapeHtml(AFFILIATE_SAFE_LINE.replace(/^\*|\*$/g, ''))}</em></p>${plg.productName ? `<p><strong>${escapeHtml(oneLine(plg.productName))} — ${link(plg.productUrl)}</strong></p>` : ''}${paragraphs(plg.paragraph)}${array(plg.keyTools).length ? `<p><strong>Key Tools:</strong></p>${bullets(array(plg.keyTools).map(entry => pair(entry.toolName, entry.text)))}` : ''}${also ? `<p><strong>Also fits:</strong> ${escapeHtml(oneLine(also.productName))} — ${link(also.productUrl)} — ${escapeHtml(oneLine(also.text))}</p>` : ''}</section>`,
     ]),
     `<section><h2>POTENTIAL HEADLINES &amp; HOOKS</h2><h3>Headlines</h3>${plain(output.headlines)}<h3>Subheads</h3>${plain(output.subheads)}<h3>Hooks</h3>${plain(output.hooks)}<h3>CTAs</h3>${plain(ctaLines)}</section>`,
-    `<section><h2>EVIDENCE &amp; VALIDATION</h2><p>${evidenceIntro}</p>${metrics ? ul(metrics.map(line => `<li>${metricHtml(line)}</li>`)) : '<p>Aggregate metrics were not supplied.</p>'}<p>${docUrl ? link(docUrl, `${evidenceLink}.`) : `${evidenceLink} are in the paired trends report.`}</p></section>`,
+    `<section><h2>EVIDENCE &amp; VALIDATION</h2><p>${evidenceIntro}</p>${metrics ? ul(metrics.map(line => `<li>${metricHtml(line)}</li>`)) : '<p>Aggregate metrics were not supplied.</p>'}<p>${docUrl ? link(docUrl, `${evidenceLink}.`) : sources ? '' : `${evidenceLink} are in the paired trends report.`}</p></section>`,
     array(output.caveats).length ? `<aside class="limitations"><h2>Editor notes</h2>${plain(output.caveats)}</aside>` : '',
   ].join('');
   return htmlDocument({ title, eyebrow: 'Editorial toolkit · Review before publishing', editionId: output.editionId, body });
@@ -1141,7 +1204,7 @@ function renderToolkit(output, options = {}) {
 function renderResearchReport(output, options = {}) { object(output, 'output'); return output.layout === TOOLKIT_LAYOUT ? renderToolkit(output, options) : renderTrendReport(output, options); }
 
 module.exports = {
-  TREND_REPORT_LAYOUT, TOOLKIT_LAYOUT, MAX_POSTS, FULL_TEXT_TOP_N, FULL_TEXT_LIMIT, TRUNCATED_LIMIT, MAX_NAMED_TOOLS, N8N_METHOD_NOTE, AFFILIATE_SAFE_LINE, TOOLKIT_CHECK_PREFIX, REFERENCE_DOC_KINDS, TREND_REPORT_SCHEMA,
+  toolkitEvidence, quotablePassage, TREND_REPORT_LAYOUT, TOOLKIT_LAYOUT, MAX_POSTS, FULL_TEXT_TOP_N, FULL_TEXT_LIMIT, TRUNCATED_LIMIT, MAX_NAMED_TOOLS, N8N_METHOD_NOTE, AFFILIATE_SAFE_LINE, TOOLKIT_CHECK_PREFIX, REFERENCE_DOC_KINDS, TREND_REPORT_SCHEMA,
   parseToolkitRegistry, registryTextFromProducts, normalizeToolName, normalizeToolkitName, reportEngagementScore,
   selectThemeEvidence, buildTrendReportRequest, validateTrendReport, renderTrendReport,
   buildToolkitRequest, validateToolkit, renderToolkit, renderResearchReport,

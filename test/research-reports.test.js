@@ -622,3 +622,20 @@ describe('content studio integration', () => {
     expect(() => studio.normalizeSource({ ...source, kind: 'other' })).toThrow('saved report');
   });
 });
+
+it('renders verified passages with original attribution and direct links inside the toolkit', () => {
+  const posts = [
+    { id: 'x1', platform: 'x', author: 'reporter', text: 'Our reporting changed dramatically this morning.', url: 'https://x.com/reporter/status/42', date: '2026-12-16' },
+    { id: 'r1', platform: 'reddit', author: 'reader', text: 'Do not quote Reddit here.', url: 'https://reddit.com/r/test/comments/abc' },
+  ];
+  const sourceMaterial = reports.toolkitEvidence({
+    quotes: [{ evidenceId: 'x1', text: 'reporting changed dramatically', author: 'wrong' }, { evidenceId: 'x1', text: 'made up' }, { evidenceId: 'r1', text: posts[1].text }],
+    evidenceLinks: [{ evidenceId: 'r1', description: 'Discussion of the announcement', url: 'https://wrong.example' }],
+  }, posts);
+  expect(sourceMaterial.quotes).toHaveLength(1);
+  for (const format of ['markdown', 'html']) {
+    const result = renderToolkit({ title: 'Story', sourceMaterial }, { format });
+    for (const text of ['reporting changed dramatically', '@reporter', '2026-12-16', posts[0].url, posts[1].url, 'Discussion of the announcement']) expect(result).toContain(text);
+    expect(result).not.toMatch(/wrong|made up|Do not quote Reddit/);
+  }
+});
